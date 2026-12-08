@@ -16,6 +16,7 @@ struct ReaderView: View {
         } detail: {
             PageArea(model: model)
                 .navigationTitle(model.chapterTitle)
+                .quietTitle(Text(model.chapterTitle))
                 .toolbar {
                     // The toolbar holds only what reading needs right now. Library lives in the Window menu
                     // (⇧⌘L) and the sidebar's views in the View menu (⌥⌘1–2). Back appears only after a jump,
@@ -27,6 +28,8 @@ struct ReaderView: View {
                                 .accessibilityLabel(model.backLabel.map { "Back to Page \($0)" } ?? "Back")
                         }
                     }
+                    // With the title drawn over the page, the page's own controls keep to the right edge.
+                    ToolbarSpacer(.flexible)
                     // The ribbon, as in Books: an outline until this page is marked, then red.
                     ToolbarItem(placement: .primaryAction) {
                         let marked = model.currentBookmark != nil
@@ -48,6 +51,12 @@ struct ReaderView: View {
                 }
         }
         .background(model.settings.theme.background)
+        // At a chapter's end the practice space takes over the whole window, sidebar and all.
+        .overlay {
+            if let check = model.check { ChapterCheckView(model: model, check: check).id(check.id) }
+        }
+        // The window buttons live in the open sidebar, so they stay while it's open and fade with it closed.
+        .boundless(pinned: columns != .detailOnly && model.check == nil, away: model.check != nil)
         .preferredColorScheme(model.settings.theme == .night ? .dark : .light)
         .focusedSceneValue(\.reader, model)
         // ⌘F opens the sidebar if it was hidden, since that is where search lives.
@@ -358,6 +367,8 @@ struct BookmarkCommand: View {
             .keyboardShortcut("[").disabled(model?.back == nil)
         Button(model?.currentBookmark != nil ? "Remove Bookmark" : "Add Bookmark") { model?.toggleBookmark() }
             .keyboardShortcut("d").disabled(model == nil)
+        Button("Check This Chapter") { model?.checkChapter() }
+            .keyboardShortcut("p", modifiers: [.command, .option]).disabled(model == nil || model?.check != nil)
     }
 }
 

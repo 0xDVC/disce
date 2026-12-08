@@ -709,6 +709,63 @@ final class ReaderModel {
         guard !jumped, let before, let now = currentEntry, now != before,
               let i = contents.firstIndex(where: { $0.id == before }), i + 1 < contents.count, contents[i + 1].id == now else { return }
         logEvent(.finishedSection, ["entry": before, "title": contents[i].title])
+        // Reading on past a chapter's last page opens its check, once per chapter, if it has ideas to check.
+        if let r = chapter(at: i), r.end == i + 1, !checked(contents[r.start].id) { openCheck(r, auto: true) }
+    }
+
+    // MARK: - Chapter check
+
+    /// The practice space over the book: what you understood of a chapter, then its ideas to tick.
+    private(set) var check: ChapterCheck?
+    @ObservationIgnored private lazy var boxes: [BoxedIdea] = epub?.boxes() ?? []
+
+    /// The chapter (a numbered contents entry) holding contents row `i`, and the row where it ends.
+    private func chapter(at i: Int) -> (start: Int, end: Int)? {
+        guard contents.indices.contains(i), let s = contents[...i].lastIndex(where: { $0.number != nil && !$0.detected }) else { return nil }
+        let d = contents[s].depth
+        return (s, contents[(s + 1)...].firstIndex { !$0.detected && $0.depth <= d } ?? contents.count)
+    }
+
+    /// The chapter's own key ideas: the author's boxed principles and the words marked Key Idea in it.
+    private func ideas(_ r: (start: Int, end: Int)) -> [Card] {
+        let a = contents[r.start].spine
+        let b = r.end < contents.count ? contents[r.end].spine : Int.max
+        let inside = { (s: Int) in s >= a && (b > a ? s < b : s == a) }
+        return Deck.cards(book: record.id, boxes: boxes.filter { inside($0.spine) },
+                          highlights: marks.filter { inside($0.spine) && $0.meaning == .key }) { _ in "" }
+    }
+
+    private func checked(_ entry: Int) -> Bool {
+        log.events(book: record.id).contains { e in
+            guard e.kind == EventLog.Kind.recalled.rawValue, let d = e.data?.data(using: .utf8),
+                  let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return false }
+            return o["entry"] as? Int == entry
+        }
+    }
+
+    private func openCheck(_ r: (start: Int, end: Int), auto: Bool) {
+        let ideas = ideas(r)
+        guard !auto || !ideas.isEmpty else { return }
+        selection = nil
+        openMark = nil
+        check = ChapterCheck(entry: contents[r.start].id, title: contents[r.start].title, ideas: ideas)
+    }
+
+    /// Practice ▸ This Chapter: the check for the chapter being read, any time.
+    func checkChapter() {
+        guard check == nil, let i = contents.firstIndex(where: { $0.id == currentEntry }), let r = chapter(at: i) else { return }
+        openCheck(r, auto: false)
+    }
+
+    /// The check closed. With `words` it was finished: the recall is logged, and each idea is rated by whether he had it.
+    /// Without, it was put off, and its ideas wait in the day's practice.
+    func closeCheck(words: String?, got: Set<String>) {
+        guard let c = check else { return }
+        if let words {
+            logEvent(.recalled, ["entry": c.entry, "title": c.title, "text": words, "ideas": c.ideas.count, "got": got.count])
+            for card in c.ideas { Practice.shared.record(card, got.contains(card.id) ? .gotIt : .missed) }
+        }
+        check = nil
     }
 
     // MARK: - Look Up and Copy

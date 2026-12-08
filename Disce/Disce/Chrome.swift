@@ -1,0 +1,137 @@
+import AppKit
+import SwiftUI
+
+extension View {
+    /// Books' boundless window: no toolbar strip and no hairline under it, and the window buttons and toolbar fade
+    /// away while you read, coming back when the pointer reaches the top of the window. `pinned` keeps them showing
+    /// (an open sidebar, which holds them). The title is drawn separately, by `quietTitle`, so it never fades.
+    /// `away` hides the bar at once, for a space that takes over the window (it still comes back at the top).
+    func boundless(pinned: Bool = false, away: Bool = false) -> some View {
+        toolbar(removing: .title)
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            .background(ChromeWatcher(pinned: pinned, away: away).frame(width: 0, height: 0))
+    }
+
+    /// The window's title, centred over this view in the title bar's band, in quiet grey: always there, never in the way.
+    func quietTitle(_ title: Text) -> some View {
+        modifier(QuietTitle(title: title))
+    }
+}
+
+private struct QuietTitle: ViewModifier {
+    let title: Text
+    @State private var band: CGFloat = 52
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
+            title
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.horizontal, 110)
+                .frame(maxWidth: .infinity)
+                .frame(height: band)
+                .offset(y: -band)
+                .allowsHitTesting(false)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { if $0 > 0 { band = $0 } }
+    }
+}
+
+private struct ChromeWatcher: NSViewRepresentable {
+    let pinned: Bool
+    let away: Bool
+    func makeNSView(context: Context) -> ChromeView { ChromeView() }
+    func updateNSView(_ v: ChromeView, context: Context) {
+        v.pinned = pinned
+        v.away = away
+    }
+    static func dismantleNSView(_ v: ChromeView, coordinator: ()) { v.stop() }
+}
+
+/// Watches the pointer in its window and fades the title bar (window buttons and toolbar together) in and out.
+final class ChromeView: NSView {
+    /// Pointer this close to the bottom of the title bar, or above, shows it.
+    private static let reach: CGFloat = 10
+    /// How long the bar lingers after the pointer leaves it.
+    private static let linger: TimeInterval = 1.2
+
+    var pinned = false {
+        didSet { if pinned != oldValue { pinned ? set(true) : later() } }
+    }
+    var away = false {
+        didSet { if away, !oldValue { hide?.cancel(); set(false) } }
+    }
+    private var monitor: Any?
+    private var observers: [NSObjectProtocol] = []
+    private var hide: DispatchWorkItem?
+    private var shown = true
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        stop()
+        guard let w = window else { return }
+        w.acceptsMouseMovedEvents = true
+        w.titlebarSeparatorStyle = .none
+        // A window in the back keeps nothing showing; one coming to the front shows its bar, then lets it go.
+        observers = [
+            NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: w, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.later() }
+            },
+            NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: w, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.set(true); self?.later() }
+            },
+        ]
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .scrollWheel]) { [weak self] e in
+            self?.moved(e)
+            return e
+        }
+        later()
+    }
+
+    func stop() {
+        if let m = monitor { NSEvent.removeMonitor(m) }
+        monitor = nil
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        hide?.cancel()
+        bar?.alphaValue = 1
+    }
+
+    /// The title bar's container: it holds the window buttons and the toolbar, so one fade covers both.
+    private var bar: NSView? {
+        var v = window?.standardWindowButton(.closeButton)?.superview
+        while let s = v, !String(describing: type(of: s)).contains("TitlebarContainer") { v = s.superview }
+        return v ?? window?.standardWindowButton(.closeButton)?.superview
+    }
+
+    private func moved(_ e: NSEvent) {
+        // Events in a popover or menu belong to another window: whatever opened it stays put.
+        guard let w = window, e.window === w else { return }
+        if e.type != .scrollWheel, e.locationInWindow.y >= w.contentLayoutRect.maxY - Self.reach {
+            set(true)
+        } else {
+            later()
+        }
+    }
+
+    private func later() {
+        hide?.cancel()
+        guard !pinned else { return }
+        let work = DispatchWorkItem { [weak self] in self?.set(false) }
+        hide = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.linger, execute: work)
+    }
+
+    private func set(_ on: Bool) {
+        if on { hide?.cancel() }
+        guard on != shown, let bar, !(pinned && !on) else { return }
+        shown = on
+        // It arrives quickly, because the pointer asked for it, and leaves gently, because nobody did.
+        NSAnimationContext.runAnimationGroup { c in
+            c.duration = on ? 0.15 : 0.4
+            c.timingFunction = on ? CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1) : CAMediaTimingFunction(name: .easeInEaseOut)
+            bar.animator().alphaValue = on ? 1 : 0
+        }
+    }
+}

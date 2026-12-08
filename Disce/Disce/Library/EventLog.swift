@@ -18,6 +18,8 @@ final class EventLog {
         case searched, lookedUp
         /// A practice card answered: `ref` is the card, `data` its rating, `seconds` the time it took.
         case answered
+        /// A chapter recalled in his own words at its end: `data` has the entry, the words, and how many of its ideas he had.
+        case recalled
     }
 
     struct Event: Equatable {
