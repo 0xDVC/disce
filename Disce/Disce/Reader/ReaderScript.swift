@@ -112,7 +112,7 @@ function show(animate) {
   page = Math.max(0, Math.min(pages - 1, page));
   cancelAnimationFrame(anim); anim = 0; sx = 0;
   const b = document.body;
-  b.style.transition = animate ? 'transform 260ms cubic-bezier(.77,0,.175,1)' : 'none';
+  b.style.transition = animate ? 'transform 200ms cubic-bezier(.23,1,.32,1)' : 'none';
   b.style.transform = `translateX(${-page * step()}px)`;
 }
 function apply() {
@@ -144,7 +144,12 @@ function resolve(t) {
 function go(t) {
   if (t.kind === 'end') { if (paged()) { page = pages - 1; show(false); } else window.scrollTo(0, document.body.scrollHeight); }
   else if (t.kind === 'start') { page = 0; show(false); window.scrollTo(0, 0); }
-  else goOffset(resolve(t));
+  else {
+    const o = resolve(t); goOffset(o);
+    // Headings from the contents, and bookmarks (a spot with no length); not highlights, which open their card.
+    const s = t.kind === 'anchor' && spots.get(t.value);
+    if (t.kind === 'id' || t.kind === 'text' || (s && s[0] === s[1])) land(o);
+  }
 }
 function report() {
   const off = firstVisible(); lastOffset = off;
@@ -158,6 +163,33 @@ function report() {
         quote: full.slice(off, off + QUOTE), prefix: full.slice(Math.max(0, off - CTX), off)});
 }
 function keep(fn) { const o = lastOffset; fn(); apply(); goOffset(o); report(); }
+
+/* Reflow: the text fades out, lays out again keeping the first word, and fades back in, so lines never visibly
+   reshuffle. A resize waits until the window or sidebar stops moving; quick changes in a row reflow once. */
+let reflowT = 0;
+function fade(o, ms) { root.style.transition = `opacity ${ms}ms cubic-bezier(.23,1,.32,1)`; root.style.opacity = o; }
+function reflow(wait) {
+  fade(0, 80);
+  clearTimeout(reflowT);
+  reflowT = setTimeout(() => { keep(() => {}); requestAnimationFrame(() => fade(1, 180)); }, wait);
+}
+
+/* After a jump to a heading or a bookmark, its first line glows for a moment, so the eye knows where to start. */
+function land(o) {
+  setTimeout(() => {
+    const p = nodeAt(o); if (!p) return;
+    const [n, k] = p, c = rectOf(n, k, Math.min(n.length, k + 1)); if (!c || !n.parentElement) return;
+    const el = n.parentElement.closest('p,li,h1,h2,h3,h4,h5,h6,blockquote,figcaption,div') || n.parentElement;
+    const col = [...el.getClientRects()].find(r => c.left >= r.left - 1 && c.left <= r.right + 1) || c;
+    const d = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
+    d.style.cssText = `position:fixed;pointer-events:none;border-radius:6px;background:rgba(10,132,255,.14);
+      left:${col.left - 6}px;top:${c.top - 3}px;width:${col.width + 12}px;height:${c.height + 6}px;
+      transition:opacity 600ms cubic-bezier(.23,1,.32,1) 250ms`;
+    root.appendChild(d);
+    requestAnimationFrame(() => requestAnimationFrame(() => { d.style.opacity = 0; }));
+    setTimeout(() => d.remove(), 1000);
+  }, 60);
+}
 
 /* Anchors. A highlight or bookmark is saved as an offset plus its own words and a little text either side.
    When the offset no longer lands on those words (another reading engine, or a change in how the page counts
@@ -231,7 +263,7 @@ T.start = o => {
   document.fonts && document.fonts.ready.then(relayout);
   for (const img of document.images) if (!img.complete) img.addEventListener('load', relayout, {once: true});
 };
-T.settings = s => keep(() => { S = s; });
+T.settings = s => { S = s; reflow(80); };
 T.goTo = (t, entry) => { pin = entry ?? null; go(t); report(); };
 T.highlights = list => setHighlights(list);
 /* Search: the nth match of the pattern in this file's text, marked and brought on screen. */
@@ -250,10 +282,10 @@ T.find = (pattern, n) => {
 T.clearFind = () => { if (finder) finder.clear(); };
 T.reveal = id => { const h = hlRanges.find(x => x[0] === id); if (h) post({type: 'tapHighlight', id, rect: box(h[1])}); };
 T.clearSelection = () => getSelection().removeAllRanges();
-T.next = () => { pin = null; if (paged() && page < pages - 1) { page++; show(true); setTimeout(report, 280); } else post({type: 'edge', dir: 1}); };
-T.prev = () => { pin = null; if (paged() && page > 0) { page--; show(true); setTimeout(report, 280); } else post({type: 'edge', dir: -1}); };
+T.next = () => { pin = null; if (paged() && page < pages - 1) { page++; show(true); setTimeout(report, 220); } else post({type: 'edge', dir: 1}); };
+T.prev = () => { pin = null; if (paged() && page > 0) { page--; show(true); setTimeout(report, 220); } else post({type: 'edge', dir: -1}); };
 
-window.addEventListener('resize', () => { if (started) keep(() => {}); });
+window.addEventListener('resize', () => { if (!started) return; if (paged()) reflow(150); else keep(() => {}); });
 let scrollT;
 window.addEventListener('scroll', () => { if (!started || paged()) return; pin = null; clearTimeout(scrollT); scrollT = setTimeout(report, 150); });
 

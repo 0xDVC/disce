@@ -3,6 +3,7 @@ import CryptoKit
 import Foundation
 import Observation
 import PDFKit
+import SwiftUI
 
 /// Where the reader is in a book: a spine file and a character offset in it (EPUB), or a page index (PDF, offset 0).
 nonisolated struct Position: Codable, Hashable, Sendable {
@@ -167,7 +168,8 @@ final class Library {
             try? image.write(to: root.appending(path: "Covers").appending(path: file))
             record.cover = file
         }
-        books.insert(record, at: 0)
+        // The new cover grows into the grid and the others make room (LibraryView gives the tile its transition).
+        withAnimation(.spring(duration: 0.4, bounce: 0.2)) { books.insert(record, at: 0) }
         save()
         // Index the book now, in the background, so its first search is instant.
         let indexURL = indexURL(record)
