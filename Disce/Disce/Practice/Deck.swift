@@ -121,3 +121,11 @@ nonisolated enum Planner {
         return out
     }
 }
+
+/// A chapter's check: its name and the ideas it should have left you with.
+nonisolated struct ChapterCheck: Identifiable, Equatable, Sendable {
+    let entry: Int
+    let title: String
+    let ideas: [Card]
+    var id: Int { entry }
+}

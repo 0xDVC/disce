@@ -11,6 +11,8 @@ struct PracticeView: View {
     @FocusState private var typing: Bool
     @AppStorage(Practice.minutesKey) private var minutes = 15.0
     @Environment(\.openWindow) private var openWindow
+    /// Practice wears the reading theme, so moving from the book to its cards feels like one place.
+    private let theme = ReaderSettings.saved.theme
 
     var body: some View {
         Group {
@@ -27,17 +29,18 @@ struct PracticeView: View {
                 ContentUnavailableView {
                     Label("Done for Today", systemImage: "checkmark.circle")
                 } description: {
-                    if let next = practice.nextDue {
-                        Text("The next card comes back \(next.formatted(.relative(presentation: .named))).")
-                    }
+                    Text(doneLine)
                 }
             }
         }
         .frame(minWidth: 520, idealWidth: 640, minHeight: 460, idealHeight: 560)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.background)
+        .background(theme.background)
+        .preferredColorScheme(theme == .night ? .dark : .light)
         .navigationTitle("Practice")
-        .navigationSubtitle(practice.queue.isEmpty ? "" : "\(practice.done + 1) of \(practice.total)")
+        .quietTitle(practice.queue.isEmpty ? Text("Practice")
+                    : Text("Practice  ") + Text("\(practice.done + 1) of \(practice.total)").foregroundStyle(.tertiary).monospacedDigit())
+        .boundless()
         .safeAreaInset(edge: .bottom) {
             if let _ = practice.queue.first { controls.padding(.bottom, 22) }
         }
@@ -64,6 +67,13 @@ struct PracticeView: View {
                 .buttonBorderShape(.capsule)
                 .keyboardShortcut(.return, modifiers: .command)
         }
+    }
+
+    private var doneLine: String {
+        let n = practice.answeredToday
+        let did = n == 0 ? "" : "You practised \(n) card\(n == 1 ? "" : "s") today. "
+        guard let next = practice.nextDue else { return did }
+        return did + "The next one comes back \(next.formatted(.relative(presentation: .named)))."
     }
 
     private func reveal() {
@@ -102,6 +112,7 @@ private struct CardView: View {
                     .lineLimit(1)
                 Text(card.cue)
                     .font(.system(size: 22, design: .serif))
+                    .tracking(-0.2)
                     .lineSpacing(3)
                     .padding(.top, 10)
                     .fixedSize(horizontal: false, vertical: true)
@@ -109,6 +120,8 @@ private struct CardView: View {
                     .font(.system(size: 13)).foregroundStyle(.secondary)
                     .padding(.top, 10)
 
+                // Once the book's words are up, an empty field has nothing left to say.
+                if !shown || !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 HStack(alignment: .top, spacing: 12) {
                     RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
                     TextField("Say it in your own words", text: $answer, axis: .vertical)
@@ -120,6 +133,7 @@ private struct CardView: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 28)
+                }
 
                 if shown {
                     HStack(alignment: .top, spacing: 12) {

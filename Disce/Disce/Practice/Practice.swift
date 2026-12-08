@@ -20,6 +20,8 @@ final class Practice {
     private(set) var done = 0
     private(set) var total = 0
     private(set) var loaded = false
+    /// Cards answered today, in this session and earlier ones.
+    private(set) var answeredToday = 0
 
     private let log = EventLog.shared
     private let library = Library.shared
@@ -51,20 +53,27 @@ final class Practice {
                              spentToday: answers.filter { $0.at >= today }.reduce(0) { $0 + $1.seconds }, now: .now)
         total = queue.count
         done = 0
+        answeredToday = answers.filter { $0.at >= today }.count
         loaded = true
     }
 
     /// Rates the card showing. A miss comes back three cards later in the same session.
     func answer(_ r: Rating, seconds: Double) {
         guard let c = queue.first else { return }
-        log.add(.answered, book: c.book, at: c.position, ref: c.id, seconds: seconds.rounded(), data: ["rating": r.rawValue])
-        memories[c.id] = FSRS.review(memories[c.id], r, at: .now)
+        record(c, r, seconds: seconds)
         queue.removeFirst()
         done += 1
         if r == .missed {
             queue.insert(c, at: min(3, queue.count))
             total += 1
         }
+    }
+
+    /// Logs one rating for a card and updates its memory: from a session, or from a chapter's check.
+    func record(_ c: Card, _ r: Rating, seconds: Double = 0) {
+        log.add(.answered, book: c.book, at: c.position, ref: c.id, seconds: seconds.rounded(), data: ["rating": r.rawValue])
+        memories[c.id] = FSRS.review(memories[c.id], r, at: .now)
+        answeredToday += 1
     }
 
     /// Days until a card would come back after each rating: shown on the rating buttons' help.
