@@ -33,6 +33,15 @@ nonisolated enum Meaning: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// A figure opened from the page: its image, its caption and where it sat on the page.
+struct Figure: Identifiable, Equatable {
+    let id = UUID()
+    let image: NSImage
+    let caption: String
+    let from: CGRect
+    static func == (a: Figure, b: Figure) -> Bool { a.id == b.id }
+}
+
 nonisolated struct Highlight: Codable, Identifiable, Hashable {
     var id = UUID()
     var spine: Int
@@ -85,6 +94,12 @@ final class ReaderModel {
     }
     var selection: PageSelection?
     var openMark: MarkRef?
+    /// The note whose marker was clicked, shown in a card under the marker.
+    var footnote: Footnote?
+    /// The figure opened large, and whether it has finished growing out of the page.
+    private(set) var figure: Figure?
+    var figureOpen = false
+    private(set) var footnoteRect: CGRect = .zero
     var markRect: CGRect = .zero
     /// The last removed highlight, offered back for five seconds.
     private(set) var removed: Highlight?
@@ -208,6 +223,22 @@ final class ReaderModel {
         if s == spine { call("goTo", js(target)) } else { load(s, target) }
     }
 
+    /// \u201CGo to Note\u201D: the note in its own chapter, with Back to where the marker was.
+    func goTo(_ note: Footnote) {
+        guard let s = note.spine else { return }
+        footnote = nil
+        back = Position(spine: spine, offset: offset)
+        backLabel = pageLabel
+        if s == spine { call("goTo", js(.id(note.id))) } else { load(s, .id(note.id)) }
+    }
+
+    /// The figure shrinks back into its place on the page, then goes.
+    func closeFigure() {
+        withAnimation(.spring(duration: 0.3, bounce: 0)) { figureOpen = false } completion: { [weak self] in
+            if self?.figureOpen == false { self?.figure = nil }
+        }
+    }
+
     func pdfPageChanged() {
         guard let pdfView, let pdf, let p = pdfView.currentPage else { return }
         page = pdf.index(for: p)
@@ -237,7 +268,7 @@ final class ReaderModel {
         case "place":
             let newPage = m["page"] as? Int ?? 0
             // The card and capsule belong to words on this page; a page turn closes them.
-            if newPage != page { openMark = nil; selection = nil }
+            if newPage != page { openMark = nil; selection = nil; footnote = nil; figure = nil; figureOpen = false }
             offset = m["offset"] as? Int ?? 0
             page = newPage
             pages = m["pages"] as? Int ?? 1
@@ -257,8 +288,27 @@ final class ReaderModel {
             selection = nil
             markRect = rect(m["rect"])
             openMark = MarkRef(id: id)
+        case "note":
+            guard let href = m["href"] as? String, let url = URL(string: href) else { return }
+            let path = String(url.path(percentEncoded: false).dropFirst())
+            guard let epub, let id = url.fragment,
+                  let note = epub.footnote(path, id, from: epub.spine[spine], marker: m["marker"] as? String ?? "") else { follow(url); return }
+            selection = nil
+            openMark = nil
+            footnoteRect = rect(m["rect"])
+            footnote = note
+        case "figure":
+            guard let epub, let src = m["src"] as? String, let url = URL(string: src),
+                  let data = epub.data(String(url.path(percentEncoded: false).dropFirst())), let image = NSImage(data: data) else { return }
+            selection = nil
+            openMark = nil
+            footnote = nil
+            figureOpen = false
+            figure = Figure(image: image, caption: m["caption"] as? String ?? "", from: rect(m["rect"]))
         case "deselect":
             selection = nil
+            footnote = nil
+            if figure != nil { closeFigure() }
         default:
             break
         }

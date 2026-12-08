@@ -172,6 +172,27 @@ struct EPUBTests {
         #expect(printedPageOffset([0: "Cover", 1: "12 Title\nx"]) == nil)
     }
 
+    @Test func `a note marker opens its note, and an ordinary link does not`() throws {
+        let notes = """
+            <html xmlns="http://www.w3.org/1999/xhtml"><body><p class="ENH">Chapter One</p>
+            <p class="NTX"> <a href="chapter1.xhtml#c1_2" id="c1-2">2</a>. Albert Einstein, \u{201C}On Method.\u{201D}</p>
+            <p id="plain">A paragraph that links nowhere.</p></body></html>
+            """
+        let b = try EPUBBook(data: book([("OEBPS/xhtml/notes.xhtml", notes)]))
+        let ch1 = "OEBPS/xhtml/chapter1.xhtml", path = "OEBPS/xhtml/notes.xhtml"
+        // The id is on the back link inside the paragraph; the note is the paragraph, without its own number.
+        let n = try #require(b.footnote(path, "c1-2", from: ch1, marker: "2"))
+        #expect(n.text == "Albert Einstein, \u{201C}On Method.\u{201D}" && n.id == "c1-2")
+        // A paragraph that doesn't link back, or links back to another chapter, is not this link's note.
+        #expect(b.footnote(path, "plain", from: ch1, marker: "1") == nil)
+        #expect(b.footnote(path, "c1-2", from: "OEBPS/xhtml/intro.xhtml", marker: "2") == nil)
+        // A note marked as one needs no back link.
+        let aside = "<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><body>" +
+            "<aside epub:type=\"footnote\" id=\"fn3\"><p>3 See the appendix.</p></aside></body></html>"
+        let c = try EPUBBook(data: book([("OEBPS/xhtml/notes.xhtml", aside)]))
+        #expect(c.footnote(path, "fn3", from: ch1, marker: "3")?.text == "See the appendix.")
+    }
+
     @Test(arguments: [("One: The Basics", "1", "The Basics"), ("Chapter 12. Delays", "12", "Delays"),
                       ("Part One: Structure", nil, "Part One: Structure"), ("Preface", nil, "Preface"),
                       ("1.1 What Is the Internet?", nil, "1.1 What Is the Internet?")])

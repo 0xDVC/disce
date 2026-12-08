@@ -230,6 +230,20 @@ extension FocusedValues {
     @Entry var reader: ReaderModel?
 }
 
+/// View menu: the page layout, checked, with ⌘1–⌘3, as Mac apps put their view modes.
+struct LayoutCommands: View {
+    @FocusedValue(\.reader) private var model
+
+    var body: some View {
+        ForEach([(ReaderSettings.Layout.one, "1"), (.two, "2"), (.scroll, "3")], id: \.0) { l, key in
+            Toggle(l.label, isOn: Binding(get: { model?.settings.layout == l }, set: { if $0 { model?.settings.layout = l } }))
+                .keyboardShortcut(KeyEquivalent(Character(key)), modifiers: .command)
+                .disabled(model == nil)
+        }
+        Divider()
+    }
+}
+
 /// Edit menu: Find in Book (⌘F) and stepping through matches (⌘G, ⇧⌘G), in place of the system Find submenu.
 struct FindCommands: View {
     @FocusedValue(\.reader) private var model
@@ -477,6 +491,37 @@ struct NoteCard: View {
 }
 
 
+/// A note opened in place: its words in the book's type, the marker in link blue, and a quiet way to the notes.
+struct FootnoteCard: View {
+    let model: ReaderModel
+    let note: Footnote
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ScrollView {
+                (Text(note.marker).foregroundStyle(Color.accentColor).fontWeight(.medium) + Text("  ") + Text(note.text))
+                    .font(.system(size: 14, design: .serif))
+                    .lineSpacing(2)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: 240)
+            .fixedSize(horizontal: false, vertical: true)
+            if note.spine != nil {
+                HStack {
+                    Spacer()
+                    Button("Go to Note") { model.goTo(note) }
+                        .buttonStyle(.link).font(.system(size: 12))
+                        .focusEffectDisabled()
+                }
+            }
+        }
+        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 12)
+        .frame(width: 320)
+    }
+}
+
 /// What floats over the page: the selection capsule and a highlight's card, in the page's own coordinates.
 struct PageLayer: View {
     let model: ReaderModel
@@ -486,7 +531,7 @@ struct PageLayer: View {
         GeometryReader { g in layer(g.size) }
             .coordinateSpace(.named("layer"))
             .animation(.smooth(duration: 0.22), value: model.openMark)
-    }
+                }
 
     @ViewBuilder func layer(_ size: CGSize) -> some View {
         if let s = model.selection {
@@ -508,6 +553,23 @@ struct PageLayer: View {
                 .frame(width: size.width, height: size.height, alignment: below ? .topLeading : .bottomLeading)
                 .transition(.scale(scale: 0.96, anchor: below ? .top : .bottom).combined(with: .opacity))
         }
+        // A note is a system popover pointing at its marker, as in Books: it grows from the marker, flips above
+        // when there's no room below, and closes on Esc or a click anywhere else.
+        let r = model.footnoteRect
+        Color.clear
+            .frame(width: max(r.width, 1), height: max(r.height, 1))
+            .popover(isPresented: Binding(get: { model.footnote != nil }, set: { if !$0 { model.footnote = nil } }),
+                     arrowEdge: .bottom) {
+                if let note = model.footnote { FootnoteCard(model: model, note: note) }
+            }
+            .allowsHitTesting(false)
+            .position(x: r.midX, y: r.midY)
+        // A figure sits above everything else on the page while it's open.
+        if let f = model.figure {
+            FigureZoom(model: model, figure: f, size: size)
+                .hitFrame(hits, "figure")
+                .id(f.id)
+        }
     }
 
 
@@ -523,5 +585,54 @@ extension View {
     func hitFrame(_ hits: HitFrames, _ key: String) -> some View {
         onGeometryChange(for: CGRect.self) { $0.frame(in: .named("layer")) } action: { hits.frames[key] = $0 }
             .onDisappear { hits.frames[key] = nil }
+    }
+}
+
+/// A figure opened large: it grows out of its own place on the page over a quiet wash of the page colour,
+/// with its caption under it, and shrinks back to the same place on a click, Esc or a page turn.
+struct FigureZoom: View {
+    let model: ReaderModel
+    let figure: Figure
+    let size: CGSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// As large as the window allows, up to twice the image's own size, centred with room for the caption.
+    private var target: CGRect {
+        let w = max(figure.image.size.width, 1), h = max(figure.image.size.height, 1)
+        let captionRoom: CGFloat = figure.caption.isEmpty ? 0 : 64
+        let scale = min((size.width - 96) / w, (size.height - 96 - captionRoom) / h, 2)
+        let fw = w * scale, fh = h * scale
+        return CGRect(x: (size.width - fw) / 2, y: (size.height - fh - captionRoom) / 2, width: fw, height: fh)
+    }
+
+    var body: some View {
+        let open = model.figureOpen
+        let r = open || reduceMotion ? target : figure.from
+        let captionWidth = min(size.width - 96, max(target.width, 360))
+        ZStack(alignment: .topLeading) {
+            Rectangle().fill(model.settings.theme.background)
+                .opacity(open ? 1 : 0)
+            Image(nsImage: figure.image)
+                .resizable().interpolation(.high)
+                .frame(width: r.width, height: r.height)
+                .shadow(color: .black.opacity(open ? 0.1 : 0), radius: 24, y: 10)
+                .offset(x: r.minX, y: r.minY)
+                .opacity(reduceMotion && !open ? 0 : 1)
+            if !figure.caption.isEmpty {
+                Text(figure.caption)
+                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center).lineLimit(3)
+                    .frame(width: captionWidth)
+                    .offset(x: (size.width - captionWidth) / 2, y: target.maxY + 16)
+                    .opacity(open ? 1 : 0)
+            }
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .onTapGesture { model.closeFigure() }
+        .onAppear { withAnimation(.spring(duration: 0.36, bounce: 0)) { model.figureOpen = true } }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(figure.caption.isEmpty ? "Figure" : figure.caption)
+        .accessibilityAddTraits(.isImage)
     }
 }

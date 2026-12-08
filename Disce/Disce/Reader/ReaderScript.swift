@@ -146,6 +146,7 @@ function setHighlights(list) {
   hlRanges = []; Object.values(reg).forEach(h => h.clear());
   for (const h of list) { const r = rangeFor(h.start, h.end); if (!r) continue; reg[h.color] && reg[h.color].add(r); hlRanges.push([h.id, r]); }
 }
+/* A range's or an element's box, in the page's coordinates. */
 const box = r => { const b = r.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; };
 
 T.start = o => {
@@ -208,6 +209,37 @@ document.addEventListener('wheel', e => {
   if (Math.abs(acc) > 40) { acc > 0 ? T.next() : T.prev(); acc = 0; lock = now + 450; }
 }, {passive: false});
 
+/* A note marker (\u201C2\u201D, \u201C*\u201D) opens its note in place; Swift decides whether the target really is a note
+   and follows the link as usual when it isn't. */
+function noteLink(el) {
+  const a = el && el.closest && el.closest('a[href*="#"]'); if (!a) return null;
+  const kind = (a.getAttribute('role') || '') + ' ' + (a.getAttributeNS('http://www.idpf.org/2007/ops', 'type') || '');
+  const mark = a.textContent.trim();
+  return /noteref/.test(kind) || (mark.length > 0 && mark.length <= 4 && /^[\[(]?[0-9*\u2020\u2021\u00a7a-z]+[\])]?$/i.test(mark)) ? a : null;
+}
+document.addEventListener('click', e => {
+  const a = noteLink(e.target); if (!a) return;
+  e.preventDefault(); e.stopPropagation();
+  post({type: 'note', href: a.href, marker: a.textContent.trim().replace(/[\[\]()]/g, ''), rect: box(a)});
+}, true);
+
+/* A figure opens large with its caption; Swift grows it out of this rectangle. */
+function captionOf(img) {
+  const f = img.closest('figure'), fc = f && f.querySelector('figcaption');
+  if (fc) return fc.textContent.replace(/\s+/g, ' ').trim();
+  for (let n = img; n && n !== document.body; n = n.parentElement) {
+    const s = n.nextElementSibling; if (!s) continue;
+    return /caption/i.test(s.className) ? s.textContent.replace(/\s+/g, ' ').trim() : (img.alt || '');
+  }
+  return img.alt || '';
+}
+const figureAt = el => { const img = el && el.closest && el.closest('img'); return img && !img.closest('a') ? img : null; };
+document.addEventListener('click', e => {
+  const img = figureAt(e.target); if (!img || !getSelection().isCollapsed) return;
+  e.preventDefault();
+  post({type: 'figure', src: img.src, caption: captionOf(img), rect: box(img)});
+}, true);
+
 /* Selection and taps on highlights go to Swift, which draws the capsule over the page. */
 let mx = 0, my = 0;
 function sel(fromMouse) {
@@ -220,7 +252,7 @@ function sel(fromMouse) {
   const r = s.getRangeAt(0);
   post({type: 'select', text: s.toString().trim(), start: offsetOf(r.startContainer, r.startOffset), end: offsetOf(r.endContainer, r.endOffset), rect: box(r)});
 }
-document.addEventListener('mouseup', e => { mx = e.clientX; my = e.clientY; setTimeout(() => sel(true), 0); });
+document.addEventListener('mouseup', e => { if (noteLink(e.target) || (figureAt(e.target) && getSelection().isCollapsed)) return; mx = e.clientX; my = e.clientY; setTimeout(() => sel(true), 0); });
 document.addEventListener('keyup', e => { if (e.shiftKey) sel(false); });
 
 const next = document.createElementNS('http://www.w3.org/1999/xhtml', 'button');
