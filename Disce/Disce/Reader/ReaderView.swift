@@ -600,10 +600,18 @@ struct PageLayer: View {
 
     @ViewBuilder func layer(_ size: CGSize) -> some View {
         if let s = model.selection {
+            let above = s.rect.minY > 48
+            // It grows a little out of the words (above them or below) and fades in; it leaves with a plain fade.
+            // Kept barely there, as it shows on every selection. A new selection is a new capsule, not a slide.
             SelectionCapsule(model: model, selection: s)
                 .hitFrame(hits, "capsule")
+                .transition(.asymmetric(
+                    insertion: .scale(scale: 0.97, anchor: above ? .bottom : .top).combined(with: .opacity)
+                        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.14)),
+                    removal: .opacity.animation(.easeOut(duration: 0.1))))
+                .id(PageSelectionKey(s))
                 .position(x: clamp(s.rect.midX, 150, size.width - 150),
-                          y: s.rect.minY > 48 ? s.rect.minY - 29 : s.rect.maxY + 29)
+                          y: above ? s.rect.minY - 29 : s.rect.maxY + 29)
         }
         if let ref = model.openMark, let h = model.mark(ref.id) {
             let r = model.markRect
@@ -639,6 +647,12 @@ struct PageLayer: View {
 
 
     private func clamp(_ v: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat { max(lo, min(max(lo, hi), v)) }
+}
+
+/// Which words a capsule belongs to, so a different selection brings a new capsule.
+struct PageSelectionKey: Hashable {
+    let spine: Int?, start: Int, end: Int
+    init(_ s: PageSelection) { spine = s.spine; start = s.start; end = s.end }
 }
 
 /// Frames of the floating controls, so the layer above the web view takes clicks only on them.

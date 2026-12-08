@@ -13,6 +13,7 @@ const GAP = 64;
 let S = {layout: 'two', size: 17, serif: true, lh: 1.45, bg: '#fff', fg: '#111', link: '#0a64d6'};
 let page = 0, pages = 1, started = false, lastOffset = 0, pin = null;
 let anchorOffs = [], breaks = [], hlRanges = [];
+let anim = 0, sx = 0, raw = 0;
 const paged = () => S.layout !== 'scroll';
 const step = () => window.innerWidth + GAP;
 
@@ -109,6 +110,7 @@ function measure() {
 function show(animate) {
   if (!paged()) return;
   page = Math.max(0, Math.min(pages - 1, page));
+  cancelAnimationFrame(anim); anim = 0; sx = 0;
   const b = document.body;
   b.style.transition = animate ? 'transform 260ms cubic-bezier(.77,0,.175,1)' : 'none';
   b.style.transform = `translateX(${-page * step()}px)`;
@@ -269,7 +271,42 @@ document.addEventListener('keydown', e => {
   }
 });
 
-/* A trackpad swipe or wheel turns one page at a time. */
+/* A trackpad swipe, sent by Swift with the fingers' own phases: the page follows the fingers one to one, resists
+   past a chapter's first and last page, and when they lift it springs, at their speed, to the page they were
+   heading for (critically damped, response 0.3 s). A swipe can catch the page mid-spring. */
+const rubber = (x, d) => (x * d * 0.55) / (d + 0.55 * Math.abs(x));
+function slide(x) {
+  sx = x; const b = document.body;
+  b.style.transition = 'none'; b.style.transform = `translateX(${-page * step() + x}px)`;
+}
+function limit(x) {
+  const w = step();
+  if ((x > 0 && page === 0) || (x < 0 && page === pages - 1)) return rubber(x, w);
+  return Math.max(-w, Math.min(w, x));
+}
+function springHome(v) {
+  cancelAnimationFrame(anim);
+  const k = 2 * Math.PI / 0.3; let x = sx, vel = v, last = performance.now();
+  const tick = now => {
+    const dt = Math.min(0.032, (now - last) / 1000); last = now;
+    vel += (-k * k * x - 2 * k * vel) * dt; x += vel * dt;
+    if (Math.abs(x) < 0.5 && Math.abs(vel) < 8) { anim = 0; slide(0); report(); return; }
+    slide(x); anim = requestAnimationFrame(tick);
+  };
+  anim = requestAnimationFrame(tick);
+}
+T.swipeBegin = () => { if (!paged()) return; cancelAnimationFrame(anim); anim = 0; raw = sx; };
+T.swipeMove = d => { if (!paged()) return; raw += d; slide(limit(raw)); };
+T.swipeEnd = v => {
+  if (!paged()) return;
+  const w = step(), aim = sx + v * 0.1;  // where the fingers were heading (Apple's projection, rate 0.99)
+  const dir = Math.abs(aim) > w * 0.25 ? (aim > 0 ? -1 : 1) : 0;
+  if (dir && (page + dir < 0 || page + dir >= pages)) { springHome(v); post({type: 'edge', dir}); return; }
+  if (dir) { pin = null; page += dir; sx += dir * w; }
+  springHome(v);
+};
+
+/* A mouse wheel turns one page per notch. */
 let acc = 0, lock = 0;
 document.addEventListener('wheel', e => {
   if (!paged()) return; e.preventDefault();
