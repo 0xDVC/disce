@@ -34,6 +34,11 @@ struct LibraryView: View {
         }
         .frame(minWidth: 520, minHeight: 380)
         .navigationTitle("Library")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Practice") { openWindow(id: "practice") }.help("Practice (\u{21E7}\u{2318}P)")
+            }
+        }
         .overlay {
             if dropping {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)

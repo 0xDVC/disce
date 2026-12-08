@@ -16,6 +16,8 @@ final class EventLog {
         case highlighted, recolored, noted, unhighlighted
         case bookmarked, unbookmarked
         case searched, lookedUp
+        /// A practice card answered: `ref` is the card, `data` its rating, `seconds` the time it took.
+        case answered
     }
 
     struct Event: Equatable {
@@ -75,6 +77,32 @@ final class EventLog {
                              spine: int(2), place: int(3), ref: text(4),
                              seconds: sqlite3_column_type(stmt, 5) == SQLITE_NULL ? nil : sqlite3_column_double(stmt, 5),
                              data: text(6)))
+        }
+        return out
+    }
+
+    struct Answer {
+        let at: Date
+        let book: String
+        let card: String
+        let rating: Rating
+        let seconds: Double
+    }
+
+    /// Every practice answer in every book, oldest first: the evidence card memories are rebuilt from.
+    func answers() -> [Answer] {
+        var stmt: OpaquePointer?
+        sqlite3_prepare_v2(db, """
+            SELECT at, book, ref, json_extract(data, '$.rating'), coalesce(seconds, 0) FROM event
+            WHERE kind = 'answered' ORDER BY at, id
+            """, -1, &stmt, nil)
+        defer { sqlite3_finalize(stmt) }
+        var out: [Answer] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let ref = sqlite3_column_text(stmt, 2), let r = Rating(rawValue: Int(sqlite3_column_int64(stmt, 3))) else { continue }
+            out.append(Answer(at: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0)),
+                              book: String(cString: sqlite3_column_text(stmt, 1)), card: String(cString: ref),
+                              rating: r, seconds: sqlite3_column_double(stmt, 4)))
         }
         return out
     }

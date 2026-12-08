@@ -201,6 +201,10 @@ final class ReaderModel {
         bookmarks = (try? Data(contentsOf: bookmarksURL)).flatMap { try? JSONDecoder().decode([Bookmark].self, from: $0) } ?? []
         updateCurrentEntry(nil)
         _ = searchIndex()
+        NotificationCenter.default.addObserver(forName: .disceGo, object: record.id, queue: .main) { [weak self] n in
+            guard let s = n.userInfo?["spine"] as? Int, let o = n.userInfo?["offset"] as? Int else { return }
+            MainActor.assumeIsolated { self?.go(place: Position(spine: s, offset: o)) }
+        }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.close() }
         }
@@ -515,6 +519,20 @@ final class ReaderModel {
             call("goTo", js(.anchor(b.id.uuidString, b.offset)))
         } else {
             load(b.spine, .anchor(b.id.uuidString, b.offset))
+        }
+    }
+
+    /// Goes to a place from outside the book, such as a practice card's \u{201C}Open in Book\u{201D}.
+    func go(place p: Position) {
+        back = Position(spine: spine, offset: pdf == nil ? offset : page)
+        backLabel = pageLabel
+        jumped = true
+        if let pdfView, let pg = pdf?.page(at: p.spine) {
+            pdfView.go(to: pg)
+        } else if p.spine == spine {
+            call("goTo", js(.offset(p.offset)))
+        } else {
+            load(p.spine, .offset(p.offset))
         }
     }
 

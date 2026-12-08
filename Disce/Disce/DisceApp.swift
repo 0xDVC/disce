@@ -17,6 +17,14 @@ struct DisceApp: App {
             CommandGroup(replacing: .textEditing) { FindCommands() }
         }
 
+        Window("Practice", id: "practice") {
+            PracticeView()
+        }
+        .defaultSize(width: 640, height: 560)
+        .keyboardShortcut("p", modifiers: [.command, .shift])
+
+        Settings { PracticeSettings() }
+
         WindowGroup("Book", for: String.self) { $id in
             if let id, let record = Library.shared.record(id) {
                 ReaderWindow(record: record)
