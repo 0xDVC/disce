@@ -64,26 +64,65 @@ struct BookWebView: NSViewRepresentable {
     }
 }
 
-/// The PDF page: PDFKit's own view, as the PDF was printed.
+/// The PDF page: PDFKit's own view, as the PDF was printed, under the same floating layer as an EPUB page,
+/// so selecting words and clicking highlights work the same way in both.
 struct PDFPageView: NSViewRepresentable {
     let model: ReaderModel
 
-    func makeNSView(context: Context) -> PDFView {
+    final class Coordinator { var monitor: Any? }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    static func dismantleNSView(_ box: NSView, coordinator: Coordinator) {
+        if let m = coordinator.monitor { NSEvent.removeMonitor(m) }
+    }
+
+    func makeNSView(context: Context) -> NSView {
         let view = PDFView()
         view.document = model.pdf
         view.autoScales = true
         view.displaysPageBreaks = true
         view.backgroundColor = .clear
         model.pdfView = view
+        model.drawPDFMarks()
         if let p = model.record.position, let page = model.pdf?.page(at: p.spine) { view.go(to: page) }
         NotificationCenter.default.addObserver(forName: .PDFViewPageChanged, object: view, queue: .main) { _ in
             MainActor.assumeIsolated { model.pdfPageChanged() }
         }
+        NotificationCenter.default.addObserver(forName: .PDFViewScaleChanged, object: view, queue: .main) { _ in
+            MainActor.assumeIsolated { model.pdfMoved() }
+        }
+        if let clip = view.documentView?.enclosingScrollView?.contentView {
+            clip.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { _ in
+                MainActor.assumeIsolated { model.pdfMoved() }
+            }
+        }
         model.pdfPageChanged()
-        return view
+        // PDFKit's own view swallows the mouse while it selects, so the reader learns the selection is final
+        // from the window: once the button comes up over the page, after PDFKit has finished with it.
+        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak view] event in
+            if let view, event.window === view.window {
+                let p = view.convert(event.locationInWindow, from: nil)
+                if view.bounds.contains(p) { DispatchQueue.main.async { model.pdfMouseUp(at: p) } }
+            }
+            return event
+        }
+
+        let hits = HitFrames()
+        let layer = LayerHost(rootView: AnyView(PageLayer(model: model, hits: hits)))
+        layer.hits = hits
+        let box = NSView()
+        for v in [view, layer] as [NSView] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            box.addSubview(v)
+            NSLayoutConstraint.activate([v.leadingAnchor.constraint(equalTo: box.leadingAnchor), v.trailingAnchor.constraint(equalTo: box.trailingAnchor),
+                                         v.topAnchor.constraint(equalTo: box.topAnchor), v.bottomAnchor.constraint(equalTo: box.bottomAnchor)])
+        }
+        return box
     }
 
-    func updateNSView(_ view: PDFView, context: Context) {
+    func updateNSView(_ box: NSView, context: Context) {
+        guard let view = model.pdfView else { return }
         let mode: PDFDisplayMode = switch model.settings.layout {
         case .scroll: .singlePageContinuous
         case .one: .singlePage
@@ -104,3 +143,4 @@ final class LayerHost: NSHostingView<AnyView> {
         return super.hitTest(point)
     }
 }
+

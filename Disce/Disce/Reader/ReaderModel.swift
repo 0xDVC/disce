@@ -57,6 +57,8 @@ nonisolated struct Highlight: Codable, Identifiable, Hashable {
     var spine: Int
     var start: Int
     var end: Int
+    /// The page a PDF highlight ends on, when it runs over a page break.
+    var endSpine: Int?
     var text: String
     var meaning: Meaning
     var note = ""
@@ -68,6 +70,9 @@ nonisolated struct PageSelection: Equatable {
     var start: Int
     var end: Int
     var rect: CGRect
+    /// A PDF selection's first and last page; an EPUB selection is always in the open spine file.
+    var spine: Int?
+    var endSpine: Int?
 }
 
 struct MarkRef: Identifiable, Hashable { let id: UUID }
@@ -255,6 +260,7 @@ final class ReaderModel {
 
     func pdfPageChanged() {
         guard let pdfView, let pdf, let p = pdfView.currentPage else { return }
+        if pdf.index(for: p) != page { pdfMoved() }
         page = pdf.index(for: p)
         spine = page
         pages = pdf.pageCount
@@ -338,11 +344,14 @@ final class ReaderModel {
 
     func mark(_ meaning: Meaning, openNote: Bool = false) {
         guard let s = selection else { return }
-        let h = Highlight(spine: spine, start: s.start, end: s.end, text: s.text, meaning: meaning)
+        let first = s.spine ?? spine
+        let h = Highlight(spine: first, start: s.start, end: s.end, endSpine: s.endSpine == first ? nil : s.endSpine,
+                          text: s.text, meaning: meaning)
         marks.append(h)
         saveMarks()
         selection = nil
         call("clearSelection")
+        pdfView?.clearSelection()
         if openNote {
             markRect = s.rect
             openMark = MarkRef(id: h.id)
@@ -383,6 +392,17 @@ final class ReaderModel {
     func go(mark h: Highlight) {
         back = Position(spine: spine, offset: offset)
         backLabel = pageLabel
+        if let pdfView {
+            guard let sel = pdfSelection(h) else { return }
+            pdfView.go(to: sel)
+            // Once the page has moved, so the card grows out of the words where they now are.
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                markRect = pdfMarks[h.id]?.first.map(pdfRect) ?? pdfRect(sel)
+                openMark = MarkRef(id: h.id)
+            }
+            return
+        }
         pendingMark = h.id
         if h.spine == spine { call("goTo", js(.offset(h.start))); revealPending() } else { load(h.spine, .offset(h.start)) }
     }
@@ -537,7 +557,87 @@ final class ReaderModel {
     // MARK: - Look Up and Copy
 
     func lookUp(_ text: String, at r: CGRect) {
-        web?.showDefinition(for: NSAttributedString(string: text), at: NSPoint(x: r.minX, y: r.maxY))
+        if let web {
+            web.showDefinition(for: NSAttributedString(string: text), at: NSPoint(x: r.minX, y: r.maxY))
+        } else if let v = pdfView {
+            v.showDefinition(for: NSAttributedString(string: text), at: NSPoint(x: r.minX, y: v.isFlipped ? r.maxY : v.bounds.height - r.maxY))
+        }
+    }
+
+    // MARK: - PDF highlights and selection
+
+    /// Each highlight's marks on the PDF's pages, kept so a redraw can take them off again. They live only in the
+    /// open document; the file on disk is never written.
+    @ObservationIgnored private var pdfMarks: [UUID: [PDFAnnotation]] = [:]
+
+    func pdfSelection(_ h: Highlight) -> PDFSelection? {
+        guard let pdf, let a = pdf.page(at: h.spine), let b = pdf.page(at: h.endSpine ?? h.spine), h.end > h.start || a != b else { return nil }
+        return pdf.selection(from: a, atCharacterIndex: h.start, to: b, atCharacterIndex: max(h.end - 1, 0))
+    }
+
+    /// A selection's box in the page layer's coordinates (top-left origin, the same box as the PDF view).
+    func pdfRect(_ sel: PDFSelection) -> CGRect {
+        guard let v = pdfView else { return .zero }
+        let r = sel.pages.map { v.convert(sel.bounds(for: $0), from: $0) }.reduce(CGRect.null) { $0.union($1) }
+        guard !r.isNull else { return .zero }
+        return v.isFlipped ? r : CGRect(x: r.minX, y: v.bounds.height - r.maxY, width: r.width, height: r.height)
+    }
+
+    /// One drawn line of a highlight, in the page layer's coordinates.
+    func pdfRect(_ a: PDFAnnotation) -> CGRect {
+        guard let v = pdfView, let page = a.page else { return .zero }
+        let r = v.convert(a.bounds, from: page)
+        return v.isFlipped ? r : CGRect(x: r.minX, y: v.bounds.height - r.maxY, width: r.width, height: r.height)
+    }
+
+    /// Draws every highlight as a PDF highlight, one per line, in the same tints the EPUB page uses.
+    func drawPDFMarks() {
+        guard pdf != nil else { return }
+        for a in pdfMarks.values.joined() { a.page?.removeAnnotation(a) }
+        pdfMarks = [:]
+        let alpha: [Meaning: CGFloat] = [.key: 0.42, .question: 0.24, .example: 0.28, .disagree: 0.24]
+        for h in marks {
+            guard let sel = pdfSelection(h) else { continue }
+            var drawn: [PDFAnnotation] = []
+            for line in sel.selectionsByLine() {
+                for page in line.pages {
+                    let a = PDFAnnotation(bounds: line.bounds(for: page), forType: .highlight, withProperties: nil)
+                    a.color = NSColor(h.meaning.color).withAlphaComponent(alpha[h.meaning] ?? 0.3)
+                    page.addAnnotation(a)
+                    drawn.append(a)
+                }
+            }
+            pdfMarks[h.id] = drawn
+        }
+    }
+
+    /// The mouse came up on a PDF page: words selected show the capsule; a click on a highlight opens its card.
+    func pdfMouseUp(at p: NSPoint) {
+        guard let v = pdfView, let pdf else { return }
+        // A PDF's text keeps the printed line breaks; the passage reads as one run, with words split by a
+        // hyphen at a line end joined again.
+        if let sel = v.currentSelection, let raw = sel.string,
+           case let text = raw.replacing(/(\p{L})-\s*\n\s*(\p{Ll})/, with: { "\($0.1)\($0.2)" })
+               .replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespaces), !text.isEmpty,
+           let first = sel.pages.first, let last = sel.pages.last, sel.numberOfTextRanges(on: last) > 0 {
+            let a = sel.range(at: 0, on: first), b = sel.range(at: sel.numberOfTextRanges(on: last) - 1, on: last)
+            openMark = nil
+            selection = PageSelection(text: text, start: a.location, end: NSMaxRange(b), rect: pdfRect(sel),
+                                      spine: pdf.index(for: first), endSpine: pdf.index(for: last))
+            return
+        }
+        selection = nil
+        guard let page = v.page(for: p, nearest: false), let hit = page.annotation(at: v.convert(p, to: page)),
+              let id = pdfMarks.first(where: { $0.value.contains { $0 === hit } })?.key else { return }
+        // The card hangs from the line clicked, which matters when a highlight runs over two pages.
+        markRect = pdfRect(hit)
+        openMark = MarkRef(id: id)
+    }
+
+    /// Scrolling or zooming moves the words out from under the capsule and card, so they close.
+    func pdfMoved() {
+        if selection != nil { selection = nil }
+        if openMark != nil { openMark = nil }
     }
 
     func copy(_ text: String, cite: Bool) {
@@ -566,7 +666,7 @@ final class ReaderModel {
 
     private func saveMarks(redraw: Bool = true) {
         if let data = try? JSONEncoder().encode(marks) { try? data.write(to: marksURL, options: .atomic) }
-        if redraw { call("highlights", marksJSON) }
+        if redraw { call("highlights", marksJSON); drawPDFMarks() }
     }
 
     private var marksJSON: [[String: Any]] {
