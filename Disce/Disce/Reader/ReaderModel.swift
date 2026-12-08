@@ -50,6 +50,9 @@ nonisolated struct Bookmark: Codable, Identifiable, Hashable {
     var page: String?
     var chapter: String
     var created = Date()
+    /// The first words on the page and the text just before them, to find the place again if the offset drifts.
+    var quote: String?
+    var prefix: String?
 }
 
 nonisolated struct Highlight: Codable, Identifiable, Hashable {
@@ -63,6 +66,9 @@ nonisolated struct Highlight: Codable, Identifiable, Hashable {
     var meaning: Meaning
     var note = ""
     var created = Date()
+    /// The text just before and after the words, so they can be found again if their offset drifts.
+    var prefix: String?
+    var suffix: String?
 
     /// Reading order: where the highlight starts in the book.
     static func inBook(_ a: Highlight, _ b: Highlight) -> Bool { (a.spine, a.start) < (b.spine, b.start) }
@@ -76,6 +82,8 @@ nonisolated struct PageSelection: Equatable {
     /// A PDF selection's first and last page; an EPUB selection is always in the open spine file.
     var spine: Int?
     var endSpine: Int?
+    var prefix: String?
+    var suffix: String?
 }
 
 struct MarkRef: Identifiable, Hashable { let id: UUID }
@@ -100,9 +108,13 @@ final class ReaderModel {
     private(set) var pageLabel: String?
     private(set) var currentEntry: Int?
     private(set) var marks: [Highlight] = []
+    /// Highlights whose words can't be found in the book any more; they stay listed but aren't drawn.
+    private(set) var lost: Set<UUID> = []
     private(set) var bookmarks: [Bookmark] = []
     /// Where the words on screen end (EPUB), so a bookmark anywhere on this page counts as this page's.
     private(set) var pageEnd = 0
+    @ObservationIgnored private var placeQuote: String?
+    @ObservationIgnored private var placePrefix: String?
     private(set) var back: Position?
     private(set) var backLabel: String?
 
@@ -284,7 +296,8 @@ final class ReaderModel {
                 default: [e.id, "start", ""]
                 }
             }
-            var start: [String: Any] = ["settings": settingsJSON, "anchors": anchors, "highlights": marksJSON, "target": js(loadTarget)]
+            var start: [String: Any] = ["settings": settingsJSON, "anchors": anchors, "highlights": marksJSON, "bookmarks": bookmarksJSON,
+                                        "target": js(loadTarget)]
             if let loadEntry { start["entry"] = loadEntry }
             call("start", start)
             if let f = pendingFind { pendingFind = nil; call("find", f.0, f.1) }
@@ -294,6 +307,8 @@ final class ReaderModel {
             if newPage != page { openMark = nil; selection = nil; footnote = nil; figure = nil; figureOpen = false }
             offset = m["offset"] as? Int ?? 0
             pageEnd = m["end"] as? Int ?? offset
+            placeQuote = m["quote"] as? String
+            placePrefix = m["prefix"] as? String
             page = newPage
             pages = m["pages"] as? Int ?? 1
             pageLabel = m["label"] as? String
@@ -306,7 +321,8 @@ final class ReaderModel {
         case "select":
             guard let text = m["text"] as? String, let start = m["start"] as? Int, let end = m["end"] as? Int else { return }
             openMark = nil
-            selection = PageSelection(text: text, start: start, end: end, rect: rect(m["rect"]))
+            selection = PageSelection(text: text, start: start, end: end, rect: rect(m["rect"]),
+                                      prefix: m["prefix"] as? String, suffix: m["suffix"] as? String)
         case "tapHighlight":
             guard let s = m["id"] as? String, let id = UUID(uuidString: s) else { return }
             selection = nil
@@ -329,6 +345,24 @@ final class ReaderModel {
             footnote = nil
             figureOpen = false
             figure = Figure(image: image, caption: m["caption"] as? String ?? "", from: rect(m["rect"]))
+        case "anchors":
+            // The page found saved words at a new offset (or filled in their context for the first time).
+            let fixes = m["fixes"] as? [[String: Any]] ?? []
+            for f in fixes {
+                guard let s = f["id"] as? String, let id = UUID(uuidString: s), let start = f["start"] as? Int else { continue }
+                if let i = marks.firstIndex(where: { $0.id == id }) {
+                    marks[i].start = start
+                    marks[i].end = f["end"] as? Int ?? marks[i].end
+                    marks[i].prefix = f["prefix"] as? String
+                    marks[i].suffix = f["suffix"] as? String
+                } else if let i = bookmarks.firstIndex(where: { $0.id == id }) {
+                    bookmarks[i].offset = start
+                    bookmarks[i].quote = f["quote"] as? String
+                    bookmarks[i].prefix = f["prefix"] as? String
+                }
+            }
+            lost.formUnion((m["lost"] as? [String] ?? []).compactMap(UUID.init))
+            if !fixes.isEmpty { saveMarks(redraw: false); saveBookmarks() }
         case "deselect":
             selection = nil
             footnote = nil
@@ -349,7 +383,7 @@ final class ReaderModel {
         guard let s = selection else { return }
         let first = s.spine ?? spine
         let h = Highlight(spine: first, start: s.start, end: s.end, endSpine: s.endSpine == first ? nil : s.endSpine,
-                          text: s.text, meaning: meaning)
+                          text: s.text, meaning: meaning, prefix: s.prefix, suffix: s.suffix)
         marks.append(h)
         saveMarks()
         selection = nil
@@ -407,7 +441,8 @@ final class ReaderModel {
             return
         }
         pendingMark = h.id
-        if h.spine == spine { call("goTo", js(.offset(h.start))); revealPending() } else { load(h.spine, .offset(h.start)) }
+        let t = Target.anchor(h.id.uuidString, h.start)
+        if h.spine == spine { call("goTo", js(t)); revealPending() } else { load(h.spine, t) }
     }
 
     // MARK: - Bookmarks
@@ -425,7 +460,8 @@ final class ReaderModel {
         if let b = currentBookmark {
             bookmarks.removeAll { $0.id == b.id }
         } else {
-            bookmarks.append(Bookmark(spine: spine, offset: pdf == nil ? offset : 0, page: pageLabel, chapter: chapterTitle))
+            bookmarks.append(Bookmark(spine: spine, offset: pdf == nil ? offset : 0, page: pageLabel, chapter: chapterTitle,
+                                      quote: pdf == nil ? placeQuote : nil, prefix: pdf == nil ? placePrefix : nil))
             bookmarks.sort { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
         }
         saveBookmarks()
@@ -442,9 +478,9 @@ final class ReaderModel {
         if let pdfView, let p = pdf?.page(at: b.spine) {
             pdfView.go(to: p)
         } else if b.spine == spine {
-            call("goTo", js(.offset(b.offset)))
+            call("goTo", js(.anchor(b.id.uuidString, b.offset)))
         } else {
-            load(b.spine, .offset(b.offset))
+            load(b.spine, .anchor(b.id.uuidString, b.offset))
         }
     }
 
@@ -599,8 +635,10 @@ final class ReaderModel {
         for a in pdfMarks.values.joined() { a.page?.removeAnnotation(a) }
         pdfMarks = [:]
         let alpha: [Meaning: CGFloat] = [.key: 0.42, .question: 0.24, .example: 0.28, .disagree: 0.24]
-        for h in marks {
-            guard let sel = pdfSelection(h) else { continue }
+        var moved = false
+        for i in marks.indices {
+            guard let h = pdfPlace(marks[i]), let sel = pdfSelection(h) else { lost.insert(marks[i].id); continue }
+            if h != marks[i] { marks[i] = h; moved = true }
             var drawn: [PDFAnnotation] = []
             for line in sel.selectionsByLine() {
                 for page in line.pages {
@@ -612,22 +650,48 @@ final class ReaderModel {
             }
             pdfMarks[h.id] = drawn
         }
+        if moved { saveMarks(redraw: false) }
+    }
+
+    /// A PDF highlight where its words are now: as saved (with its context filled in if it had none), found again
+    /// on its page or the two either side, or nil when they are nowhere near.
+    private func pdfPlace(_ h: Highlight) -> Highlight? {
+        guard let pdf else { return nil }
+        if let sel = pdfSelection(h), bareText(pdfProse(sel.string ?? "")) == bareText(h.text) {
+            guard h.prefix == nil, let a = pdf.page(at: h.spine)?.string, let b = pdf.page(at: h.endSpine ?? h.spine)?.string else { return h }
+            var f = h
+            f.prefix = a.around(h.start).before
+            f.suffix = b.around(h.end).after
+            return f
+        }
+        for p in [h.spine, h.spine - 1, h.spine + 1, h.spine - 2, h.spine + 2] where p >= 0 && p < pdf.pageCount {
+            guard let text = pdf.page(at: p)?.string,
+                  let r = relocate(h.text, prefix: h.prefix, suffix: h.suffix, near: p == h.spine ? h.start : 0, in: text) else { continue }
+            var f = h
+            f.spine = p
+            f.endSpine = nil
+            f.start = r.location
+            f.end = NSMaxRange(r)
+            f.prefix = text.around(f.start).before
+            f.suffix = text.around(f.end).after
+            return f
+        }
+        return nil
     }
 
     /// The mouse came up on a PDF page: words selected show the capsule; a click on a highlight opens its card.
     func pdfMouseUp(at p: NSPoint) {
         guard let v = pdfView, let pdf else { return }
-        // A PDF's text keeps the printed line breaks; the passage reads as one run, with words split by a
-        // hyphen at a line end joined again.
         if let picked = v.currentSelection, let sel = wholeWords(picked, in: pdf), let raw = sel.string,
-           case let text = raw.replacing(/(\p{L})-\s*\n\s*(\p{Ll})/, with: { "\($0.1)\($0.2)" })
-               .replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespaces), !text.isEmpty,
+           case let text = pdfProse(raw), !text.isEmpty,
            let first = sel.pages.first, let last = sel.pages.last, sel.numberOfTextRanges(on: last) > 0 {
             let a = sel.range(at: 0, on: first), b = sel.range(at: sel.numberOfTextRanges(on: last) - 1, on: last)
             openMark = nil
             if sel !== picked { v.setCurrentSelection(sel, animate: false) }
             selection = PageSelection(text: text, start: a.location, end: NSMaxRange(b), rect: pdfRect(sel),
-                                      spine: pdf.index(for: first), endSpine: pdf.index(for: last))
+                                      spine: pdf.index(for: first), endSpine: pdf.index(for: last),
+                                      prefix: (first.string ?? "").around(a.location).before,
+                                      suffix: (last.string ?? "").around(NSMaxRange(b)).after)
             return
         }
         selection = nil
@@ -697,7 +761,16 @@ final class ReaderModel {
     }
 
     private var marksJSON: [[String: Any]] {
-        marks.filter { $0.spine == spine }.map { ["id": $0.id.uuidString, "start": $0.start, "end": $0.end, "color": $0.meaning.rawValue] }
+        marks.filter { $0.spine == spine }.map {
+            ["id": $0.id.uuidString, "start": $0.start, "end": $0.end, "color": $0.meaning.rawValue, "text": $0.text,
+             "prefix": $0.prefix ?? NSNull(), "suffix": $0.suffix ?? NSNull()]
+        }
+    }
+
+    private var bookmarksJSON: [[String: Any]] {
+        bookmarks.filter { $0.spine == spine }.map {
+            ["id": $0.id.uuidString, "start": $0.offset, "text": $0.quote ?? NSNull(), "prefix": $0.prefix ?? NSNull()]
+        }
     }
 
     private var settingsJSON: [String: Any] {
@@ -713,6 +786,7 @@ final class ReaderModel {
         case .id(let v): ["kind": "id", "value": v]
         case .text(let v): ["kind": "text", "value": v]
         case .offset(let o): ["kind": "offset", "value": o]
+        case .anchor(let id, let o): ["kind": "anchor", "value": id, "offset": o]
         }
     }
 
@@ -784,4 +858,53 @@ final class BookSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+}
+
+// MARK: - Anchoring saved words
+
+/// A PDF passage as one run of prose: printed line breaks become spaces, and a word hyphenated at a line end is
+/// joined again.
+nonisolated func pdfProse(_ raw: String) -> String {
+    raw.replacing(/(\p{L})-\s*\n\s*(\p{Ll})/, with: { "\($0.1)\($0.2)" })
+        .replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespaces)
+}
+
+/// Text with every space, line break and soft hyphen taken out, so two layouts of the same words compare equal.
+nonisolated func bareText(_ s: String) -> String {
+    String(String.UnicodeScalarView(s.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) && $0 != "\u{AD}" }))
+}
+
+extension String {
+    /// The 32 characters (UTF-16, as PDFKit and the page script count them) either side of an offset.
+    nonisolated func around(_ i: Int) -> (before: String, after: String) {
+        let ns = self as NSString, i = min(max(0, i), ns.length)
+        let a = max(0, i - 32), b = min(ns.length, i + 32)
+        return (ns.substring(with: NSRange(location: a, length: i - a)), ns.substring(with: NSRange(location: i, length: b - i)))
+    }
+}
+
+/// Where saved words sit in a page's text now. Every copy of the words counts, whatever spaces, line breaks or
+/// line-end hyphens fall between their letters; the copy whose surroundings match the saved context best wins,
+/// then the one nearest where they were. Nil when the words aren't there at all.
+nonisolated func relocate(_ text: String, prefix: String?, suffix: String?, near: Int, in page: String) -> NSRange? {
+    let want = bareText(text)
+    guard !want.isEmpty else { return nil }
+    let pattern = want.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "(?:-?[\\s\\u00AD]+)?")
+    guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
+    let ns = page as NSString
+    let pre = Array(bareText(prefix ?? "").reversed()), suf = Array(bareText(suffix ?? ""))
+    func shared(_ x: [Character], _ y: [Character]) -> Int {
+        var k = 0
+        while k < min(x.count, y.count), x[k] == y[k] { k += 1 }
+        return k
+    }
+    var best: NSRange?, score = -Double.infinity
+    for m in re.matches(in: page, range: NSRange(location: 0, length: ns.length)) {
+        let r = m.range, from = max(0, r.location - 64), to = min(ns.length, NSMaxRange(r) + 64)
+        let before = Array(bareText(ns.substring(with: NSRange(location: from, length: r.location - from))).reversed())
+        let after = Array(bareText(ns.substring(with: NSRange(location: NSMaxRange(r), length: to - NSMaxRange(r)))))
+        let s = Double(shared(before, pre) + shared(after, suf)) - Double(abs(r.location - near)) / 100_000
+        if s > score { score = s; best = r }
+    }
+    return best
 }
