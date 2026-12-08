@@ -134,6 +134,7 @@ function byText(v) {
 }
 function resolve(t) {
   if (t.kind === 'offset') return t.value;
+  if (t.kind === 'anchor') return spots.has(t.value) ? spots.get(t.value)[0] : t.offset;
   if (t.kind === 'id') { const el = document.getElementById(t.value); return el ? textAfter(el) : 0; }
   if (t.kind === 'text') { const el = byText(t.value); return el ? textAfter(el) : 0; }
   return 0;
@@ -150,9 +151,54 @@ function report() {
   if (pin !== null) entry = pin;
   let label = null;
   for (const [o, l] of breaks) { if (o <= off) label = l; else break; }
-  post({type: 'place', offset: off, end: firstHidden(off), page, pages, entry, label});
+  const full = fullText();
+  post({type: 'place', offset: off, end: firstHidden(off), page, pages, entry, label,
+        quote: full.slice(off, off + QUOTE), prefix: full.slice(Math.max(0, off - CTX), off)});
 }
 function keep(fn) { const o = lastOffset; fn(); apply(); goOffset(o); report(); }
+
+/* Anchors. A highlight or bookmark is saved as an offset plus its own words and a little text either side.
+   When the offset no longer lands on those words (another reading engine, or a change in how the page counts
+   its text), the words are found again, the copy whose surroundings match best and that sits nearest, and
+   Swift is told the new offset. Spaces never count: block breaks and line breaks differ between engines. */
+const CTX = 32, QUOTE = 48;
+let spots = new Map();
+const bare = s => (s || '').replace(/[\s\u00ad]+/g, '');
+function fullText() { let f = ''; for (const t of texts()) f += t.data; return f; }
+function shared(x, y, fromEnd) {
+  let k = 0; const n = Math.min(x.length, y.length);
+  while (k < n && (fromEnd ? x[x.length - 1 - k] === y[y.length - 1 - k] : x[k] === y[k])) k++;
+  return k;
+}
+function relocate(full, a) {
+  const want = bare(a.text);
+  const re = new RegExp([...want].map(c => c.replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&')).join('[\\s\\u00ad]*'), 'g');
+  const pre = bare(a.prefix), suf = bare(a.suffix);
+  let best = null, score = -Infinity, m;
+  while ((m = re.exec(full))) {
+    const s = m.index, e = s + m[0].length;
+    const sc = shared(bare(full.slice(Math.max(0, s - CTX * 2), s)), pre, true) + shared(bare(full.slice(e, e + CTX * 2)), suf, false)
+      - Math.abs(s - a.start) / 1e5;
+    if (sc > score) { score = sc; best = [s, e]; }
+  }
+  return best;
+}
+/* Finds each spot (a highlight has an end; a bookmark has only a start), and returns those it couldn't find. */
+function anchor(list, full) {
+  const fixes = [], lost = [];
+  for (const a of list) {
+    const want = bare(a.text), mark = a.end != null;
+    const ok = !want || (mark ? bare(full.slice(a.start, a.end)) === want
+                              : bare(full.slice(a.start, a.start + a.text.length * 2 + 16)).startsWith(want));
+    let at = [a.start, mark ? a.end : a.start];
+    if (!ok) { const f = relocate(full, a); if (!f) { lost.push(a.id); continue; } at = mark ? f : [f[0], f[0]]; }
+    spots.set(a.id, at);
+    if (ok && a.prefix != null) continue;
+    const ctx = {id: a.id, start: at[0], prefix: full.slice(Math.max(0, at[0] - CTX), at[0])};
+    fixes.push(mark ? {...ctx, end: at[1], suffix: full.slice(at[1], at[1] + CTX)} : {...ctx, quote: full.slice(at[0], at[0] + QUOTE)});
+  }
+  if (fixes.length || lost.length) post({type: 'anchors', fixes, lost});
+}
 
 /* Highlights: drawn over the text with named highlight registries, one per meaning. */
 const reg = {};
@@ -160,7 +206,12 @@ if (window.Highlight && CSS.highlights) for (const c of ['key', 'question', 'exa
 function rangeFor(a, b) { const p = nodeAt(a), q = nodeAt(b); if (!p || !q) return null; const r = document.createRange(); r.setStart(p[0], p[1]); r.setEnd(q[0], q[1]); return r; }
 function setHighlights(list) {
   hlRanges = []; Object.values(reg).forEach(h => h.clear());
-  for (const h of list) { const r = rangeFor(h.start, h.end); if (!r) continue; reg[h.color] && reg[h.color].add(r); hlRanges.push([h.id, r]); }
+  anchor(list, fullText());
+  for (const h of list) {
+    if (!spots.has(h.id)) continue;
+    const [a, b] = spots.get(h.id), r = rangeFor(a, b); if (!r) continue;
+    reg[h.color] && reg[h.color].add(r); hlRanges.push([h.id, r]);
+  }
 }
 /* A range's or an element's box, in the page's coordinates. */
 const box = r => { const b = r.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; };
@@ -170,7 +221,9 @@ T.start = o => {
   anchorOffs = o.anchors.map(a => [a[0], a[1] === 'start' ? 0 : resolve({kind: a[1], value: a[2]})]);
   breaks = [...document.querySelectorAll('[role~="doc-pagebreak"],[id^="pg_"]')]
     .map(el => [textAfter(el), el.getAttribute('aria-label') || el.getAttribute('title') || el.id.replace(/^pg_/, '')]);
+  spots = new Map();
   setHighlights(o.highlights);
+  anchor(o.bookmarks || [], fullText());
   pin = o.entry ?? null; go(o.target); started = true; report();
   const relayout = () => keep(() => {});
   document.fonts && document.fonts.ready.then(relayout);
@@ -282,7 +335,9 @@ function sel(fromMouse) {
   }
   const r = s.getRangeAt(0);
   if (fromMouse) wholeWords(s, r);
-  post({type: 'select', text: s.toString().trim(), start: offsetOf(r.startContainer, r.startOffset), end: offsetOf(r.endContainer, r.endOffset), rect: box(r)});
+  const start = offsetOf(r.startContainer, r.startOffset), end = offsetOf(r.endContainer, r.endOffset), full = fullText();
+  post({type: 'select', text: s.toString().trim(), start, end, rect: box(r),
+        prefix: full.slice(Math.max(0, start - CTX), start), suffix: full.slice(end, end + CTX)});
 }
 document.addEventListener('mouseup', e => { if (noteLink(e.target) || (figureAt(e.target) && getSelection().isCollapsed)) return; mx = e.clientX; my = e.clientY; setTimeout(() => sel(true), 0); });
 document.addEventListener('keyup', e => { if (e.shiftKey) sel(false); });

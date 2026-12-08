@@ -9,6 +9,8 @@ nonisolated enum Target: Hashable, Sendable, Codable {
     case text(String)
     /// A character offset into the file's text, as the reader script counts it.
     case offset(Int)
+    /// A saved highlight or bookmark: where the page found its words, or its saved offset if it hasn't.
+    case anchor(String, Int)
 }
 
 /// One row of the Contents sidebar: the book's own table of contents, plus sections found under chapters.

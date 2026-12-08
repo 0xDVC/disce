@@ -96,7 +96,7 @@ struct SidebarView: View {
                                 .contextMenu { Button("Remove Bookmark", role: .destructive) { model.removeBookmark(b.id) } }
                         }
                         if !model.bookmarks.isEmpty && !model.marks.isEmpty { Color.clear.frame(height: 10) }
-                        ForEach(model.marks) { h in MarkRow(mark: h).onTapGesture { model.go(mark: h) } }
+                        ForEach(model.marks) { h in MarkRow(mark: h, lost: model.lost.contains(h.id)).onTapGesture { model.go(mark: h) } }
                     }
                     }
                 }
@@ -378,6 +378,8 @@ struct BookmarkRow: View {
 
 struct MarkRow: View {
     let mark: Highlight
+    /// Its words can't be found in the book any more, so it isn't drawn; it stays listed, faded, with its note.
+    var lost = false
     @State private var hover = false
 
     var body: some View {
@@ -385,10 +387,11 @@ struct MarkRow: View {
             RoundedRectangle(cornerRadius: 1.5).fill(mark.meaning.color).frame(width: 3)
             VStack(alignment: .leading, spacing: 4) {
                 Text("\u{201C}\(mark.text)\u{201D}").font(.system(size: 13.5, design: .serif).italic()).lineLimit(2)
-                Text(mark.note.isEmpty ? mark.meaning.name : mark.note)
+                Text(lost ? "Not found in this book" : mark.note.isEmpty ? mark.meaning.name : mark.note)
                     .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
             }
         }
+        .opacity(lost ? 0.5 : 1)
         .padding(.horizontal, 10).padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.primary.opacity(hover ? 0.05 : 0)))

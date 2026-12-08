@@ -193,6 +193,17 @@ struct EPUBTests {
         #expect(c.footnote(path, "fn3", from: ch1, marker: "3")?.text == "See the appendix.")
     }
 
+    @Test func `saved words are found again by their context, across line breaks and hyphens`() {
+        // The words appear twice; the saved context names the second copy, which is also hyphenated over a line break.
+        let page = "The future is inherently uncertain. Later: the future is inherently uncer-\ntain, again."
+        let r = relocate("inherently uncertain", prefix: "Later: the future is ", suffix: ", again.", near: 0, in: page)
+        #expect(r.map { (page as NSString).substring(with: $0) } == "inherently uncer-\ntain")
+        #expect(r?.location == (page as NSString).range(of: "inherently uncer-").location)
+        // Without context, the copy nearest the old offset wins.
+        #expect(relocate("inherently uncertain", prefix: nil, suffix: nil, near: 5, in: page)?.location == 14)
+        #expect(relocate("certainly not here", prefix: nil, suffix: nil, near: 0, in: page) == nil)
+    }
+
     @Test(arguments: [("One: The Basics", "1", "The Basics"), ("Chapter 12. Delays", "12", "Delays"),
                       ("Part One: Structure", nil, "Part One: Structure"), ("Preface", nil, "Preface"),
                       ("1.1 What Is the Internet?", nil, "1.1 What Is the Internet?")])
