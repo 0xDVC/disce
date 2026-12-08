@@ -63,6 +63,9 @@ nonisolated struct Highlight: Codable, Identifiable, Hashable {
     var meaning: Meaning
     var note = ""
     var created = Date()
+
+    /// Reading order: where the highlight starts in the book.
+    static func inBook(_ a: Highlight, _ b: Highlight) -> Bool { (a.spine, a.start) < (b.spine, b.start) }
 }
 
 nonisolated struct PageSelection: Equatable {
@@ -173,7 +176,7 @@ final class ReaderModel {
             offset = p.offset
             loadTarget = .offset(p.offset)
         }
-        marks = (try? Data(contentsOf: marksURL)).flatMap { try? JSONDecoder().decode([Highlight].self, from: $0) } ?? []
+        marks = ((try? Data(contentsOf: marksURL)).flatMap { try? JSONDecoder().decode([Highlight].self, from: $0) } ?? []).sorted(by: Highlight.inBook)
         bookmarks = (try? Data(contentsOf: bookmarksURL)).flatMap { try? JSONDecoder().decode([Bookmark].self, from: $0) } ?? []
         updateCurrentEntry(nil)
         _ = searchIndex()
@@ -616,12 +619,13 @@ final class ReaderModel {
         guard let v = pdfView, let pdf else { return }
         // A PDF's text keeps the printed line breaks; the passage reads as one run, with words split by a
         // hyphen at a line end joined again.
-        if let sel = v.currentSelection, let raw = sel.string,
+        if let picked = v.currentSelection, let sel = wholeWords(picked, in: pdf), let raw = sel.string,
            case let text = raw.replacing(/(\p{L})-\s*\n\s*(\p{Ll})/, with: { "\($0.1)\($0.2)" })
                .replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespaces), !text.isEmpty,
            let first = sel.pages.first, let last = sel.pages.last, sel.numberOfTextRanges(on: last) > 0 {
             let a = sel.range(at: 0, on: first), b = sel.range(at: sel.numberOfTextRanges(on: last) - 1, on: last)
             openMark = nil
+            if sel !== picked { v.setCurrentSelection(sel, animate: false) }
             selection = PageSelection(text: text, start: a.location, end: NSMaxRange(b), rect: pdfRect(sel),
                                       spine: pdf.index(for: first), endSpine: pdf.index(for: last))
             return
@@ -632,6 +636,28 @@ final class ReaderModel {
         // The card hangs from the line clicked, which matters when a highlight runs over two pages.
         markRect = pdfRect(hit)
         openMark = MarkRef(id: id)
+    }
+
+    /// A selection widened to whole words, as a drag that starts or ends inside a word means the whole word.
+    private func wholeWords(_ sel: PDFSelection, in pdf: PDFDocument) -> PDFSelection? {
+        guard let first = sel.pages.first, let last = sel.pages.last, sel.numberOfTextRanges(on: first) > 0,
+              sel.numberOfTextRanges(on: last) > 0, let a = first.string as NSString?, let b = last.string as NSString? else { return sel }
+        let word = CharacterSet.alphanumerics
+        func isWord(_ s: NSString, _ i: Int) -> Bool {
+            i >= 0 && i < s.length && UnicodeScalar(s.character(at: i)).map(word.contains) == true
+        }
+        var start = sel.range(at: 0, on: first).location
+        var end = NSMaxRange(sel.range(at: sel.numberOfTextRanges(on: last) - 1, on: last))  // exclusive
+        // A drag that begins or ends on the space between words doesn't take the space.
+        func isSpace(_ s: NSString, _ i: Int) -> Bool {
+            i >= 0 && i < s.length && UnicodeScalar(s.character(at: i)).map(CharacterSet.whitespacesAndNewlines.contains) == true
+        }
+        while isSpace(a, start), first != last || start < end - 1 { start += 1 }
+        while isSpace(b, end - 1), first != last || end - 1 > start { end -= 1 }
+        if isWord(a, start) { while isWord(a, start - 1) { start -= 1 } }
+        if isWord(b, end - 1) { while isWord(b, end) { end += 1 } }
+        guard end > 0 else { return sel }
+        return pdf.selection(from: first, atCharacterIndex: start, to: last, atCharacterIndex: end - 1) ?? sel
     }
 
     /// Scrolling or zooming moves the words out from under the capsule and card, so they close.
@@ -665,6 +691,7 @@ final class ReaderModel {
     }
 
     private func saveMarks(redraw: Bool = true) {
+        marks.sort(by: Highlight.inBook)
         if let data = try? JSONEncoder().encode(marks) { try? data.write(to: marksURL, options: .atomic) }
         if redraw { call("highlights", marksJSON); drawPDFMarks() }
     }
