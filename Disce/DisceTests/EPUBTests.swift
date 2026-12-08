@@ -47,7 +47,7 @@ private let nav = """
 private let chapter1 = """
 <html xmlns="http://www.w3.org/1999/xhtml"><body>
 <p class="CN"><span id="pg_11"/>ONE</p><p class="CT">The Basics</p>
-<p class="H1">More Than the Sum of Its Parts</p><p class="TX">Text &mdash; more.</p>
+<p class="H1">More Than the Sum of Its Parts</p><p class="TX">Text &mdash; more.</p><p class="Box"><samp class="Bold_B">The whole is more</samp><samp>. It adapts.</samp></p>
 <span id="pg_24"/><p class="H1"><samp>One-Stock Systems</samp></p><p class="TX">A stock.</p>
 <p class="B-head">Inflows</p><p class="TX">In.</p></body></html>
 """
@@ -90,6 +90,16 @@ struct EPUBTests {
         #expect(x[1] == 0)   // 1 The Basics, flush inside an unnumbered part
         #expect(x[2] == 22)  // its sections start where its title starts
         #expect(x[4] == 36)  // a sub-section steps in again
+    }
+
+    @Test func `boxed principles become ideas at the offset the page counts, under their section and page`() throws {
+        let b = try EPUBBook(data: book())
+        let boxes = b.boxes()
+        #expect(boxes.map { "\($0.spine) \($0.section) p\($0.page ?? "?") [\($0.lead ?? "-")] \($0.text)" } == [
+            "1 More Than the Sum of Its Parts p11 [The whole is more] The whole is more. It adapts.",
+        ])
+        let text = b.plainText(1).text
+        #expect(text.substring(from: boxes[0].offset).hasPrefix("The whole is more. It adapts."))
     }
 
     @Test func `store-locked books are refused, font obfuscation is not`() throws {
