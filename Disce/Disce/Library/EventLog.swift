@@ -1,0 +1,129 @@
+import Foundation
+import SQLite3
+
+/// The reader's record: every action on a book, appended to one local SQLite file and never changed afterwards.
+/// Practice reads its evidence from here, so levels and review dates can always be rebuilt from it.
+/// Nothing in it ever leaves the Mac.
+final class EventLog {
+    static let shared = EventLog(at: Library.shared.root.appending(path: "events.sqlite"))
+
+    enum Kind: String {
+        case opened, closed
+        /// A spell of reading: `seconds` long, from its position to `to` in `data`.
+        case read
+        /// Read on from one contents entry into the very next one (not jumped): the section-end hook.
+        case finishedSection
+        case highlighted, recolored, noted, unhighlighted
+        case bookmarked, unbookmarked
+        case searched, lookedUp
+    }
+
+    struct Event: Equatable {
+        var at: Date
+        var kind: String
+        var spine: Int?
+        var place: Int?
+        var ref: String?
+        var seconds: Double?
+        var data: String?
+    }
+
+    private var db: OpaquePointer?
+    private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+    init(at url: URL) {
+        guard sqlite3_open(url.path, &db) == SQLITE_OK else { sqlite3_close(db); db = nil; return }
+        sqlite3_exec(db, """
+            PRAGMA journal_mode = WAL;
+            CREATE TABLE IF NOT EXISTS event (
+                id INTEGER PRIMARY KEY, at REAL NOT NULL, book TEXT NOT NULL, kind TEXT NOT NULL,
+                spine INTEGER, place INTEGER, ref TEXT, seconds REAL, data TEXT);
+            CREATE INDEX IF NOT EXISTS event_book ON event (book, at);
+            """, nil, nil, nil)
+    }
+
+    isolated deinit { sqlite3_close(db) }
+
+    func add(_ kind: Kind, book: String, at p: Position?, ref: String? = nil, seconds: Double? = nil,
+             data: [String: Any] = [:], time: Date = .now) {
+        var stmt: OpaquePointer?
+        sqlite3_prepare_v2(db, "INSERT INTO event (at, book, kind, spine, place, ref, seconds, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", -1, &stmt, nil)
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_double(stmt, 1, time.timeIntervalSince1970)
+        sqlite3_bind_text(stmt, 2, book, -1, Self.transient)
+        sqlite3_bind_text(stmt, 3, kind.rawValue, -1, Self.transient)
+        if let p { sqlite3_bind_int64(stmt, 4, Int64(p.spine)); sqlite3_bind_int64(stmt, 5, Int64(p.offset)) }
+        if let ref { sqlite3_bind_text(stmt, 6, ref, -1, Self.transient) }
+        if let seconds { sqlite3_bind_double(stmt, 7, seconds) }
+        if !data.isEmpty, let json = try? JSONSerialization.data(withJSONObject: data, options: .sortedKeys) {
+            sqlite3_bind_text(stmt, 8, String(decoding: json, as: UTF8.self), -1, Self.transient)
+        }
+        sqlite3_step(stmt)
+    }
+
+    /// A book's events, oldest first.
+    func events(book: String) -> [Event] {
+        var stmt: OpaquePointer?
+        sqlite3_prepare_v2(db, "SELECT at, kind, spine, place, ref, seconds, data FROM event WHERE book = ? ORDER BY id", -1, &stmt, nil)
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, book, -1, Self.transient)
+        var out: [Event] = []
+        func int(_ i: Int32) -> Int? { sqlite3_column_type(stmt, i) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(stmt, i)) }
+        func text(_ i: Int32) -> String? { sqlite3_column_text(stmt, i).map { String(cString: $0) } }
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            out.append(Event(at: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0)), kind: text(1) ?? "",
+                             spine: int(2), place: int(3), ref: text(4),
+                             seconds: sqlite3_column_type(stmt, 5) == SQLITE_NULL ? nil : sqlite3_column_double(stmt, 5),
+                             data: text(6)))
+        }
+        return out
+    }
+
+    /// Seconds spent reading since a moment (such as the start of today), in one book or all of them: the daily budget's meter.
+    func readingSeconds(since: Date, book: String? = nil) -> Double {
+        var stmt: OpaquePointer?
+        sqlite3_prepare_v2(db, "SELECT total(seconds) FROM event WHERE kind = 'read' AND at >= ? AND (?2 IS NULL OR book = ?2)", -1, &stmt, nil)
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_double(stmt, 1, since.timeIntervalSince1970)
+        if let book { sqlite3_bind_text(stmt, 2, book, -1, Self.transient) } else { sqlite3_bind_null(stmt, 2) }
+        return sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_double(stmt, 0) : 0
+    }
+}
+
+/// Counts reading time the way a person would: only while the book's window is in front and the page keeps moving.
+/// Each movement adds the time since the last one, up to three minutes; a longer gap means the reader was away, so it
+/// ends the spell without crediting the gap. Losing the window credits the time since the last movement, up to the
+/// same three minutes, since the last page was still being read.
+nonisolated struct ReadingClock {
+    static let idle: TimeInterval = 180
+
+    struct Spell: Equatable {
+        var start: Date
+        var seconds: TimeInterval
+    }
+
+    private(set) var spell: Spell?
+    private var last: Date?
+
+    /// The page moved at `t`. Returns the spell that ended while the reader was away, if one did.
+    mutating func tick(_ t: Date) -> Spell? {
+        if let l = last, spell != nil, t.timeIntervalSince(l) <= Self.idle {
+            spell!.seconds += max(0, t.timeIntervalSince(l))
+            last = t
+            return nil
+        }
+        let ended = spell
+        spell = Spell(start: t, seconds: 0)
+        last = t
+        return ended
+    }
+
+    /// The window went to the back, or the book closed, at `t`.
+    mutating func stop(_ t: Date) -> Spell? {
+        guard var s = spell, let l = last else { return nil }
+        s.seconds += min(max(0, t.timeIntervalSince(l)), Self.idle)
+        spell = nil
+        last = nil
+        return s
+    }
+}
