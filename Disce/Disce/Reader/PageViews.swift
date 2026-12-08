@@ -70,15 +70,15 @@ struct BookWebView: NSViewRepresentable {
 struct PDFPageView: NSViewRepresentable {
     let model: ReaderModel
 
-    final class Coordinator { var monitor: Any? }
+    final class Coordinator { var monitor: Any?; var wheel: Any? }
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     static func dismantleNSView(_ box: NSView, coordinator: Coordinator) {
-        if let m = coordinator.monitor { NSEvent.removeMonitor(m) }
+        for m in [coordinator.monitor, coordinator.wheel].compactMap({ $0 }) { NSEvent.removeMonitor(m) }
     }
 
     func makeNSView(context: Context) -> NSView {
-        let view = PDFView()
+        let view = PagedPDFView()
         view.document = model.pdf
         view.autoScales = true
         view.displaysPageBreaks = true
@@ -109,6 +109,11 @@ struct PDFPageView: NSViewRepresentable {
             return event
         }
 
+        context.coordinator.wheel = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak view] event in
+            guard let view, event.window === view.window, view.bounds.contains(view.convert(event.locationInWindow, from: nil)) else { return event }
+            return view.swipe(event) ? nil : event
+        }
+
         let hits = HitFrames()
         let layer = LayerHost(rootView: AnyView(PageLayer(model: model, hits: hits)))
         layer.hits = hits
@@ -123,12 +128,13 @@ struct PDFPageView: NSViewRepresentable {
     }
 
     func updateNSView(_ box: NSView, context: Context) {
-        guard let view = model.pdfView else { return }
+        guard let view = model.pdfView as? PagedPDFView else { return }
         let mode: PDFDisplayMode = switch model.settings.layout {
         case .scroll: .singlePageContinuous
         case .one: .singlePage
         case .two: .twoUp
         }
+        view.paged = mode != .singlePageContinuous
         if view.displayMode != mode { view.displayMode = mode; view.autoScales = true }
     }
 }
@@ -199,4 +205,230 @@ final class BookWeb: WKWebView {
     }
 
     private func run(_ js: String) { evaluateJavaScript("window.disce && disce.\(js)") }
+}
+
+/// PDFKit's view for a PDF. In the one- and two-page layouts a trackpad swipe slides the spreads under the fingers:
+/// PDFKit only pages in steps, so for the length of a swipe the page is a strip of three spreads drawn from the PDF
+/// (the one before, this one, the one after), sharp at the screen's scale. The strip follows the fingers one to one,
+/// resists past the first and last spread, and when they lift springs (critically damped, about 0.3 s) at their speed
+/// to the spread they were heading for, or back; then PDFKit turns to it and the strip goes. A new swipe can catch
+/// the strip mid-spring. Keys, the mouse wheel, zoomed pages and the scroll layout are PDFKit's own.
+final class PagedPDFView: PDFView {
+    var paged = false
+
+    private enum Axis { case none, across, down }
+    private var axis = Axis.none
+    private var moved = CGSize.zero
+    private var turned = false
+    private var samples: [(t: TimeInterval, dx: CGFloat)] = []
+
+    private var stage: NSView?
+    private var strip: CALayer?
+    private var startFirst = 0
+    private var raw: CGFloat = 0
+    private var x: CGFloat = 0
+    private var turn = 0
+
+    private var link: CADisplayLink?
+    private var springV: CGFloat = 0
+    private var springLast: CFTimeInterval = 0
+    private var target: CGFloat = 0
+
+    private var perSpread: Int { displayMode == .twoUp || displayMode == .twoUpContinuous ? 2 : 1 }
+    private var content: NSView? { subviews.first { $0 !== stage } }
+
+    private func firstOfCurrent() -> Int {
+        guard let doc = document, let p = currentPage else { return 0 }
+        let i = doc.index(for: p)
+        return i - i % perSpread
+    }
+
+    // MARK: The strip
+
+    /// A page drawn at the size it has on screen, on white, at the screen's scale.
+    private func image(_ page: PDFPage, _ size: CGSize, scale: CGFloat) -> CGImage? {
+        let w = max(1, Int(size.width * scale)), h = max(1, Int(size.height * scale))
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.setFillColor(.white)
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        let b = page.bounds(for: displayBox)
+        ctx.scaleBy(x: CGFloat(w) / b.width, y: CGFloat(h) / b.height)
+        ctx.translateBy(x: -b.minX, y: -b.minY)
+        page.draw(with: displayBox, to: ctx)
+        return ctx.makeImage()
+    }
+
+    /// Builds the strip around the spread on screen, laid out where PDFKit has its pages now.
+    private func buildStage() -> Bool {
+        guard let doc = document, doc.pageCount > 0 else { return false }
+        startFirst = firstOfCurrent()
+        let template = (startFirst..<min(startFirst + perSpread, doc.pageCount)).compactMap { doc.page(at: $0) }
+            .map { convert($0.bounds(for: displayBox), from: $0) }
+        guard let left = template.first else { return false }
+        let scale = window?.backingScaleFactor ?? 2
+        let w = bounds.width
+
+        let view = NSView(frame: bounds)
+        view.wantsLayer = true
+        view.autoresizingMask = [.width, .height]
+        let container = CALayer()
+        container.frame = view.bounds
+        view.layer?.addSublayer(container)
+
+        for k in -1...1 {
+            let f = startFirst + k * perSpread
+            guard f >= 0, f < doc.pageCount else { continue }
+            for slot in 0..<perSpread where f + slot < doc.pageCount {
+                guard let page = doc.page(at: f + slot) else { continue }
+                // Each page keeps the height its slot has now, and its own shape.
+                let t = slot < template.count ? template[slot] : left.offsetBy(dx: left.width + 8, dy: 0)
+                let b = page.bounds(for: displayBox)
+                let pw = b.height > 0 ? t.height * b.width / b.height : t.width
+                var r = CGRect(x: t.midX - pw / 2, y: t.minY, width: pw, height: t.height)
+                // A lone last page of a two-page spread sits on the left, as PDFKit puts it.
+                r.origin.x += CGFloat(k) * w
+                let l = CALayer()
+                l.frame = r
+                l.contentsScale = scale
+                l.contents = image(page, r.size, scale: scale)
+                l.shadowOpacity = 0.12
+                l.shadowRadius = 3
+                l.shadowOffset = CGSize(width: 0, height: -1)
+                container.addSublayer(l)
+            }
+        }
+        addSubview(view)
+        content?.alphaValue = 0
+        stage = view
+        strip = container
+        x = 0
+        return true
+    }
+
+    private func place(_ nx: CGFloat) {
+        x = nx
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        strip?.setAffineTransform(CGAffineTransform(translationX: nx, y: 0))
+        CATransaction.commit()
+    }
+
+    private func removeStage() {
+        stage?.removeFromSuperview()
+        stage = nil
+        strip = nil
+        content?.alphaValue = 1
+        x = 0
+        turn = 0
+    }
+
+    /// One to one inside the spreads; past the first or last, the strip gives less the further it's pulled.
+    private func limit(_ r: CGFloat) -> CGFloat {
+        let w = bounds.width, last = (document?.pageCount ?? 1) - 1
+        let atStart = startFirst == 0, atEnd = startFirst + perSpread > last
+        if (r > 0 && atStart) || (r < 0 && atEnd) { return (r * w * 0.55) / (w + 0.55 * abs(r)) }
+        return max(-w, min(w, r))
+    }
+
+    // MARK: The spring
+
+    private func springTo(_ t: CGFloat, velocity: CGFloat) {
+        link?.invalidate()
+        target = t
+        springV = velocity
+        springLast = CACurrentMediaTime()
+        link = displayLink(target: self, selector: #selector(step))
+        link?.add(to: .main, forMode: .common)
+    }
+
+    @objc private func step(_ l: CADisplayLink) {
+        let now = CACurrentMediaTime(), dt = CGFloat(min(0.032, now - springLast))
+        springLast = now
+        let k = 2 * CGFloat.pi / 0.3
+        var d = x - target
+        springV += (-k * k * d - 2 * k * springV) * dt
+        d += springV * dt
+        if abs(d) < 0.5, abs(springV) < 8 { link?.invalidate(); link = nil; place(target); land(); return }
+        place(target + d)
+    }
+
+    /// The strip has stopped: PDFKit turns to the spread it stopped on, and the strip goes once PDFKit has drawn it.
+    private func land() {
+        guard turn != 0, let doc = document, let p = doc.page(at: startFirst + turn * perSpread) else { removeStage(); return }
+        super.go(to: p)
+        let s = stage
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
+            guard let self, stage === s, link == nil else { return }
+            removeStage()
+        }
+    }
+
+    // MARK: Swipes
+
+    /// A trackpad swipe over the pages, caught at the window, since PDFKit's inner scroll view takes scroll events
+    /// before this view sees them. False hands the event on to PDFKit as usual.
+    func swipe(_ e: NSEvent) -> Bool {
+        guard paged, e.hasPreciseScrollingDeltas, !(e.phase.isEmpty && e.momentumPhase.isEmpty),
+              scaleFactor <= scaleFactorForSizeToFit * 1.01 else { return false }
+        // After the fingers lift, the spring owns the page; the trackpad's momentum is not more swiping.
+        guard e.momentumPhase.isEmpty else { return true }
+        // Deltas that follow the fingers, whichever scroll direction the Mac is set to.
+        let sign: CGFloat = e.isDirectionInvertedFromDevice ? 1 : -1
+        let dx = e.scrollingDeltaX * sign, dy = e.scrollingDeltaY * sign
+        if e.phase.contains(.began) {
+            axis = .none; moved = .zero; turned = false; samples = []
+            // Caught mid-spring: carry on from where the strip is, still measured from its spread.
+            if stage != nil {
+                link?.invalidate(); link = nil
+                if turn != 0, link == nil, x == target { removeStage() }
+            }
+            raw = x
+        }
+        if e.phase.contains(.changed) {
+            moved.width += dx; moved.height += dy
+            // Wait for 6 points of movement before deciding which way the fingers mean (hysteresis).
+            if axis == .none, max(abs(moved.width), abs(moved.height)) > 6 {
+                axis = abs(moved.width) >= abs(moved.height) ? .across : .down
+                if axis == .across {
+                    if stage == nil, !buildStage() { axis = .none; return true }
+                    raw += moved.width
+                    place(limit(raw))
+                }
+                return true
+            }
+            switch axis {
+            case .across:
+                raw += dx
+                place(limit(raw))
+                samples.append((e.timestamp, dx))
+                samples.removeAll { e.timestamp - $0.t > 0.1 }
+            case .down:
+                // An up or down swipe turns one spread, as in an EPUB.
+                if !turned, abs(moved.height) > 40 { turned = true; moved.height < 0 ? goToNextPage(nil) : goToPreviousPage(nil) }
+            case .none: break
+            }
+        }
+        if e.phase.contains(.ended) || e.phase.contains(.cancelled) {
+            if axis == .across, stage != nil {
+                var v: CGFloat = 0
+                if let a = samples.first, let b = samples.last, b.t > a.t { v = samples.dropFirst().reduce(0) { $0 + $1.dx } / CGFloat(b.t - a.t) }
+                // Where the fingers were heading (Apple's projection, rate 0.99), measured against a quarter page.
+                let w = bounds.width, aim = x + v * 0.1, count = document?.pageCount ?? 1
+                var dir = aim < -w * 0.25 ? 1 : aim > w * 0.25 ? -1 : 0
+                let next = startFirst + dir * perSpread
+                if next < 0 || next >= count { dir = 0 }
+                turn = dir
+                springTo(-CGFloat(dir) * w, velocity: v)
+            }
+            axis = .none
+        }
+        return true
+    }
+
+    override func setFrameSize(_ size: NSSize) {
+        // A resize mid-swipe lays the pages out again, so the strip gives way to them.
+        if stage != nil { link?.invalidate(); link = nil; removeStage() }
+        super.setFrameSize(size)
+    }
 }
