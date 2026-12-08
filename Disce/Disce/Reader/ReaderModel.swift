@@ -42,6 +42,16 @@ struct Figure: Identifiable, Equatable {
     static func == (a: Figure, b: Figure) -> Bool { a.id == b.id }
 }
 
+/// A marked page: where it starts, and how to name it in the list.
+nonisolated struct Bookmark: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var spine: Int
+    var offset: Int
+    var page: String?
+    var chapter: String
+    var created = Date()
+}
+
 nonisolated struct Highlight: Codable, Identifiable, Hashable {
     var id = UUID()
     var spine: Int
@@ -82,6 +92,9 @@ final class ReaderModel {
     private(set) var pageLabel: String?
     private(set) var currentEntry: Int?
     private(set) var marks: [Highlight] = []
+    private(set) var bookmarks: [Bookmark] = []
+    /// Where the words on screen end (EPUB), so a bookmark anywhere on this page counts as this page's.
+    private(set) var pageEnd = 0
     private(set) var back: Position?
     private(set) var backLabel: String?
 
@@ -156,6 +169,7 @@ final class ReaderModel {
             loadTarget = .offset(p.offset)
         }
         marks = (try? Data(contentsOf: marksURL)).flatMap { try? JSONDecoder().decode([Highlight].self, from: $0) } ?? []
+        bookmarks = (try? Data(contentsOf: bookmarksURL)).flatMap { try? JSONDecoder().decode([Bookmark].self, from: $0) } ?? []
         updateCurrentEntry(nil)
         _ = searchIndex()
     }
@@ -270,6 +284,7 @@ final class ReaderModel {
             // The card and capsule belong to words on this page; a page turn closes them.
             if newPage != page { openMark = nil; selection = nil; footnote = nil; figure = nil; figureOpen = false }
             offset = m["offset"] as? Int ?? 0
+            pageEnd = m["end"] as? Int ?? offset
             page = newPage
             pages = m["pages"] as? Int ?? 1
             pageLabel = m["label"] as? String
@@ -370,6 +385,44 @@ final class ReaderModel {
         backLabel = pageLabel
         pendingMark = h.id
         if h.spine == spine { call("goTo", js(.offset(h.start))); revealPending() } else { load(h.spine, .offset(h.start)) }
+    }
+
+    // MARK: - Bookmarks
+
+    /// The bookmark on the page you're looking at, if there is one.
+    var currentBookmark: Bookmark? {
+        bookmarks.first { b in
+            guard b.spine == spine else { return false }
+            return pdf != nil || (b.offset >= offset && b.offset < max(pageEnd, offset + 1))
+        }
+    }
+
+    /// ⌘D and the ribbon: marks this page, or unmarks it.
+    func toggleBookmark() {
+        if let b = currentBookmark {
+            bookmarks.removeAll { $0.id == b.id }
+        } else {
+            bookmarks.append(Bookmark(spine: spine, offset: pdf == nil ? offset : 0, page: pageLabel, chapter: chapterTitle))
+            bookmarks.sort { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+        }
+        saveBookmarks()
+    }
+
+    func removeBookmark(_ id: UUID) {
+        bookmarks.removeAll { $0.id == id }
+        saveBookmarks()
+    }
+
+    func go(bookmark b: Bookmark) {
+        back = Position(spine: spine, offset: pdf == nil ? offset : page)
+        backLabel = pageLabel
+        if let pdfView, let p = pdf?.page(at: b.spine) {
+            pdfView.go(to: p)
+        } else if b.spine == spine {
+            call("goTo", js(.offset(b.offset)))
+        } else {
+            load(b.spine, .offset(b.offset))
+        }
     }
 
     @ObservationIgnored private var pendingMark: UUID?
@@ -503,6 +556,12 @@ final class ReaderModel {
         let dir = library.root.appending(path: "Marks")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appending(path: "\(record.id).json")
+    }
+
+    private var bookmarksURL: URL { marksURL.deletingPathExtension().appendingPathExtension("bookmarks.json") }
+
+    private func saveBookmarks() {
+        if let data = try? JSONEncoder().encode(bookmarks) { try? data.write(to: bookmarksURL, options: .atomic) }
     }
 
     private func saveMarks(redraw: Bool = true) {

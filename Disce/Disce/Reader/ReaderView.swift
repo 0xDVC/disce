@@ -27,6 +27,17 @@ struct ReaderView: View {
                                 .accessibilityLabel(model.backLabel.map { "Back to Page \($0)" } ?? "Back")
                         }
                     }
+                    // The ribbon, as in Books: an outline until this page is marked, then red.
+                    ToolbarItem(placement: .primaryAction) {
+                        let marked = model.currentBookmark != nil
+                        Button { model.toggleBookmark() } label: {
+                            Image(systemName: marked ? "bookmark.fill" : "bookmark")
+                                .foregroundStyle(marked ? AnyShapeStyle(Color.red) : AnyShapeStyle(.primary))
+                                .contentTransition(.symbolEffect(.replace))
+                        }
+                        .help(marked ? "Remove Bookmark" : "Add Bookmark")
+                        .accessibilityLabel(marked ? "Remove Bookmark" : "Add Bookmark")
+                    }
                     ToolbarItem(placement: .primaryAction) {
                         Button { showType.toggle() } label: {
                             Text("A").font(.system(size: 11, weight: .semibold)) + Text("A").font(.system(size: 16, weight: .semibold))
@@ -46,7 +57,7 @@ struct ReaderView: View {
 }
 
 enum SidebarPane: String, CaseIterable {
-    case contents = "Contents", marks = "Highlights & Notes"
+    case contents = "Contents", marks = "Highlights & Bookmarks"
 }
 
 // MARK: - Sidebar
@@ -62,6 +73,7 @@ struct SidebarView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    Color.clear.frame(height: 0).id("top")
                     if showingResults {
                         results
                     } else {
@@ -73,10 +85,18 @@ struct SidebarView: View {
                                 .onTapGesture { model.go(entry: e.id) }
                         }
                     case .marks:
-                        if model.marks.isEmpty {
-                            ContentUnavailableView("No Highlights", systemImage: "highlighter", description: Text("Select words and pick a colour."))
+                        if model.marks.isEmpty && model.bookmarks.isEmpty {
+                            ContentUnavailableView("No Highlights or Bookmarks", systemImage: "highlighter",
+                                                   description: Text("Select words and pick a colour, or press \u{2318}D to mark a page."))
                                 .padding(.top, 40)
                         }
+                        // Bookmarks first, in reading order: a red ribbon where a highlight has its colour bar.
+                        ForEach(model.bookmarks) { b in
+                            BookmarkRow(bookmark: b, current: b.id == model.currentBookmark?.id)
+                                .onTapGesture { model.go(bookmark: b) }
+                                .contextMenu { Button("Remove Bookmark", role: .destructive) { model.removeBookmark(b.id) } }
+                        }
+                        if !model.bookmarks.isEmpty && !model.marks.isEmpty { Color.clear.frame(height: 10) }
                         ForEach(model.marks) { h in MarkRow(mark: h).onTapGesture { model.go(mark: h) } }
                     }
                     }
@@ -99,7 +119,7 @@ struct SidebarView: View {
             .overlay(alignment: .bottom) {
                 HStack(spacing: 2) {
                     PaneButton(symbol: "highlighter",
-                               name: pane == .marks ? "Show Contents" : (model.marks.isEmpty ? "Show Highlights & Notes" : "Show Highlights & Notes (\(model.marks.count))"),
+                               name: pane == .marks ? "Show Contents" : "Show Highlights & Bookmarks",
                                on: pane == .marks) { pane = pane == .marks ? .contents : .marks }
                     Spacer()
                 }
@@ -107,6 +127,10 @@ struct SidebarView: View {
                 .padding(.bottom, 8)
             }
             .onAppear { if let c = model.currentEntry { proxy.scrollTo(c, anchor: .center) } }
+            // Each view opens at its own top (Contents at the current chapter), not at the last list's scroll position.
+            .onChange(of: pane) {
+                if pane == .contents, let c = model.currentEntry { proxy.scrollTo(c, anchor: .center) } else { proxy.scrollTo("top", anchor: .top) }
+            }
             .onChange(of: model.currentHit) { if let h = model.currentHit { proxy.scrollTo("hit\(h)") } }
             .safeAreaInset(edge: .top, spacing: 0) { if model.searching { field } }
         }
@@ -262,8 +286,10 @@ struct SidebarPaneCommands: View {
     var body: some View {
         Button("Contents") { pane?.wrappedValue = .contents }
             .keyboardShortcut("1", modifiers: [.command, .option]).disabled(pane == nil)
-        Button("Highlights & Notes") { pane?.wrappedValue = .marks }
+        Button("Highlights & Bookmarks") { pane?.wrappedValue = .marks }
             .keyboardShortcut("2", modifiers: [.command, .option]).disabled(pane == nil)
+        Divider()
+        BookmarkCommand()
         Divider()
     }
 }
@@ -312,6 +338,40 @@ struct ContentsRow: View {
         .onHover { hover = $0 }
         .accessibilityAddTraits(.isButton)
         .accessibilityValue(current ? "Current" : "")
+    }
+}
+
+/// View menu: Add or Remove Bookmark, ⌘D, named for what it will do on this page.
+struct BookmarkCommand: View {
+    @FocusedValue(\.reader) private var model
+
+    var body: some View {
+        Button(model?.currentBookmark != nil ? "Remove Bookmark" : "Add Bookmark") { model?.toggleBookmark() }
+            .keyboardShortcut("d").disabled(model == nil)
+    }
+}
+
+/// A bookmark in the list: its ribbon, the chapter it's in, and its page in the same right column as Contents.
+struct BookmarkRow: View {
+    let bookmark: Bookmark
+    let current: Bool
+    @State private var hover = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: "bookmark.fill").font(.system(size: 11)).foregroundStyle(.red)
+            Text(bookmark.chapter).font(.system(size: 13)).lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let p = bookmark.page {
+                Text(p).font(.system(size: 12)).monospacedDigit().foregroundStyle(.primary.opacity(0.42))
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.primary.opacity(current ? 0.1 : hover ? 0.05 : 0)))
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .accessibilityAddTraits(.isButton)
     }
 }
 
