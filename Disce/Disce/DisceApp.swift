@@ -13,7 +13,7 @@ struct DisceApp: App {
         .commands {
             CommandGroup(replacing: .newItem) { OpenCommand() }
             SidebarCommands()
-            CommandGroup(before: .sidebar) { SidebarPaneCommands() }
+            CommandGroup(before: .sidebar) { LayoutCommands(); SidebarPaneCommands() }
             CommandGroup(replacing: .textEditing) { FindCommands() }
         }
 

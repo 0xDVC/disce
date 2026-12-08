@@ -4,7 +4,9 @@ import SwiftUI
 nonisolated struct ReaderSettings: Codable, Equatable {
     enum Layout: String, Codable, CaseIterable {
         case scroll, one, two
-        var label: String { switch self { case .scroll: "Scroll"; case .one: "One Page"; case .two: "Two Pages" } }
+        var label: String { switch self { case .scroll: "Scroll"; case .one: "Single Page"; case .two: "Two Pages" } }
+        /// The name inside the Aa capsule, where space is tight.
+        var short: String { switch self { case .scroll: "Scroll"; case .one: "Single"; case .two: "Two Pages" } }
     }
 
     enum Theme: String, Codable, CaseIterable {
@@ -84,12 +86,14 @@ struct TypePopover: View {
         .keyboardShortcut(d < 0 ? "-" : "+", modifiers: .command)
     }
 
-    /// Layout as one capsule matching the size control: the chosen segment is a raised pill, not an accent fill.
+    /// Layout as one capsule matching the size control, named in words: symbols for these three didn't read.
+    /// The chosen segment is a raised pill, not an accent fill. The View menu has the same choice (⌘1–⌘3).
     private var layout: some View {
         HStack(spacing: 2) {
-            ForEach([(ReaderSettings.Layout.scroll, "scroll"), (.one, "rectangle.portrait"), (.two, "book.pages")], id: \.0) { l, symbol in
+            ForEach([ReaderSettings.Layout.one, .two, .scroll], id: \.self) { l in
                 Button { settings.layout = l } label: {
-                    Image(systemName: symbol).font(.system(size: 14))
+                    Text(l.short).font(.system(size: 12, weight: settings.layout == l ? .semibold : .regular))
+                        .lineLimit(1).minimumScaleFactor(0.85)
                         .foregroundStyle(settings.layout == l ? .primary : .secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background {
