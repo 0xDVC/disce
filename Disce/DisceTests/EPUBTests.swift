@@ -158,6 +158,20 @@ struct EPUBTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["book.sqlite"])
     }
 
+    @Test func `printed page numbers come from running heads, not section numbers or front matter`() {
+        // 28 pages come before printed page 1. Section numbers (3.5), figure numbers and the cover must not outvote that.
+        let edges: [Int: String] = [
+            0: "COMPUTER NETWORKING\nEighth Edition",
+            5: "Preface\nxii",
+            100: "73 CHAPTER 1 • COMPUTER NETWORKS\nFigure 1.12 shows",
+            276: "3.5 • CONNECTION-ORIENTED TRANSPORT: TCP 249\nthe client sends 3",
+            277: "250 CHAPTER 3 • TRANSPORT LAYER\nin Section 3.4",
+            422: "5.3 • INTRA-AS ROUTING 395\nof 12",
+        ]
+        #expect(printedPageOffset(edges) == 28)
+        #expect(printedPageOffset([0: "Cover", 1: "12 Title\nx"]) == nil)
+    }
+
     @Test(arguments: [("One: The Basics", "1", "The Basics"), ("Chapter 12. Delays", "12", "Delays"),
                       ("Part One: Structure", nil, "Part One: Structure"), ("Preface", nil, "Preface"),
                       ("1.1 What Is the Internet?", nil, "1.1 What Is the Internet?")])
