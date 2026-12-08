@@ -80,6 +80,8 @@ struct SidebarView: View {
                     if showingResults {
                         results
                     } else {
+                    // Clicking the highlighter crossfades the lists; the View menu's ⌥⌘1–2 switch at once.
+                    VStack(alignment: .leading, spacing: 0) {
                     switch pane {
                     case .contents:
                         ForEach(model.contents) { e in
@@ -103,6 +105,9 @@ struct SidebarView: View {
                         ForEach(model.marks) { h in MarkRow(mark: h, lost: model.lost.contains(h.id)).onTapGesture { model.go(mark: h) } }
                     }
                     }
+                    .id(pane)
+                    .transition(.opacity)
+                    }
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
@@ -123,7 +128,7 @@ struct SidebarView: View {
                 HStack(spacing: 2) {
                     PaneButton(symbol: "highlighter",
                                name: pane == .marks ? "Show Contents" : "Show Highlights & Bookmarks",
-                               on: pane == .marks) { pane = pane == .marks ? .contents : .marks }
+                               on: pane == .marks) { withAnimation(.easeOut(duration: 0.15)) { pane = pane == .marks ? .contents : .marks } }
                     Spacer()
                 }
                 .padding(.horizontal, 12)

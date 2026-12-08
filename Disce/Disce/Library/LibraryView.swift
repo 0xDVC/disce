@@ -25,6 +25,7 @@ struct LibraryView: View {
                                     Button("Open") { openWindow(value: book.id) }
                                     Button("Remove from Library", role: .destructive) { library.remove(book.id) }
                                 }
+                                .transition(.scale(scale: 0.95).combined(with: .opacity))
                         }
                     }
                     .padding(32)
@@ -37,8 +38,10 @@ struct LibraryView: View {
             if dropping {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .strokeBorder(Color.accentColor, lineWidth: 3).padding(8).allowsHitTesting(false)
+                    .transition(.opacity)
             }
         }
+        .animation(.easeOut(duration: 0.15), value: dropping)
         .dropDestination(for: URL.self) { urls, _ in
             library.add(urls)
             return true
