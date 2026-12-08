@@ -104,6 +104,21 @@ struct EPUBTests {
         _ = try EPUBBook(data: book([("META-INF/encryption.xml", enc("http://www.idpf.org/2008/embedding"))]))
     }
 
+    @Test func `search finds words in reading order with their chapter and print page`() throws {
+        let b = try EPUBBook(data: book())
+        let texts = b.spine.indices.map(b.plainText)
+        let hits = b.search("STOCK", in: texts)
+        // The page carries over into chapter 2, which has no page marker of its own.
+        #expect(hits.map { "\($0.spine).\($0.occurrence) \($0.chapter) p\($0.page ?? "?") \($0.match)" } == [
+            "1.0 The Basics p24 Stock", "1.1 The Basics p24 stock", "2.0 A Zoo p24 Stock",
+        ])
+        // Extra spaces in the query don't matter, and the match comes back as written in the book.
+        let phrase = b.search("sum   of", in: texts)
+        #expect(phrase.count == 1 && phrase[0].match == "Sum of" && phrase[0].before.hasSuffix("the ") && phrase[0].page == "11")
+        #expect(b.pageJump("24") == PageJump(label: "24", spine: 1, target: .id("pg_24")))
+        #expect(b.pageJump("99") == nil)
+    }
+
     @Test(arguments: [("One: The Basics", "1", "The Basics"), ("Chapter 12. Delays", "12", "Delays"),
                       ("Part One: Structure", nil, "Part One: Structure"), ("Preface", nil, "Preface")])
     func `chapter numbers split from titles`(label: String, number: String?, title: String) {

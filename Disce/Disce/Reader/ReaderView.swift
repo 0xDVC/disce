@@ -5,10 +5,11 @@ struct ReaderView: View {
     @Bindable var model: ReaderModel
     @State private var showType = false
     @State private var pane: SidebarPane = .contents
+    @State private var columns: NavigationSplitViewVisibility = .all
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             SidebarView(model: model, pane: $pane)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 260, max: 380)
         } detail: {
@@ -37,6 +38,9 @@ struct ReaderView: View {
         }
         .background(model.settings.theme.background)
         .preferredColorScheme(model.settings.theme == .night ? .dark : .light)
+        .focusedSceneValue(\.reader, model)
+        // ⌘F opens the sidebar if it was hidden, since that is where search lives.
+        .onChange(of: model.searchRequest) { columns = .all }
         .onAppear { Library.shared.opener = { openWindow(value: $0) } }
     }
 }
@@ -48,13 +52,19 @@ enum SidebarPane: String, CaseIterable {
 // MARK: - Sidebar
 
 struct SidebarView: View {
-    let model: ReaderModel
+    @Bindable var model: ReaderModel
     @Binding var pane: SidebarPane
+    @FocusState private var findFocused: Bool
+
+    private var showingResults: Bool { model.searching && !model.query.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    if showingResults {
+                        results
+                    } else {
                     switch pane {
                     case .contents:
                         ForEach(model.contents) { e in
@@ -68,6 +78,7 @@ struct SidebarView: View {
                                 .padding(.top, 40)
                         }
                         ForEach(model.marks) { h in MarkRow(mark: h).onTapGesture { model.go(mark: h) } }
+                    }
                     }
                 }
                 .padding(.horizontal, 8)
@@ -96,8 +107,90 @@ struct SidebarView: View {
                 .padding(.bottom, 8)
             }
             .onAppear { if let c = model.currentEntry { proxy.scrollTo(c, anchor: .center) } }
+            .onChange(of: model.currentHit) { if let h = model.currentHit { proxy.scrollTo("hit\(h)") } }
+            .safeAreaInset(edge: .top, spacing: 0) { if model.searching { field } }
         }
         .focusedSceneValue(\.sidebarPane, $pane)
+        .onChange(of: model.searchRequest) { findFocused = true }
+    }
+
+    /// Search lives at the top of the sidebar only while you're searching: a quiet filled capsule, no border.
+    /// Return goes to the next match, Esc closes it; leaving it empty and clicking away closes it too.
+    private var field: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+            TextField("Search in Book", text: $model.query)
+                .textFieldStyle(.plain).font(.system(size: 13))
+                .focused($findFocused)
+                .onSubmit { model.nextHit(1) }
+                .onExitCommand { model.endSearch() }
+            if !model.query.isEmpty {
+                Button { model.query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }
+                    .buttonStyle(.plain).help("Clear")
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(.fill.tertiary, in: Capsule())
+        .padding(.horizontal, 10)
+        .padding(.top, 2)
+        .padding(.bottom, 6)
+        .onAppear { findFocused = true }
+        .onChange(of: findFocused) { if !findFocused && model.query.isEmpty { model.endSearch() } }
+    }
+
+    /// Matches in reading order, under the chapter they're in; the words you typed are set in bold.
+    @ViewBuilder private var results: some View {
+        if let j = model.pageJump {
+            HitShell(current: false) {
+                Label("Go to Page \(j.label)", systemImage: "arrow.turn.down.right").font(.system(size: 13, weight: .medium))
+            }
+            .onTapGesture { model.go(jump: j) }
+        }
+        if model.hits.isEmpty && model.pageJump == nil {
+            ContentUnavailableView.search(text: model.query).padding(.top, 40)
+        }
+        // Each row knows up front whether it opens a chapter, so a row never reads a list that has since changed.
+        let hits = model.hits
+        let rows = hits.indices.map { i in (hit: hits[i], first: i == 0, opens: i == 0 || hits[i - 1].chapter != hits[i].chapter) }
+        ForEach(rows, id: \.hit.id) { row in
+            let h = row.hit
+            if row.opens {
+                Text(h.chapter)
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 10).padding(.top, row.first && model.pageJump == nil ? 4 : 14).padding(.bottom, 2)
+            }
+            HitShell(current: model.currentHit == h.id) {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    (Text(h.before).foregroundStyle(.secondary) + Text(h.match).fontWeight(.semibold) + Text(h.after).foregroundStyle(.secondary))
+                        .font(.system(size: 13)).lineLimit(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let p = h.page {
+                        Text(p).font(.system(size: 12)).monospacedDigit().foregroundStyle(.primary.opacity(0.42)).padding(.leading, 10)
+                    }
+                }
+            }
+            .id("hit\(h.id)")
+            .onTapGesture { model.go(hit: h) }
+        }
+    }
+}
+
+/// A result row: the same 10pt-radius grey selection and hover as a contents row.
+private struct HitShell<Content: View>: View {
+    let current: Bool
+    @ViewBuilder var content: Content
+    @State private var hover = false
+
+    var body: some View {
+        content
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.primary.opacity(current ? 0.1 : hover ? 0.045 : 0)))
+            .contentShape(Rectangle())
+            .onHover { hover = $0 }
+            .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -127,6 +220,18 @@ private struct PaneButton: View {
 
 extension FocusedValues {
     @Entry var sidebarPane: Binding<SidebarPane>?
+    @Entry var reader: ReaderModel?
+}
+
+/// Edit menu: Find in Book (⌘F) and stepping through matches (⌘G, ⇧⌘G), in place of the system Find submenu.
+struct FindCommands: View {
+    @FocusedValue(\.reader) private var model
+
+    var body: some View {
+        Button("Find in Book\u{2026}") { model?.beginSearch() }.keyboardShortcut("f").disabled(model == nil)
+        Button("Find Next") { model?.nextHit(1) }.keyboardShortcut("g").disabled(model?.hits.isEmpty ?? true)
+        Button("Find Previous") { model?.nextHit(-1) }.keyboardShortcut("g", modifiers: [.command, .shift]).disabled(model?.hits.isEmpty ?? true)
+    }
 }
 
 /// View menu: the sidebar's two views, where a Mac keeps them, instead of another toolbar button.

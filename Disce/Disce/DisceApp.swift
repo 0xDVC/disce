@@ -14,6 +14,7 @@ struct DisceApp: App {
             CommandGroup(replacing: .newItem) { OpenCommand() }
             SidebarCommands()
             CommandGroup(before: .sidebar) { SidebarPaneCommands() }
+            CommandGroup(replacing: .textEditing) { FindCommands() }
         }
 
         WindowGroup("Book", for: String.self) { $id in

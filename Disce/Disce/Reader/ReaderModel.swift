@@ -87,6 +87,20 @@ final class ReaderModel {
     /// The last removed highlight, offered back for five seconds.
     private(set) var removed: Highlight?
 
+    // MARK: Search state
+    /// The search field is showing in the sidebar.
+    private(set) var searching = false
+    /// Bumped on every ⌘F, so the field takes focus again even when it is already showing.
+    private(set) var searchRequest = 0
+    var query = "" { didSet { if query != oldValue { runSearch() } } }
+    private(set) var hits: [SearchHit] = []
+    private(set) var pageJump: PageJump?
+    private(set) var currentHit: Int?
+    @ObservationIgnored private var texts: [BookText]?
+    @ObservationIgnored private var pdfHits: [PDFSelection] = []
+    @ObservationIgnored private var pendingFind: (String, Int)?
+    @ObservationIgnored private var searchJumped = false
+
     @ObservationIgnored weak var web: WKWebView?
     @ObservationIgnored weak var pdfView: PDFView?
     let scheme: BookSchemeHandler?
@@ -210,6 +224,7 @@ final class ReaderModel {
             var start: [String: Any] = ["settings": settingsJSON, "anchors": anchors, "highlights": marksJSON, "target": js(loadTarget)]
             if let loadEntry { start["entry"] = loadEntry }
             call("start", start)
+            if let f = pendingFind { pendingFind = nil; call("find", f.0, f.1) }
         case "place":
             let newPage = m["page"] as? Int ?? 0
             // The card and capsule belong to words on this page; a page turn closes them.
@@ -304,6 +319,88 @@ final class ReaderModel {
         pendingMark = nil
         // The page reports where the words landed, so the card grows out of them.
         call("reveal", id.uuidString)
+    }
+
+    // MARK: - Search
+
+    func beginSearch() {
+        if !searching { searchJumped = false }
+        searching = true
+        searchRequest += 1
+    }
+
+    func endSearch() {
+        searching = false
+        query = ""
+    }
+
+    private func runSearch() {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        currentHit = nil
+        pdfHits = []
+        call("clearFind")
+        pdfView?.clearSelection()
+        guard !q.isEmpty else { hits = []; pageJump = nil; return }
+        if let epub {
+            pageJump = epub.pageJump(q)
+            if texts == nil { texts = epub.spine.indices.map(epub.plainText) }
+            hits = q.count < 2 ? [] : epub.search(q, in: texts ?? [])
+        } else if let pdf {
+            pageJump = (0..<pdf.pageCount).first { pdf.page(at: $0)?.label?.lowercased() == q.lowercased() }
+                .map { PageJump(label: pdf.page(at: $0)?.label ?? q, spine: $0, target: .start) }
+            guard q.count >= 2 else { hits = []; return }
+            pdfHits = Array(pdf.findString(q, withOptions: .caseInsensitive).prefix(300))
+            hits = pdfHits.enumerated().compactMap { k, sel in
+                guard let p = sel.pages.first else { return nil }
+                let i = pdf.index(for: p)
+                let (b, m, a) = EPUBBook.snippet((p.string ?? "") as NSString, sel.range(at: 0, on: p))
+                return SearchHit(id: k, spine: i, occurrence: k, chapter: contents.last { $0.spine <= i }?.title ?? record.title,
+                                 before: b, match: m, after: a, page: p.label)
+            }
+        }
+    }
+
+    /// The first jump of a search remembers where you were reading, so Back returns there.
+    private func markSearchStart() {
+        guard !searchJumped else { return }
+        searchJumped = true
+        back = Position(spine: spine, offset: pdf == nil ? offset : page)
+        backLabel = pageLabel
+    }
+
+    func go(hit h: SearchHit) {
+        markSearchStart()
+        currentHit = h.id
+        if let pdfView, h.id < pdfHits.count {
+            pdfView.setCurrentSelection(pdfHits[h.id], animate: false)
+            pdfView.go(to: pdfHits[h.id])
+            return
+        }
+        guard let pattern = EPUBBook.searchPattern(query) else { return }
+        if h.spine == spine {
+            call("find", pattern, h.occurrence)
+        } else {
+            load(h.spine, .start)
+            pendingFind = (pattern, h.occurrence)
+        }
+    }
+
+    /// ⌘G and ⇧⌘G, or Return in the field: the next or previous match, wrapping round.
+    func nextHit(_ d: Int) {
+        guard !hits.isEmpty else { if let pageJump { go(jump: pageJump) }; return }
+        let i = currentHit.flatMap { c in hits.firstIndex { $0.id == c } }.map { ($0 + d + hits.count) % hits.count } ?? 0
+        go(hit: hits[i])
+    }
+
+    func go(jump j: PageJump) {
+        markSearchStart()
+        if let pdfView, let p = pdf?.page(at: j.spine) {
+            pdfView.go(to: p)
+        } else if j.spine == spine {
+            call("goTo", js(j.target))
+        } else {
+            load(j.spine, j.target)
+        }
     }
 
     // MARK: - Look Up and Copy
