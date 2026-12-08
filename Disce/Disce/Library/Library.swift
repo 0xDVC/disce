@@ -62,8 +62,15 @@ final class Library {
         self.root = root
         try? FileManager.default.createDirectory(at: root.appending(path: "Books"), withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: root.appending(path: "Covers"), withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: root.appending(path: "Index"), withIntermediateDirectories: true)
         if let data = try? Data(contentsOf: index), let saved = try? JSONDecoder().decode([BookRecord].self, from: data) {
             books = saved
+        }
+        // An index outlives its book only if the app quit mid-removal or mid-build; clear those out.
+        let keep = Set(books.map { "\($0.id).sqlite" })
+        for f in (try? FileManager.default.contentsOfDirectory(at: root.appending(path: "Index"), includingPropertiesForKeys: nil)) ?? []
+        where !keep.contains(f.lastPathComponent) {
+            try? FileManager.default.removeItem(at: f)
         }
     }
 
@@ -83,6 +90,8 @@ final class Library {
     func record(_ id: String) -> BookRecord? { books.first { $0.id == id } }
     func fileURL(_ r: BookRecord) -> URL { root.appending(path: "Books").appending(path: r.file) }
     func coverURL(_ r: BookRecord) -> URL? { r.cover.map { root.appending(path: "Covers").appending(path: $0) } }
+    /// A book's saved search index. It lives as long as the book is in the library.
+    func indexURL(_ r: BookRecord) -> URL { root.appending(path: "Index").appending(path: "\(r.id).sqlite") }
 
     func setPosition(_ id: String, _ position: Position) {
         guard let i = books.firstIndex(where: { $0.id == id }), books[i].position != position else { return }
@@ -100,6 +109,7 @@ final class Library {
         guard let r = record(id) else { return }
         try? FileManager.default.removeItem(at: fileURL(r))
         if let c = coverURL(r) { try? FileManager.default.removeItem(at: c) }
+        try? FileManager.default.removeItem(at: indexURL(r))
         books.removeAll { $0.id == id }
         save()
     }
@@ -121,11 +131,13 @@ final class Library {
         var record: BookRecord
         var coverData: (Data, String)?
 
+        var passages: @Sendable () -> [Passage] = { [] }
         if isZip || url.pathExtension.lowercased() == "epub" {
             let book: EPUBBook
             do { book = try EPUBBook(data: data) } catch EPUBBook.Failure.locked { throw ImportError.locked } catch {
                 throw isZip ? ImportError.damaged : ImportError.unsupported(url.lastPathComponent)
             }
+            passages = { book.passages() }
             record = BookRecord(id: id, title: book.title, author: book.author, kind: .epub, file: "\(id).epub", added: .now)
             if let path = book.coverPath, let image = book.data(path) {
                 coverData = (image, (path as NSString).pathExtension.lowercased())
@@ -136,6 +148,7 @@ final class Library {
             if sample.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw ImportError.scanned }
             let attrs = doc.documentAttributes ?? [:]
             let title = (attrs[PDFDocumentAttribute.titleAttribute] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? name
+            passages = { PDFDocument(data: data).map { pdfPassages($0, title: title) } ?? [] }
             record = BookRecord(id: id, title: title, author: attrs[PDFDocumentAttribute.authorAttribute] as? String ?? "",
                                 kind: .pdf, file: "\(id).pdf", added: .now)
             if let page = doc.page(at: 0) {
@@ -156,6 +169,9 @@ final class Library {
         }
         books.insert(record, at: 0)
         save()
+        // Index the book now, in the background, so its first search is instant.
+        let indexURL = indexURL(record)
+        Task.detached(priority: .utility) { SearchIndex.save(to: indexURL, passages) }
         return record
     }
 

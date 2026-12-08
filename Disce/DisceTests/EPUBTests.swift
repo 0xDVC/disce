@@ -104,19 +104,54 @@ struct EPUBTests {
         _ = try EPUBBook(data: book([("META-INF/encryption.xml", enc("http://www.idpf.org/2008/embedding"))]))
     }
 
-    @Test func `search finds words in reading order with their chapter and print page`() throws {
+    @Test func `search finds every form of a word, with its chapter, page and place in the file`() async throws {
         let b = try EPUBBook(data: book())
-        let texts = b.spine.indices.map(b.plainText)
-        let hits = b.search("STOCK", in: texts)
-        // The page carries over into chapter 2, which has no page marker of its own.
-        #expect(hits.map { "\($0.spine).\($0.occurrence) \($0.chapter) p\($0.page ?? "?") \($0.match)" } == [
-            "1.0 The Basics p24 Stock", "1.1 The Basics p24 stock", "2.0 A Zoo p24 Stock",
+        let r = await SearchIndex(b.passages()).search("stocks")
+        // "stocks" finds "Stock" and "stock"; the second hit in chapter 1 is the second "stock" in its file,
+        // which is how the page script finds it. Chapter 2 has no page marker, so page 24 carries over.
+        #expect(r.hits.map { "\($0.chapter) \($0.match)#\($0.occurrence) p\($0.page ?? "?")" }.sorted() == [
+            "A Zoo Stocks#0 p24", "The Basics Stock#0 p24", "The Basics stock#1 p24",
         ])
-        // Extra spaces in the query don't matter, and the match comes back as written in the book.
-        let phrase = b.search("sum   of", in: texts)
-        #expect(phrase.count == 1 && phrase[0].match == "Sum of" && phrase[0].before.hasSuffix("the ") && phrase[0].page == "11")
         #expect(b.pageJump("24") == PageJump(label: "24", spine: 1, target: .id("pg_24")))
         #expect(b.pageJump("99") == nil)
+    }
+
+    @Test func `chapters about the words come first, and typos and half-typed words still find them`() async {
+        let filler = Array(repeating: "Rivers run to the sea and the sea is never full.", count: 6).joined(separator: " ")
+        let p = { (key: Int, start: Int, text: String) in
+            Passage(spine: key, start: start, text: text, chapter: "C\(key)", chapterKey: key, page: nil)
+        }
+        let index = SearchIndex([
+            p(0, 0, filler + " Once, a feedback loop."),
+            p(1, 0, "A feedback loop is a closed chain."),
+            p(1, 40, "Balancing feedback loops seek goals."),
+            p(1, 80, "Leverage points are places to intervene."),
+        ])
+        let loops = await index.search("feedback loops")
+        #expect(loops.hits.map(\.chapter) == ["C1", "C1", "C0"])
+        #expect(loops.hits.map(\.match) == ["feedback loop", "feedback loops", "feedback loop"])
+        #expect(loops.hits[0].snippet == [.init(text: "A ", bold: false), .init(text: "feedback", bold: true),
+                                          .init(text: " ", bold: false), .init(text: "loop", bold: true),
+                                          .init(text: " is a closed chain.", bold: false)])
+        #expect(loops.correction == nil)
+
+        #expect(await index.search("lever").hits.map(\.match) == ["Leverage"])
+        let typo = await index.search("feedbak ")
+        #expect(typo.correction == "feedback" && typo.hits.count == 3)
+        #expect(await index.search("zebra ").hits.isEmpty)
+    }
+
+    @Test func `a saved index opens again without rebuilding`() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appending(path: "book.sqlite")
+        let b = try EPUBBook(data: book())
+        _ = SearchIndex(at: url) { b.passages() }
+        // Opened again with nothing to build from, it can only find words if it read the saved index.
+        let reopened = SearchIndex(at: url) { [] }
+        #expect(await reopened.search("stocks").hits.map(\.match).sorted() == ["Stock", "Stocks", "stock"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["book.sqlite"])
     }
 
     @Test(arguments: [("One: The Basics", "1", "The Basics"), ("Chapter 12. Delays", "12", "Delays"),
