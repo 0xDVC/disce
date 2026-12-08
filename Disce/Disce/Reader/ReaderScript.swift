@@ -34,6 +34,7 @@ function sheet() {
   ::highlight(hl-question){background-color:rgba(10,132,255,.24)}
   ::highlight(hl-example){background-color:rgba(52,199,89,.28)}
   ::highlight(hl-disagree){background-color:rgba(255,55,95,.24)}
+  ::highlight(hl-find){background-color:rgba(255,149,0,.38)}
   html.paged{height:100vh!important;overflow:hidden!important}
   html.paged body{height:100vh!important;overflow:visible!important;box-sizing:border-box;padding:0!important;
     column-count:${cols};column-gap:${GAP}px;column-fill:auto}
@@ -161,6 +162,20 @@ T.start = o => {
 T.settings = s => keep(() => { S = s; });
 T.goTo = (t, entry) => { pin = entry ?? null; go(t); report(); };
 T.highlights = list => setHighlights(list);
+/* Search: the nth match of the pattern in this file's text, marked and brought on screen. */
+let finder = null;
+if (window.Highlight && CSS.highlights) { finder = new Highlight(); CSS.highlights.set('hl-find', finder); }
+T.find = (pattern, n) => {
+  let full = ''; for (const t of texts()) full += t.data;
+  const re = new RegExp(pattern, 'gi'); let m, k = 0;
+  while ((m = re.exec(full))) { if (!m[0].length) { re.lastIndex++; continue; } if (k++ === n) break; }
+  if (!m) return;
+  const r = rangeFor(m.index, m.index + m[0].length); if (!r) return;
+  if (finder) { finder.clear(); finder.add(r); }
+  const q = r.getClientRects(); if (q.length) goRect(q[0]);
+  report();
+};
+T.clearFind = () => { if (finder) finder.clear(); };
 T.reveal = id => { const h = hlRanges.find(x => x[0] === id); if (h) post({type: 'tapHighlight', id, rect: box(h[1])}); };
 T.clearSelection = () => getSelection().removeAllRanges();
 T.next = () => { pin = null; if (paged() && page < pages - 1) { page++; show(true); setTimeout(report, 280); } else post({type: 'edge', dir: 1}); };
