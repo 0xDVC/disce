@@ -22,7 +22,6 @@ struct ReaderView: View {
                     if model.back != nil {
                         ToolbarItem(placement: .navigation) {
                             Button { model.goBack() } label: { Image(systemName: "chevron.backward") }
-                                .keyboardShortcut("[", modifiers: .command)
                                 .help(model.backLabel.map { "Back to Page \($0)" } ?? "Back")
                                 .accessibilityLabel(model.backLabel.map { "Back to Page \($0)" } ?? "Back")
                         }
@@ -341,11 +340,13 @@ struct ContentsRow: View {
     }
 }
 
-/// View menu: Add or Remove Bookmark, ⌘D, named for what it will do on this page.
+/// View menu: Back to the page you jumped from (⌘[), then Add or Remove Bookmark (⌘D), each named for what it will do.
 struct BookmarkCommand: View {
     @FocusedValue(\.reader) private var model
 
     var body: some View {
+        Button(model?.backLabel.map { "Back to Page \($0)" } ?? "Back") { model?.goBack() }
+            .keyboardShortcut("[").disabled(model?.back == nil)
         Button(model?.currentBookmark != nil ? "Remove Bookmark" : "Add Bookmark") { model?.toggleBookmark() }
             .keyboardShortcut("d").disabled(model == nil)
     }
@@ -445,7 +446,7 @@ struct PageArea: View {
     private func clamp(_ v: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat { max(lo, min(max(lo, hi), v)) }
 }
 
-/// The glass capsule above selected words: four meanings, then Note, Ask and More.
+/// The glass capsule above selected words: four meanings, then Note and More. Ask joins them with the AI layer.
 struct SelectionCapsule: View {
     let model: ReaderModel
     let selection: PageSelection
@@ -462,9 +463,6 @@ struct SelectionCapsule: View {
             }
             Divider().frame(height: 18).padding(.horizontal, 4)
             Button("Note") { model.mark(.key, openNote: true) }.buttonStyle(.plain).padding(.horizontal, 6)
-            Button { } label: { Label("Ask", systemImage: "text.bubble") }
-                .buttonStyle(.plain).padding(.horizontal, 6).disabled(true)
-                .help("Ask arrives with the AI layer")
             MoreMenu(model: model, text: selection.text, rect: selection.rect, remove: nil)
         }
         .font(.system(size: 13, weight: .medium))
