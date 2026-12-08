@@ -82,6 +82,22 @@ function firstVisible() {
   return t;
 }
 
+/* The first character past the screen, so Swift knows which words this page holds. */
+const after = r => paged() ? r.left >= window.innerWidth - 1 : r.top >= window.innerHeight;
+function firstHidden(from) {
+  let t = 0;
+  for (const n of texts()) {
+    const len = n.length;
+    if (t + len <= from || !/\S/.test(n.data)) { t += len; continue; }
+    const last = rectOf(n, 0, len);
+    if (!last || !after(last)) { t += len; continue; }
+    let lo = Math.max(0, from - t), hi = len - 1;
+    while (lo < hi) { const m = (lo + hi) >> 1; const r = rectOf(n, m, m + 1); if (r && after(r)) hi = m; else lo = m + 1; }
+    return t + lo;
+  }
+  return t;
+}
+
 function measure() {
   if (!paged()) { pages = 1; document.body.style.transform = ''; return; }
   const b = document.body; b.style.transition = 'none'; b.style.transform = 'none';
@@ -134,7 +150,7 @@ function report() {
   if (pin !== null) entry = pin;
   let label = null;
   for (const [o, l] of breaks) { if (o <= off) label = l; else break; }
-  post({type: 'place', offset: off, page, pages, entry, label});
+  post({type: 'place', offset: off, end: firstHidden(off), page, pages, entry, label});
 }
 function keep(fn) { const o = lastOffset; fn(); apply(); goOffset(o); report(); }
 
