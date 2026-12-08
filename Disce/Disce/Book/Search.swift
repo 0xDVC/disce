@@ -134,7 +134,8 @@ nonisolated extension EPUBBook {
 /// Running heads (\u{201C}3.7 \u{2022} TCP CONGESTION CONTROL 263\u{201D}) are left out: a first line whose letters repeat atop
 /// three or more pages is the book's furniture, not its text. A passage still starts at its offset in the page's text.
 nonisolated func pdfPassages(_ pdf: PDFDocument, title: String) -> [Passage] {
-    let contents = ReaderModel.outline(of: pdf)
+    let labels = printedPageLabels(pdf)
+    let contents = ReaderModel.outline(of: pdf, labels: labels)
     let pages = (0..<pdf.pageCount).map { pdf.page(at: $0)?.string ?? "" }
     func firstLine(_ s: String) -> Substring { s.prefix { $0 != "\n" && $0 != "\r" } }
     func key(_ line: Substring) -> String { String(line.lowercased().filter(\.isLetter)) }
@@ -147,8 +148,41 @@ nonisolated func pdfPassages(_ pdf: PDFDocument, title: String) -> [Passage] {
         guard text.contains(where: { !$0.isWhitespace }) else { return nil }
         let head = contents.last { $0.spine <= i }
         return Passage(spine: i, start: skip, text: text, chapter: head?.title ?? title, chapterKey: head?.id ?? -1,
-                       page: pdf.page(at: i)?.label)
+                       page: labels[i])
     }
+}
+
+/// The page number printed on each page of a PDF. A PDF that numbers its own pages keeps its numbers.
+/// One that doesn't (its pages are just 1, 2, 3\u{2026}) gets them from the numbers in its running heads and feet,
+/// so \u{201C}p. 396\u{201D} matches the paper book. Pages before page 1, such as the cover, get none.
+nonisolated func printedPageLabels(_ pdf: PDFDocument) -> [String?] {
+    let n = pdf.pageCount
+    let own = (0..<n).map { pdf.page(at: $0)?.label }
+    guard own.indices.allSatisfy({ own[$0] == String($0 + 1) }) else { return own }
+    // Reading 40 pages spread through the book is enough to see the offset, and costs a fraction of reading them all.
+    var edges: [Int: String] = [:]
+    for i in stride(from: 0, to: n, by: max(1, n / 40)) {
+        let lines = (pdf.page(at: i)?.string ?? "").split(whereSeparator: \.isNewline).filter { $0.contains { !$0.isWhitespace } }
+        if let first = lines.first, let last = lines.last { edges[i] = first + "\n" + last }
+    }
+    guard let offset = printedPageOffset(edges), offset > 0 else { return own }
+    return (0..<n).map { $0 + 1 - offset >= 1 ? String($0 + 1 - offset) : nil }
+}
+
+/// How many pages come before printed page 1, from the first and last lines of sampled pages (keyed by page index):
+/// a number at the start or end of either line is a page number when most pages agree on the same offset.
+nonisolated func printedPageOffset(_ edges: [Int: String]) -> Int? {
+    var votes: [Int: Int] = [:]
+    for (i, text) in edges {
+        var seen: Set<Int> = []
+        for line in text.split(separator: "\n") {
+            for m in [line.firstMatch(of: /^\s*(\d{1,4})(?!\d)/)?.1, line.firstMatch(of: /(?:^|\D)(\d{1,4})\s*$/)?.1] {
+                if let m, let p = Int(m), seen.insert(i + 1 - p).inserted { votes[i + 1 - p, default: 0] += 1 }
+            }
+        }
+    }
+    guard let best = votes.max(by: { ($0.value, -$0.key) < ($1.value, -$1.key) }), best.value >= max(3, edges.count / 3) else { return nil }
+    return best.key
 }
 
 /// SQLite full-text search (FTS5) over one book's passages, saved next to the book.
@@ -156,7 +190,7 @@ nonisolated func pdfPassages(_ pdf: PDFDocument, title: String) -> [Passage] {
 /// while you type, and a word that isn't in the book is searched as the nearest word that is.
 actor SearchIndex {
     /// Bump when passages, tokenizing or the tables change; older saved indexes are then rebuilt on open.
-    nonisolated static let format: Int32 = 2
+    nonisolated static let format: Int32 = 3
 
     private let db: OpaquePointer?
     private let passages: [Passage]

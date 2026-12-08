@@ -61,6 +61,8 @@ final class ReaderModel {
     let epub: EPUBBook?
     let pdf: PDFDocument?
     let contents: [ContentsEntry]
+    /// A PDF's printed page number for each page index.
+    private let pageLabels: [String?]
     /// Leading indent of each contents row, so a section's title lines up with its chapter's title.
     let indents: [Int: CGFloat]
 
@@ -123,12 +125,14 @@ final class ReaderModel {
             pdf = nil
             scheme = BookSchemeHandler(book: book)
             contents = book.contents
+            pageLabels = []
         case .pdf:
             guard let doc = PDFDocument(data: data) else { throw ImportError.damaged }
             epub = nil
             pdf = doc
             scheme = nil
-            contents = Self.outline(of: doc)
+            pageLabels = printedPageLabels(doc)
+            contents = Self.outline(of: doc, labels: pageLabels)
         }
         indents = Self.indents(contents)
         if let p = record.position {
@@ -209,7 +213,7 @@ final class ReaderModel {
         page = pdf.index(for: p)
         spine = page
         pages = pdf.pageCount
-        pageLabel = p.label
+        pageLabel = pageLabels[page]
         updateCurrentEntry(nil)
         library.setPosition(record.id, Position(spine: page, offset: 0))
     }
@@ -365,9 +369,9 @@ final class ReaderModel {
         pdfView?.highlightedSelections = nil
         if let epub {
             pageJump = epub.pageJump(q)
-        } else if let pdf {
-            pageJump = (0..<pdf.pageCount).first { !q.isEmpty && pdf.page(at: $0)?.label?.lowercased() == q.lowercased() }
-                .map { PageJump(label: pdf.page(at: $0)?.label ?? q, spine: $0, target: .start) }
+        } else if pdf != nil {
+            pageJump = pageLabels.indices.first { !q.isEmpty && pageLabels[$0]?.lowercased() == q.lowercased() }
+                .map { PageJump(label: pageLabels[$0] ?? q, spine: $0, target: .start) }
         }
         guard q.count >= 2 else { hits = []; correction = nil; searched = q; return }
         let raw = query, index = searchIndex()
@@ -490,7 +494,7 @@ final class ReaderModel {
         return CGRect(x: a[0], y: a[1], width: a[2], height: a[3])
     }
 
-    nonisolated static func outline(of doc: PDFDocument) -> [ContentsEntry] {
+    nonisolated static func outline(of doc: PDFDocument, labels: [String?]) -> [ContentsEntry] {
         var out: [ContentsEntry] = []
         func walk(_ o: PDFOutline, _ depth: Int) {
             for i in 0..<o.numberOfChildren {
@@ -498,7 +502,7 @@ final class ReaderModel {
                 if let page = c.destination?.page {
                     let (number, title) = EPUBBook.splitNumber(c.label ?? "")
                     out.append(ContentsEntry(id: out.count, depth: depth, number: number, title: title,
-                                             spine: doc.index(for: page), target: .start, page: page.label))
+                                             spine: doc.index(for: page), target: .start, page: labels[doc.index(for: page)]))
                 }
                 walk(c, depth + 1)
             }
