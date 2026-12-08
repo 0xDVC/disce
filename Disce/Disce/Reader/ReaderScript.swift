@@ -1,0 +1,217 @@
+/// Injected into every book page. It lays the chapter out (pages with CSS columns, or one long scroll), keeps the
+/// reader's place as a character offset across font, size, layout and window changes, draws highlights with the
+/// CSS Custom Highlight API (never touching the book's own markup), and reports to Swift through `disce` messages.
+nonisolated let readerScript = #"""
+(() => {
+if (window.disce) return;
+const T = window.disce = {};
+const post = m => window.webkit.messageHandlers.disce.postMessage(m);
+const root = document.documentElement;
+const css = document.createElementNS('http://www.w3.org/1999/xhtml', 'style');
+(document.head || root).appendChild(css);
+const GAP = 64;
+let S = {layout: 'two', size: 17, serif: true, lh: 1.45, bg: '#fff', fg: '#111', link: '#0a64d6'};
+let page = 0, pages = 1, started = false, lastOffset = 0, pin = null;
+let anchorOffs = [], breaks = [], hlRanges = [];
+const paged = () => S.layout !== 'scroll';
+const step = () => window.innerWidth + GAP;
+
+function sheet() {
+  const font = S.serif ? 'ui-serif, "New York", Georgia, serif' : '-apple-system, BlinkMacSystemFont, system-ui, sans-serif';
+  const cols = S.layout === 'two' && window.innerWidth >= 700 ? 2 : 1;
+  css.textContent = `
+  html{background:${S.bg}!important;color:${S.fg}!important;font-size:${S.size}px!important;-webkit-text-size-adjust:none}
+  body{margin:0!important;color:${S.fg}!important;background:transparent!important;font-size:${S.size}px!important;line-height:${S.lh}!important;
+    font-family:${font}!important;text-align:justify;-webkit-hyphens:auto;hyphens:auto;widows:2;orphans:2;-webkit-font-smoothing:antialiased}
+  body :is(p,li,dd,dt,blockquote,td,th,span,div,em,i,b,strong,samp,cite,small,sup,sub,h1,h2,h3,h4,h5,h6,figcaption){font-family:inherit!important;color:inherit!important}
+  body p{line-height:inherit!important}
+  body a,body a *{color:inherit!important;text-decoration:none}
+  body :is(sup,.en-ref,[role~="doc-noteref"]) a,body a[role~="doc-noteref"],body sup a *{color:${S.link}!important}
+  img,svg,video{max-width:100%!important;height:auto;max-height:${paged() ? 'calc(100vh - 2em)' : '80vh'}!important;object-fit:contain;break-inside:avoid}
+  figure,table{break-inside:avoid}
+  ::selection{background:rgba(10,132,255,.26)}
+  ::highlight(hl-key){background-color:rgba(255,204,0,.42)}
+  ::highlight(hl-question){background-color:rgba(10,132,255,.24)}
+  ::highlight(hl-example){background-color:rgba(52,199,89,.28)}
+  ::highlight(hl-disagree){background-color:rgba(255,55,95,.24)}
+  html.paged{height:100vh!important;overflow:hidden!important}
+  html.paged body{height:100vh!important;overflow:visible!important;box-sizing:border-box;padding:0!important;
+    column-count:${cols};column-gap:${GAP}px;column-fill:auto}
+  html.scroll body{box-sizing:border-box;max-width:calc(36em + 16%);padding:72px 8% 96px!important;margin:0 auto!important}
+  .disce-next{display:none}
+  html.scroll .disce-next{display:block;margin:48px auto 0;padding:8px 16px;border:0;border-radius:999px;background:rgba(118,118,128,.12);
+    color:inherit;font:500 13px -apple-system,system-ui;opacity:.7;cursor:default}`;
+}
+
+function texts() {
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT,
+    {acceptNode: n => n.parentElement && n.parentElement.closest('.disce-next,style,script') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT});
+  const a = []; let n; while ((n = w.nextNode())) a.push(n); return a;
+}
+function nodeAt(o) {
+  let t = 0; const a = texts();
+  for (const n of a) { if (t + n.length > o) return [n, o - t]; t += n.length; }
+  const l = a[a.length - 1]; return l ? [l, l.length] : null;
+}
+function offsetOf(node, off) {
+  const r = document.createRange(); r.setStart(node, off); let t = 0;
+  for (const n of texts()) { if (n === node) return t + off; if (r.comparePoint(n, 0) >= 0) return t; t += n.length; }
+  return t;
+}
+function textAfter(el) {
+  let t = 0;
+  for (const n of texts()) { if (el.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) return t; t += n.length; }
+  return t;
+}
+function rectOf(n, a, b) { const r = document.createRange(); r.setStart(n, a); r.setEnd(n, b); const l = r.getClientRects(); return l.length ? l[l.length - 1] : null; }
+const before = r => paged() ? r.right <= 1 : r.bottom <= 64;
+
+/* The first character on screen: the reader's place. */
+function firstVisible() {
+  let t = 0;
+  for (const n of texts()) {
+    const len = n.length;
+    if (!/\S/.test(n.data)) { t += len; continue; }
+    const last = rectOf(n, 0, len);
+    if (!last || before(last)) { t += len; continue; }
+    let lo = 0, hi = len - 1;
+    while (lo < hi) { const m = (lo + hi) >> 1; const r = rectOf(n, m, m + 1); if (r && before(r)) lo = m + 1; else hi = m; }
+    return t + lo;
+  }
+  return t;
+}
+
+function measure() {
+  if (!paged()) { pages = 1; document.body.style.transform = ''; return; }
+  const b = document.body; b.style.transition = 'none'; b.style.transform = 'none';
+  const r = document.createRange(); r.selectNodeContents(b);
+  let right = b.scrollWidth;
+  for (const q of r.getClientRects()) right = Math.max(right, q.right);
+  pages = Math.max(1, Math.ceil((right + GAP - 1) / step()));
+}
+function show(animate) {
+  if (!paged()) return;
+  page = Math.max(0, Math.min(pages - 1, page));
+  const b = document.body;
+  b.style.transition = animate ? 'transform 260ms cubic-bezier(.77,0,.175,1)' : 'none';
+  b.style.transform = `translateX(${-page * step()}px)`;
+}
+function apply() {
+  root.classList.toggle('paged', paged()); root.classList.toggle('scroll', !paged());
+  sheet(); measure(); show(false);
+}
+function goRect(r) {
+  if (paged()) { page = Math.floor((r.left + page * step() + 1) / step()); show(false); }
+  else window.scrollTo(0, Math.max(0, r.top + window.scrollY - 72));
+}
+function goOffset(o) {
+  const p = nodeAt(o); if (!p) { page = 0; show(false); return; }
+  const [n, k] = p;
+  const r = rectOf(n, k, Math.min(n.length, k + 1)) || rectOf(n, 0, n.length) || n.parentElement.getBoundingClientRect();
+  goRect(r);
+}
+function byText(v) {
+  const norm = s => s.replace(/\s+/g, ' ').trim().toLowerCase(), want = norm(v);
+  for (const el of document.body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,div')) if (norm(el.textContent) === want) return el;
+  return null;
+}
+function resolve(t) {
+  if (t.kind === 'offset') return t.value;
+  if (t.kind === 'id') { const el = document.getElementById(t.value); return el ? textAfter(el) : 0; }
+  if (t.kind === 'text') { const el = byText(t.value); return el ? textAfter(el) : 0; }
+  return 0;
+}
+function go(t) {
+  if (t.kind === 'end') { if (paged()) { page = pages - 1; show(false); } else window.scrollTo(0, document.body.scrollHeight); }
+  else if (t.kind === 'start') { page = 0; show(false); window.scrollTo(0, 0); }
+  else goOffset(resolve(t));
+}
+function report() {
+  const off = firstVisible(); lastOffset = off;
+  let entry = -1, best = -1;
+  for (const [id, o] of anchorOffs) if (o <= off && o >= best) { entry = id; best = o; }
+  if (pin !== null) entry = pin;
+  let label = null;
+  for (const [o, l] of breaks) { if (o <= off) label = l; else break; }
+  post({type: 'place', offset: off, page, pages, entry, label});
+}
+function keep(fn) { const o = lastOffset; fn(); apply(); goOffset(o); report(); }
+
+/* Highlights: drawn over the text with named highlight registries, one per meaning. */
+const reg = {};
+if (window.Highlight && CSS.highlights) for (const c of ['key', 'question', 'example', 'disagree']) { reg[c] = new Highlight(); CSS.highlights.set('hl-' + c, reg[c]); }
+function rangeFor(a, b) { const p = nodeAt(a), q = nodeAt(b); if (!p || !q) return null; const r = document.createRange(); r.setStart(p[0], p[1]); r.setEnd(q[0], q[1]); return r; }
+function setHighlights(list) {
+  hlRanges = []; Object.values(reg).forEach(h => h.clear());
+  for (const h of list) { const r = rangeFor(h.start, h.end); if (!r) continue; reg[h.color] && reg[h.color].add(r); hlRanges.push([h.id, r]); }
+}
+const box = r => { const b = r.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; };
+
+T.start = o => {
+  S = o.settings; apply();
+  anchorOffs = o.anchors.map(a => [a[0], a[1] === 'start' ? 0 : resolve({kind: a[1], value: a[2]})]);
+  breaks = [...document.querySelectorAll('[role~="doc-pagebreak"],[id^="pg_"]')]
+    .map(el => [textAfter(el), el.getAttribute('aria-label') || el.getAttribute('title') || el.id.replace(/^pg_/, '')]);
+  setHighlights(o.highlights);
+  pin = o.entry ?? null; go(o.target); started = true; report();
+  const relayout = () => keep(() => {});
+  document.fonts && document.fonts.ready.then(relayout);
+  for (const img of document.images) if (!img.complete) img.addEventListener('load', relayout, {once: true});
+};
+T.settings = s => keep(() => { S = s; });
+T.goTo = (t, entry) => { pin = entry ?? null; go(t); report(); };
+T.highlights = list => setHighlights(list);
+T.reveal = id => { const h = hlRanges.find(x => x[0] === id); if (h) post({type: 'tapHighlight', id, rect: box(h[1])}); };
+T.clearSelection = () => getSelection().removeAllRanges();
+T.next = () => { pin = null; if (paged() && page < pages - 1) { page++; show(true); setTimeout(report, 280); } else post({type: 'edge', dir: 1}); };
+T.prev = () => { pin = null; if (paged() && page > 0) { page--; show(true); setTimeout(report, 280); } else post({type: 'edge', dir: -1}); };
+
+window.addEventListener('resize', () => { if (started) keep(() => {}); });
+let scrollT;
+window.addEventListener('scroll', () => { if (!started || paged()) return; pin = null; clearTimeout(scrollT); scrollT = setTimeout(report, 150); });
+
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key;
+  if (k === 'Escape') { post({type: 'deselect'}); return; }
+  if (paged()) {
+    if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || (k === ' ' && !e.shiftKey)) { e.preventDefault(); T.next(); }
+    else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || (k === ' ' && e.shiftKey)) { e.preventDefault(); T.prev(); }
+  } else {
+    const atEnd = window.innerHeight + window.scrollY >= document.body.scrollHeight - 2;
+    if (k === 'ArrowRight' || (k === ' ' && !e.shiftKey && atEnd)) { e.preventDefault(); post({type: 'edge', dir: 1}); }
+    else if (k === 'ArrowLeft') { e.preventDefault(); post({type: 'edge', dir: -1}); }
+  }
+});
+
+/* A trackpad swipe or wheel turns one page at a time. */
+let acc = 0, lock = 0;
+document.addEventListener('wheel', e => {
+  if (!paged()) return; e.preventDefault();
+  const now = Date.now(); if (now < lock) { acc = 0; return; }
+  acc += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+  if (Math.abs(acc) > 40) { acc > 0 ? T.next() : T.prev(); acc = 0; lock = now + 450; }
+}, {passive: false});
+
+/* Selection and taps on highlights go to Swift, which draws the capsule over the page. */
+let mx = 0, my = 0;
+function sel(fromMouse) {
+  const s = getSelection();
+  if (!s.rangeCount || s.isCollapsed || !s.toString().trim()) {
+    if (fromMouse) for (const [id, r] of hlRanges) for (const q of r.getClientRects())
+      if (mx >= q.left && mx <= q.right && my >= q.top && my <= q.bottom) return post({type: 'tapHighlight', id, rect: box(r)});
+    return post({type: 'deselect'});
+  }
+  const r = s.getRangeAt(0);
+  post({type: 'select', text: s.toString().trim(), start: offsetOf(r.startContainer, r.startOffset), end: offsetOf(r.endContainer, r.endOffset), rect: box(r)});
+}
+document.addEventListener('mouseup', e => { mx = e.clientX; my = e.clientY; setTimeout(() => sel(true), 0); });
+document.addEventListener('keyup', e => { if (e.shiftKey) sel(false); });
+
+const next = document.createElementNS('http://www.w3.org/1999/xhtml', 'button');
+next.className = 'disce-next'; next.textContent = 'Next Chapter';
+next.addEventListener('click', () => post({type: 'edge', dir: 1}));
+document.body && document.body.appendChild(next);
+post({type: 'ready'});
+})();
+"""#

@@ -1,0 +1,10 @@
+.amp/
+taste/
+PROJECTS.md
+.DS_Store
+build/
+DerivedData/
+*.xcodeproj/
+Secrets.xcconfig
+macbook/
+Disce/Disce/Info.plist

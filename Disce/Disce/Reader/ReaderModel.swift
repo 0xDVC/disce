@@ -1,0 +1,426 @@
+import AppKit
+import Observation
+import PDFKit
+import SwiftUI
+import WebKit
+
+
+/// The four meanings a highlight can carry. Practice uses them later: key ideas become recall prompts,
+/// questions come back as open questions, disagreements as arguments to test.
+nonisolated enum Meaning: String, Codable, CaseIterable, Identifiable {
+    case key, question, example, disagree
+
+    var id: Self { self }
+    var name: String {
+        switch self { case .key: "Key Idea"; case .question: "Question"; case .example: "Example"; case .disagree: "Disagree" }
+    }
+    var color: Color {
+        switch self {
+        case .key: Color(red: 1, green: 0.8, blue: 0)
+        case .question: Color(red: 0.04, green: 0.52, blue: 1)
+        case .example: Color(red: 0.2, green: 0.78, blue: 0.35)
+        case .disagree: Color(red: 1, green: 0.22, blue: 0.37)
+        }
+    }
+    /// Turns the note into a self-explanation question.
+    var prompt: String {
+        switch self {
+        case .key: "Why does this matter to you?"
+        case .question: "What don\u{2019}t you understand yet?"
+        case .example: "What is this an example of?"
+        case .disagree: "Where do you think it\u{2019}s wrong?"
+        }
+    }
+}
+
+nonisolated struct Highlight: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var spine: Int
+    var start: Int
+    var end: Int
+    var text: String
+    var meaning: Meaning
+    var note = ""
+    var created = Date()
+}
+
+nonisolated struct PageSelection: Equatable {
+    var text: String
+    var start: Int
+    var end: Int
+    var rect: CGRect
+}
+
+struct MarkRef: Identifiable, Hashable { let id: UUID }
+
+/// One open book: where the reader is, what the page should look like, and the marks on it.
+/// EPUB pages render in a WKWebView driven by `readerScript`; PDFs render in PDFKit.
+@Observable
+final class ReaderModel {
+    let record: BookRecord
+    let epub: EPUBBook?
+    let pdf: PDFDocument?
+    let contents: [ContentsEntry]
+    /// Leading indent of each contents row, so a section's title lines up with its chapter's title.
+    let indents: [Int: CGFloat]
+
+    private(set) var spine = 0
+    private(set) var offset = 0
+    private(set) var page = 0
+    private(set) var pages = 1
+    private(set) var pageLabel: String?
+    private(set) var currentEntry: Int?
+    private(set) var marks: [Highlight] = []
+    private(set) var back: Position?
+    private(set) var backLabel: String?
+
+    var settings = ReaderSettings.saved {
+        didSet {
+            guard settings != oldValue else { return }
+            ReaderSettings.saved = settings
+            call("settings", settingsJSON)
+        }
+    }
+    var selection: PageSelection?
+    var openMark: MarkRef?
+    var markRect: CGRect = .zero
+    /// The last removed highlight, offered back for five seconds.
+    private(set) var removed: Highlight?
+
+    @ObservationIgnored weak var web: WKWebView?
+    @ObservationIgnored weak var pdfView: PDFView?
+    let scheme: BookSchemeHandler?
+    @ObservationIgnored private var loadTarget: Target = .start
+    @ObservationIgnored private var loadEntry: Int?
+    private let library: Library
+
+    init(record: BookRecord, library: Library = .shared) throws {
+        self.record = record
+        self.library = library
+        let data = try Data(contentsOf: library.fileURL(record))
+        switch record.kind {
+        case .epub:
+            let book = try EPUBBook(data: data)
+            epub = book
+            pdf = nil
+            scheme = BookSchemeHandler(book: book)
+            contents = book.contents
+        case .pdf:
+            guard let doc = PDFDocument(data: data) else { throw ImportError.damaged }
+            epub = nil
+            pdf = doc
+            scheme = nil
+            contents = Self.outline(of: doc)
+        }
+        indents = Self.indents(contents)
+        if let p = record.position {
+            spine = p.spine
+            offset = p.offset
+            loadTarget = .offset(p.offset)
+        }
+        marks = (try? Data(contentsOf: marksURL)).flatMap { try? JSONDecoder().decode([Highlight].self, from: $0) } ?? []
+        updateCurrentEntry(nil)
+    }
+
+    var chapterTitle: String {
+        guard let c = currentEntry, let e = contents.first(where: { $0.id == c }) else { return record.title }
+        // A section's chapter names the place better than the section alone.
+        var i = contents.firstIndex(of: e)!
+        while i > 0, contents[i].detected { i -= 1 }
+        return contents[i].title
+    }
+
+    // MARK: - Moving around
+
+    func loadCurrent() { load(spine, loadTarget) }
+
+    func load(_ s: Int, _ target: Target) {
+        guard let epub, epub.spine.indices.contains(s) else { return }
+        spine = s
+        loadTarget = target
+        loadEntry = nil
+        selection = nil
+        openMark = nil
+        let path = epub.spine[s].addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? epub.spine[s]
+        if let url = URL(string: "book://local/" + path) { web?.load(URLRequest(url: url)) }
+    }
+
+    func go(entry id: Int) {
+        guard let e = contents.first(where: { $0.id == id }), e.id != currentEntry || e.spine != spine else { return }
+        back = Position(spine: spine, offset: pdf == nil ? offset : page)
+        backLabel = pageLabel
+        if let pdfView, let pdf, let p = pdf.page(at: e.spine) {
+            pdfView.go(to: p)
+        } else if e.spine == spine {
+            call("goTo", js(e.target), e.id)
+        } else {
+            load(e.spine, e.target)
+            loadEntry = e.id
+        }
+    }
+
+    func goBack() {
+        guard let b = back else { return }
+        back = nil
+        if let pdfView, let p = pdf?.page(at: b.spine) {
+            pdfView.go(to: p)
+        } else if b.spine == spine {
+            call("goTo", js(.offset(b.offset)))
+        } else {
+            load(b.spine, .offset(b.offset))
+        }
+    }
+
+    func next() { if let pdfView { pdfView.goToNextPage(nil) } else { call("next") } }
+    func previous() { if let pdfView { pdfView.goToPreviousPage(nil) } else { call("prev") } }
+
+    /// A link inside the book: another file of the spine, maybe a spot in it.
+    func follow(_ url: URL) {
+        guard let epub else { return }
+        let path = String(url.path(percentEncoded: false).dropFirst())
+        guard let s = epub.spine.firstIndex(of: path) else { return }
+        back = Position(spine: spine, offset: offset)
+        backLabel = pageLabel
+        let target = url.fragment.map(Target.id) ?? .start
+        if s == spine { call("goTo", js(target)) } else { load(s, target) }
+    }
+
+    func pdfPageChanged() {
+        guard let pdfView, let pdf, let p = pdfView.currentPage else { return }
+        page = pdf.index(for: p)
+        spine = page
+        pages = pdf.pageCount
+        pageLabel = p.label
+        updateCurrentEntry(nil)
+        library.setPosition(record.id, Position(spine: page, offset: 0))
+    }
+
+    // MARK: - Messages from the page
+
+    func receive(_ m: [String: Any]) {
+        switch m["type"] as? String {
+        case "ready":
+            let anchors: [[Any]] = contents.filter { $0.spine == spine }.map { e in
+                switch e.target {
+                case .id(let v): [e.id, "id", v]
+                case .text(let v): [e.id, "text", v]
+                default: [e.id, "start", ""]
+                }
+            }
+            var start: [String: Any] = ["settings": settingsJSON, "anchors": anchors, "highlights": marksJSON, "target": js(loadTarget)]
+            if let loadEntry { start["entry"] = loadEntry }
+            call("start", start)
+        case "place":
+            let newPage = m["page"] as? Int ?? 0
+            // The card and capsule belong to words on this page; a page turn closes them.
+            if newPage != page { openMark = nil; selection = nil }
+            offset = m["offset"] as? Int ?? 0
+            page = newPage
+            pages = m["pages"] as? Int ?? 1
+            pageLabel = m["label"] as? String
+            updateCurrentEntry(m["entry"] as? Int)
+            library.setPosition(record.id, Position(spine: spine, offset: offset))
+            revealPending()
+        case "edge":
+            let dir = m["dir"] as? Int ?? 1
+            if dir > 0 { load(spine + 1, .start) } else { load(spine - 1, .end) }
+        case "select":
+            guard let text = m["text"] as? String, let start = m["start"] as? Int, let end = m["end"] as? Int else { return }
+            openMark = nil
+            selection = PageSelection(text: text, start: start, end: end, rect: rect(m["rect"]))
+        case "tapHighlight":
+            guard let s = m["id"] as? String, let id = UUID(uuidString: s) else { return }
+            selection = nil
+            markRect = rect(m["rect"])
+            openMark = MarkRef(id: id)
+        case "deselect":
+            selection = nil
+        default:
+            break
+        }
+    }
+
+    private func updateCurrentEntry(_ fromPage: Int?) {
+        if let fromPage, fromPage >= 0 { currentEntry = fromPage; return }
+        currentEntry = contents.last(where: { $0.spine <= spine })?.id
+    }
+
+    // MARK: - Highlights
+
+    func mark(_ meaning: Meaning, openNote: Bool = false) {
+        guard let s = selection else { return }
+        let h = Highlight(spine: spine, start: s.start, end: s.end, text: s.text, meaning: meaning)
+        marks.append(h)
+        saveMarks()
+        selection = nil
+        call("clearSelection")
+        if openNote {
+            markRect = s.rect
+            openMark = MarkRef(id: h.id)
+        }
+    }
+
+    func mark(_ id: UUID) -> Highlight? { marks.first { $0.id == id } }
+
+    func recolor(_ id: UUID, _ meaning: Meaning) {
+        guard let i = marks.firstIndex(where: { $0.id == id }) else { return }
+        marks[i].meaning = meaning
+        saveMarks()
+    }
+
+    func setNote(_ id: UUID, _ note: String) {
+        guard let i = marks.firstIndex(where: { $0.id == id }), marks[i].note != note else { return }
+        marks[i].note = note
+        saveMarks(redraw: false)
+    }
+
+    func remove(_ id: UUID) {
+        removed = mark(id)
+        marks.removeAll { $0.id == id }
+        openMark = nil
+        saveMarks()
+        let gone = removed?.id
+        Task { try? await Task.sleep(for: .seconds(5)); if removed?.id == gone { removed = nil } }
+    }
+
+    func undoRemove() {
+        guard let h = removed else { return }
+        marks.append(h)
+        removed = nil
+        saveMarks()
+    }
+
+    /// Goes to a highlight's words and opens its card there.
+    func go(mark h: Highlight) {
+        back = Position(spine: spine, offset: offset)
+        backLabel = pageLabel
+        pendingMark = h.id
+        if h.spine == spine { call("goTo", js(.offset(h.start))); revealPending() } else { load(h.spine, .offset(h.start)) }
+    }
+
+    @ObservationIgnored private var pendingMark: UUID?
+    private func revealPending() {
+        guard let id = pendingMark else { return }
+        pendingMark = nil
+        // The page reports where the words landed, so the card grows out of them.
+        call("reveal", id.uuidString)
+    }
+
+    // MARK: - Look Up and Copy
+
+    func lookUp(_ text: String, at r: CGRect) {
+        web?.showDefinition(for: NSAttributedString(string: text), at: NSPoint(x: r.minX, y: r.maxY))
+    }
+
+    func copy(_ text: String, cite: Bool) {
+        var s = text
+        if cite {
+            let page = pageLabel.map { ", p. \($0)" } ?? ""
+            s = "\u{201C}\(text)\u{201D} (\([record.author, record.title].filter { !$0.isEmpty }.joined(separator: ", "))\(page))"
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(s, forType: .string)
+    }
+
+    // MARK: - Plumbing
+
+    private var marksURL: URL {
+        let dir = library.root.appending(path: "Marks")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appending(path: "\(record.id).json")
+    }
+
+    private func saveMarks(redraw: Bool = true) {
+        if let data = try? JSONEncoder().encode(marks) { try? data.write(to: marksURL, options: .atomic) }
+        if redraw { call("highlights", marksJSON) }
+    }
+
+    private var marksJSON: [[String: Any]] {
+        marks.filter { $0.spine == spine }.map { ["id": $0.id.uuidString, "start": $0.start, "end": $0.end, "color": $0.meaning.rawValue] }
+    }
+
+    private var settingsJSON: [String: Any] {
+        let c = settings.theme.css
+        return ["layout": settings.layout.rawValue, "size": settings.size, "serif": settings.serif, "lh": settings.lineHeight,
+                "bg": c.bg, "fg": c.fg, "link": c.link]
+    }
+
+    private func js(_ t: Target) -> [String: Any] {
+        switch t {
+        case .start: ["kind": "start"]
+        case .end: ["kind": "end"]
+        case .id(let v): ["kind": "id", "value": v]
+        case .text(let v): ["kind": "text", "value": v]
+        case .offset(let o): ["kind": "offset", "value": o]
+        }
+    }
+
+    private func call(_ fn: String, _ arg: Any? = nil, _ arg2: Any? = nil) {
+        guard let web else { return }
+        var args = ""
+        if let arg, let data = try? JSONSerialization.data(withJSONObject: [arg] + (arg2.map { [$0] } ?? [])) {
+            args = "...\(String(decoding: data, as: UTF8.self))"
+        }
+        web.evaluateJavaScript("window.disce && disce.\(fn)(\(args))")
+    }
+
+    private func rect(_ v: Any?) -> CGRect {
+        guard let a = v as? [Double], a.count == 4 else { return .zero }
+        return CGRect(x: a[0], y: a[1], width: a[2], height: a[3])
+    }
+
+    static func outline(of doc: PDFDocument) -> [ContentsEntry] {
+        var out: [ContentsEntry] = []
+        func walk(_ o: PDFOutline, _ depth: Int) {
+            for i in 0..<o.numberOfChildren {
+                guard let c = o.child(at: i) else { continue }
+                if let page = c.destination?.page {
+                    let (number, title) = EPUBBook.splitNumber(c.label ?? "")
+                    out.append(ContentsEntry(id: out.count, depth: depth, number: number, title: title,
+                                             spine: doc.index(for: page), target: .start, page: page.label))
+                }
+                walk(c, depth + 1)
+            }
+        }
+        if let root = doc.outlineRoot { walk(root, 0) }
+        for i in out.indices where i + 1 < out.count { out[i].hasChildren = out[i + 1].depth > out[i].depth }
+        return out
+    }
+
+    /// Children of a numbered chapter line up with its title; children of another row step in 14pt;
+    /// chapters inside an unnumbered top-level part (\u{201C}Part One\u{201D}) stay flush, as Books shows them.
+    static func indents(_ entries: [ContentsEntry]) -> [Int: CGFloat] {
+        var out: [Int: CGFloat] = [:]
+        var stack: [(depth: Int, child: CGFloat)] = []
+        for e in entries {
+            while let last = stack.last, last.depth >= e.depth { stack.removeLast() }
+            let x = stack.last?.child ?? 0
+            out[e.id] = x
+            let child: CGFloat = e.number != nil ? x + 22 : (e.depth == 0 ? x : x + 14)
+            stack.append((e.depth, child))
+        }
+        return out
+    }
+}
+
+/// Serves the book's files to the web view at book://local/<path>, straight from the EPUB in memory.
+final class BookSchemeHandler: NSObject, WKURLSchemeHandler {
+    let book: EPUBBook
+    init(book: EPUBBook) { self.book = book }
+
+    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+        guard let url = task.request.url else { return }
+        let path = String(url.path(percentEncoded: false).dropFirst())
+        guard let data = book.data(path) else { task.didFailWithError(URLError(.fileDoesNotExist)); return }
+        let types = ["xhtml": "application/xhtml+xml", "html": "text/html", "htm": "text/html", "css": "text/css",
+                     "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif", "svg": "image/svg+xml",
+                     "otf": "font/otf", "ttf": "font/ttf", "woff": "font/woff", "woff2": "font/woff2", "js": "text/javascript"]
+        let ext = (path as NSString).pathExtension.lowercased()
+        task.didReceive(URLResponse(url: url, mimeType: types[ext] ?? "application/octet-stream",
+                                    expectedContentLength: data.count, textEncodingName: "utf-8"))
+        task.didReceive(data)
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+}

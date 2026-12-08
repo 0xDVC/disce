@@ -1,0 +1,171 @@
+import SwiftUI
+
+/// Page & Type: shared by every book, remembered between launches.
+nonisolated struct ReaderSettings: Codable, Equatable {
+    enum Layout: String, Codable, CaseIterable {
+        case scroll, one, two
+        var label: String { switch self { case .scroll: "Scroll"; case .one: "One Page"; case .two: "Two Pages" } }
+    }
+
+    enum Theme: String, Codable, CaseIterable {
+        case paper, sepia, night
+        var background: Color { switch self { case .paper: .white; case .sepia: Color(hex: 0xF8F1E3); case .night: Color(hex: 0x121212) } }
+        var ink: Color { switch self { case .paper: Color(hex: 0x111111); case .sepia: Color(hex: 0x3B2F20); case .night: Color(hex: 0xCFCFCF) } }
+        var css: (bg: String, fg: String, link: String) {
+            switch self {
+            case .paper: ("#ffffff", "#111111", "#0a64d6")
+            case .sepia: ("#f8f1e3", "#3b2f20", "#8a5a1c")
+            case .night: ("#121212", "#cfcfcf", "#6ab0ff")
+            }
+        }
+    }
+
+    var layout: Layout = .two
+    var theme: Theme = .paper
+    var size: Double = 17
+    var serif = true
+    var lineHeight = 1.45
+
+    static let sizes: [Double] = [13, 14, 15, 16, 17, 19, 21, 24, 28, 32]
+
+    static var saved: ReaderSettings {
+        get {
+            UserDefaults.standard.data(forKey: "reader").flatMap { try? JSONDecoder().decode(ReaderSettings.self, from: $0) } ?? ReaderSettings()
+        }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "reader") }
+    }
+}
+
+nonisolated extension Color {
+    init(hex: UInt32) {
+        self.init(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+    }
+}
+
+/// The Aa popover, after Books: size, theme, font, layout, in the order people reach for them.
+/// No labels or dividers; each group shows its own choice (a ring, a check, a filled segment).
+/// Every change applies at once and keeps the reader's place.
+struct TypePopover: View {
+    @Binding var settings: ReaderSettings
+
+    var body: some View {
+        VStack(spacing: 16) {
+            size
+            themes
+            VStack(spacing: 2) {
+                fontRow("New York", serif: true)
+                fontRow("San Francisco", serif: false)
+            }
+            layout
+        }
+        .padding(14)
+        .focusEffectDisabled()
+        .frame(width: 248)
+    }
+
+    /// Smaller · larger, as one capsule; the tap target is the whole half.
+    private var size: some View {
+        HStack(spacing: 0) {
+            stepper(-1, size: 13, disabled: settings.size <= ReaderSettings.sizes.first!)
+            Rectangle().fill(.separator).frame(width: 1, height: 18)
+            stepper(1, size: 19, disabled: settings.size >= ReaderSettings.sizes.last!)
+        }
+        .frame(height: 36)
+        .background(.fill.tertiary, in: Capsule())
+    }
+
+    private func stepper(_ d: Int, size: CGFloat, disabled: Bool) -> some View {
+        Button { step(d) } label: {
+            Text("A").font(.system(size: size, weight: .regular, design: settings.serif ? .serif : .default))
+                .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(disabled)
+        .help(d < 0 ? "Smaller" : "Bigger")
+        .keyboardShortcut(d < 0 ? "-" : "+", modifiers: .command)
+    }
+
+    /// Layout as one capsule matching the size control: the chosen segment is a raised pill, not an accent fill.
+    private var layout: some View {
+        HStack(spacing: 2) {
+            ForEach([(ReaderSettings.Layout.scroll, "scroll"), (.one, "rectangle.portrait"), (.two, "book.pages")], id: \.0) { l, symbol in
+                Button { settings.layout = l } label: {
+                    Image(systemName: symbol).font(.system(size: 14))
+                        .foregroundStyle(settings.layout == l ? .primary : .secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background {
+                            if settings.layout == l {
+                                Capsule().fill(.background).shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help(l.label)
+                .accessibilityLabel(l.label)
+                .accessibilityAddTraits(settings.layout == l ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .frame(height: 36)
+        .background(.fill.tertiary, in: Capsule())
+        .animation(.smooth(duration: 0.2), value: settings.layout)
+    }
+
+    /// Each theme is a swatch of the page itself; the chosen one gets an accent ring outside it.
+    private var themes: some View {
+        HStack {
+            ForEach(ReaderSettings.Theme.allCases, id: \.self) { theme in
+                Button { settings.theme = theme } label: {
+                    Circle().fill(theme.background)
+                        .overlay(Circle().strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
+                        .frame(width: 34, height: 34)
+                        .padding(3)
+                        .overlay(Circle().strokeBorder(settings.theme == theme ? Color.accentColor : .clear, lineWidth: 2))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help(theme.rawValue.capitalized)
+                .accessibilityLabel(theme.rawValue.capitalized)
+                .accessibilityAddTraits(settings.theme == theme ? .isSelected : [])
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    /// Fonts are named in their own face, so the choice shows what it does; a check marks the one in use.
+    private func fontRow(_ name: String, serif: Bool) -> some View {
+        FontRow(name: name, serif: serif, chosen: settings.serif == serif) { settings.serif = serif }
+    }
+
+    private func step(_ d: Int) {
+        let sizes = ReaderSettings.sizes
+        let i = sizes.firstIndex { $0 >= settings.size } ?? sizes.count - 1
+        settings.size = sizes[max(0, min(sizes.count - 1, i + d))]
+    }
+}
+
+private struct FontRow: View {
+    let name: String
+    let serif: Bool
+    let chosen: Bool
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Text(name).font(.system(size: 14, design: serif ? .serif : .default))
+                Spacer()
+                Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.accentColor).opacity(chosen ? 1 : 0)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.primary.opacity(hover ? 0.06 : 0)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
