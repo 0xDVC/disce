@@ -32,7 +32,8 @@ struct BookWebView: NSViewRepresentable {
         let content = config.userContentController
         content.addUserScript(WKUserScript(source: readerScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         content.add(context.coordinator, name: "disce")
-        let web = WKWebView(frame: .zero, configuration: config)
+        let web = BookWeb(frame: .zero, configuration: config)
+        web.model = model
         web.isInspectable = true
         web.navigationDelegate = context.coordinator
         web.underPageBackgroundColor = .clear
@@ -144,3 +145,58 @@ final class LayerHost: NSHostingView<AnyView> {
     }
 }
 
+
+/// The EPUB web view, taking trackpad swipes over itself in the paged layouts: it reads the fingers' own phases,
+/// so the page script can follow them one to one and spring when they lift. Mouse wheels and the scroll layout
+/// go to the page as usual.
+final class BookWeb: WKWebView {
+    weak var model: ReaderModel?
+    private enum Axis { case none, across, down }
+    private var axis = Axis.none
+    private var moved = CGSize.zero
+    private var turned = false
+    private var samples: [(t: TimeInterval, dx: CGFloat)] = []
+
+    override func scrollWheel(with e: NSEvent) {
+        guard let model, model.settings.layout != .scroll, e.hasPreciseScrollingDeltas,
+              !(e.phase.isEmpty && e.momentumPhase.isEmpty) else { return super.scrollWheel(with: e) }
+        // After the fingers lift, the spring owns the page; the trackpad's momentum events are not more swiping.
+        guard e.momentumPhase.isEmpty else { return }
+        // Deltas that follow the fingers, whichever scroll direction the Mac is set to.
+        let sign: CGFloat = e.isDirectionInvertedFromDevice ? 1 : -1
+        let dx = e.scrollingDeltaX * sign, dy = e.scrollingDeltaY * sign
+        if e.phase.contains(.began) {
+            axis = .none; moved = .zero; turned = false; samples = []
+            run("swipeBegin()")
+        }
+        if e.phase.contains(.changed) {
+            moved.width += dx; moved.height += dy
+            // Wait for 6 points of movement before deciding which way the fingers mean (hysteresis).
+            if axis == .none, max(abs(moved.width), abs(moved.height)) > 6 {
+                axis = abs(moved.width) >= abs(moved.height) ? .across : .down
+                if axis == .across { run("swipeMove(\(moved.width))") }
+                return
+            }
+            switch axis {
+            case .across:
+                run("swipeMove(\(dx))")
+                samples.append((e.timestamp, dx))
+                samples.removeAll { e.timestamp - $0.t > 0.1 }
+            case .down:
+                // An up or down swipe turns one page, as before.
+                if !turned, abs(moved.height) > 40 { turned = true; moved.height < 0 ? model.next() : model.previous() }
+            case .none: break
+            }
+        }
+        if e.phase.contains(.ended) || e.phase.contains(.cancelled) {
+            var v: CGFloat = 0
+            if let first = samples.first, let last = samples.last, last.t > first.t {
+                v = samples.dropFirst().reduce(0) { $0 + $1.dx } / CGFloat(last.t - first.t)
+            }
+            run(axis == .across ? "swipeEnd(\(v))" : "swipeEnd(0)")
+            axis = .none
+        }
+    }
+
+    private func run(_ js: String) { evaluateJavaScript("window.disce && disce.\(js)") }
+}
