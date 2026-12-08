@@ -147,8 +147,13 @@ struct SidebarView: View {
             }
             .onTapGesture { model.go(jump: j) }
         }
-        if model.hits.isEmpty && model.pageJump == nil {
+        if model.hits.isEmpty && model.pageJump == nil && model.searched == model.query.trimmingCharacters(in: .whitespaces) {
             ContentUnavailableView.search(text: model.query).padding(.top, 40)
+        }
+        if let c = model.correction, !model.hits.isEmpty {
+            Text("Showing results for \(Text(c).foregroundStyle(.primary).fontWeight(.medium))")
+                .font(.system(size: 12)).foregroundStyle(.secondary)
+                .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 6)
         }
         // Each row knows up front whether it opens a chapter, so a row never reads a list that has since changed.
         let hits = model.hits
@@ -163,7 +168,9 @@ struct SidebarView: View {
             }
             HitShell(current: model.currentHit == h.id) {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    (Text(h.before).foregroundStyle(.secondary) + Text(h.match).fontWeight(.semibold) + Text(h.after).foregroundStyle(.secondary))
+                    h.snippet.reduce(Text(verbatim: "")) { t, r in
+                        t + (r.bold ? Text(r.text).fontWeight(.semibold) : Text(r.text).foregroundStyle(.secondary))
+                    }
                         .font(.system(size: 13)).lineLimit(3)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let p = h.page {

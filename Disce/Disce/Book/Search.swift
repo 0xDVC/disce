@@ -1,16 +1,31 @@
 import Foundation
+import PDFKit
+import SQLite3
 
-/// One place a search found the words: a spine file (EPUB) or page index (PDF), and which match in it.
+/// One passage a search found: where its first matched word is, and how to show it in the sidebar.
 nonisolated struct SearchHit: Identifiable, Hashable, Sendable {
     let id: Int
+    /// Spine file (EPUB) or page index (PDF).
     let spine: Int
-    /// The nth match of the pattern in that file, counted the same way the page script counts.
+    /// The first matched words in the file's text, in UTF-16 units.
+    let range: NSRange
+    let match: String
+    /// Which match of `match` in the file this is, counted the way the page script counts.
     let occurrence: Int
     let chapter: String
-    let before: String
-    let match: String
-    let after: String
+    let snippet: [Run]
     let page: String?
+
+    struct Run: Hashable, Sendable {
+        let text: String
+        let bold: Bool
+    }
+}
+
+nonisolated struct SearchResults: Sendable {
+    var hits: [SearchHit] = []
+    /// The words searched instead, when what was typed isn't in the book.
+    var correction: String?
 }
 
 /// Typing a print page number offers to go straight there.
@@ -20,10 +35,23 @@ nonisolated struct PageJump: Hashable, Sendable {
     let target: Target
 }
 
+/// A paragraph of a book, the unit the index finds and ranks.
+nonisolated struct Passage: Sendable {
+    let spine: Int
+    /// Where it starts in its file's text, in UTF-16 units.
+    let start: Int
+    let text: String
+    let chapter: String
+    /// Passages with the same key are grouped under one chapter heading.
+    let chapterKey: Int
+    let page: String?
+}
+
 /// A spine file's text exactly as the reader script sees it (body text nodes, no style or script),
-/// with the print-page markers at their UTF-16 offsets.
+/// with where each block (paragraph, heading, list item) starts and the print-page markers.
 nonisolated struct BookText {
     let text: NSString
+    let blocks: [Int]
     let pages: [PageAt]
 
     struct PageAt {
@@ -33,12 +61,16 @@ nonisolated struct BookText {
 }
 
 nonisolated extension EPUBBook {
+    private static let blockNames: Set<String> = ["p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote",
+                                                  "dt", "dd", "td", "th", "pre", "figcaption", "section", "aside"]
+
     func plainText(_ s: Int) -> BookText {
         guard let data = data(spine[s]), let doc = XNode.parse(data), let body = doc.first("body") else {
-            return BookText(text: "", pages: [])
+            return BookText(text: "", blocks: [], pages: [])
         }
         var text = ""
         var count = 0
+        var blocks: [Int] = []
         var pages: [BookText.PageAt] = []
         func walk(_ n: XNode) {
             for p in n.parts {
@@ -48,6 +80,7 @@ nonisolated extension EPUBBook {
                     count += t.utf16.count
                 case .node(let c):
                     if c.name == "style" || c.name == "script" { continue }
+                    if Self.blockNames.contains(c.name) { blocks.append(count) }
                     let id = c.attr("id") ?? ""
                     if (c.attr("role") ?? "").contains("doc-pagebreak") || id.hasPrefix("pg_") {
                         pages.append(.init(offset: count, label: c.attr("aria-label") ?? c.attr("title") ?? String(id.dropFirst(3))))
@@ -57,28 +90,27 @@ nonisolated extension EPUBBook {
             }
         }
         walk(body)
-        return BookText(text: text as NSString, pages: pages)
+        return BookText(text: text as NSString, blocks: blocks, pages: pages)
     }
 
-    /// Every match in reading order, at most `limit`. `texts` is the cache of `plainText` for each spine file.
-    func search(_ query: String, in texts: [BookText], limit: Int = 300) -> [SearchHit] {
-        guard let pattern = Self.searchPattern(query), let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
-        var hits: [SearchHit] = []
+    /// Every non-empty block of the book, in reading order, under the chapter its file belongs to.
+    func passages() -> [Passage] {
+        var out: [Passage] = []
         var lastPage: String?
-        for (s, t) in texts.enumerated() {
+        for s in spine.indices {
+            let t = plainText(s)
             // The entry that opens this file names it; a file with none belongs to the one before.
-            let chapter = (contents.first { !$0.detected && $0.spine == s } ?? contents.last { !$0.detected && $0.spine < s })?.title ?? title
-            let matches = re.matches(in: t.text as String, range: NSRange(location: 0, length: t.text.length))
-            for (k, m) in matches.enumerated() {
-                let page = t.pages.last { $0.offset <= m.range.location }?.label ?? lastPage
-                let (before, match, after) = Self.snippet(t.text, m.range)
-                hits.append(SearchHit(id: hits.count, spine: s, occurrence: k, chapter: chapter,
-                                      before: before, match: match, after: after, page: page))
-                if hits.count >= limit { return hits }
+            let head = contents.first { !$0.detected && $0.spine == s } ?? contents.last { !$0.detected && $0.spine < s }
+            let cuts = [0] + t.blocks + [t.text.length]
+            for (a, b) in zip(cuts, cuts.dropFirst()) where b > a {
+                let piece = t.text.substring(with: NSRange(location: a, length: b - a))
+                guard piece.contains(where: { !$0.isWhitespace }) else { continue }
+                out.append(Passage(spine: s, start: a, text: piece, chapter: head?.title ?? title, chapterKey: head?.id ?? -1,
+                                   page: t.pages.last { $0.offset <= a }?.label ?? lastPage))
             }
             lastPage = t.pages.last?.label ?? lastPage
         }
-        return hits
+        return out
     }
 
     /// A print page number typed into search ("24", "xi").
@@ -91,21 +123,286 @@ nonisolated extension EPUBBook {
         return nil
     }
 
-    /// Words of the query in order, any run of white space between them; the same pattern runs in the page script.
+    /// Words in order, any run of white space between them; the same pattern runs in the page script.
     static func searchPattern(_ query: String) -> String? {
         let words = query.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }
         return words.isEmpty ? nil : words.joined(separator: "\\s+")
     }
+}
 
-    /// The match with some words either side, cut at word boundaries, white space collapsed.
-    static func snippet(_ text: NSString, _ r: NSRange) -> (String, String, String) {
-        func clean(_ s: String) -> String { s.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
-        let start = max(0, r.location - 30), end = min(text.length, NSMaxRange(r) + 140)
-        var before = text.substring(with: NSRange(location: start, length: r.location - start))
-        var after = text.substring(with: NSRange(location: NSMaxRange(r), length: end - NSMaxRange(r)))
-        if start > 0, let sp = before.firstIndex(where: \.isWhitespace) { before = "\u{2026}" + before[sp...] }
-        if end < text.length, let sp = after.lastIndex(where: \.isWhitespace) { after = after[..<sp] + "\u{2026}" }
-        let lead = before.last?.isWhitespace == true ? " " : "", trail = after.first?.isWhitespace == true ? " " : ""
-        return (clean(before) + lead, clean(text.substring(with: r)), trail + clean(after))
+/// A PDF's pages as passages, one per page, under the outline entry each falls in.
+nonisolated func pdfPassages(_ pdf: PDFDocument, title: String) -> [Passage] {
+    let contents = ReaderModel.outline(of: pdf)
+    return (0..<pdf.pageCount).compactMap { i in
+        guard let p = pdf.page(at: i), let s = p.string, s.contains(where: { !$0.isWhitespace }) else { return nil }
+        let head = contents.last { $0.spine <= i }
+        return Passage(spine: i, start: 0, text: s, chapter: head?.title ?? title, chapterKey: head?.id ?? -1, page: p.label)
+    }
+}
+
+/// SQLite full-text search (FTS5) over one book's passages, saved next to the book.
+/// Words match in any form ("stocks" finds "stock"), accents are ignored, the last word matches as a prefix
+/// while you type, and a word that isn't in the book is searched as the nearest word that is.
+actor SearchIndex {
+    /// Bump when passages, tokenizing or the tables change; older saved indexes are then rebuilt on open.
+    nonisolated static let format: Int32 = 1
+
+    private let db: OpaquePointer?
+    private let passages: [Passage]
+    /// How often each word appears, for correcting typos.
+    private let words: [String: Int]
+    /// Where each matched word occurs in a file, so a hit can say which occurrence it is.
+    private var places: [String: [Int]] = [:]
+
+    /// Opens the index saved at `url`, building and saving it first when it's missing or from an older format.
+    /// With no `url` (tests), the index lives in memory.
+    init(at url: URL?, _ passages: sending () -> [Passage]) {
+        var db = url.flatMap { Self.open($0.path) }
+        if db == nil {
+            if let url { Self.save(to: url, passages); db = Self.open(url.path) }
+            if db == nil { db = Self.write(passages(), to: ":memory:") }
+        }
+        var list: [Passage] = []
+        var words: [String: Int] = [:]
+        var stmt: OpaquePointer?
+        sqlite3_prepare_v2(db, "SELECT spine, start, text, chapter, chapterKey, page FROM passage ORDER BY id", -1, &stmt, nil)
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            list.append(Passage(spine: Int(sqlite3_column_int64(stmt, 0)), start: Int(sqlite3_column_int64(stmt, 1)),
+                                text: String(cString: sqlite3_column_text(stmt, 2)), chapter: String(cString: sqlite3_column_text(stmt, 3)),
+                                chapterKey: Int(sqlite3_column_int64(stmt, 4)),
+                                page: sqlite3_column_text(stmt, 5).map { String(cString: $0) }))
+        }
+        sqlite3_finalize(stmt)
+        sqlite3_prepare_v2(db, "SELECT w, n FROM word", -1, &stmt, nil)
+        while sqlite3_step(stmt) == SQLITE_ROW { words[String(cString: sqlite3_column_text(stmt, 0))] = Int(sqlite3_column_int64(stmt, 1)) }
+        sqlite3_finalize(stmt)
+        self.db = db
+        self.passages = list
+        self.words = words
+    }
+
+    init(_ passages: [Passage]) { self.init(at: nil) { passages } }
+
+    isolated deinit { sqlite3_close(db) }
+
+    /// Builds and saves a book's index unless a current one is already there. The file appears whole or not at all.
+    nonisolated static func save(to url: URL, _ passages: () -> [Passage]) {
+        if let db = open(url.path) { sqlite3_close(db); return }
+        let tmp = url.deletingLastPathComponent().appending(path: ".\(UUID().uuidString).tmp")
+        guard let db = write(passages(), to: tmp.path) else { try? FileManager.default.removeItem(at: tmp); return }
+        sqlite3_close(db)
+        if rename(tmp.path, url.path) != 0 { try? FileManager.default.removeItem(at: tmp) }
+    }
+
+    private nonisolated static func open(_ path: String) -> OpaquePointer? {
+        var db: OpaquePointer?
+        guard FileManager.default.fileExists(atPath: path),
+              sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { sqlite3_close(db); return nil }
+        var stmt: OpaquePointer?
+        sqlite3_prepare_v2(db, "PRAGMA user_version", -1, &stmt, nil)
+        let version = sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int(stmt, 0) : 0
+        sqlite3_finalize(stmt)
+        guard version == format else { sqlite3_close(db); return nil }
+        return db
+    }
+
+    /// The passages and their words, with an FTS5 index that reads its text from the passage table rather than keeping a copy.
+    private nonisolated static func write(_ passages: [Passage], to path: String) -> OpaquePointer? {
+        var db: OpaquePointer?
+        guard sqlite3_open(path, &db) == SQLITE_OK else { sqlite3_close(db); return nil }
+        let schema = """
+            PRAGMA journal_mode = OFF;
+            CREATE TABLE passage(id INTEGER PRIMARY KEY, spine INT, start INT, text TEXT, chapter TEXT, chapterKey INT, page TEXT);
+            CREATE VIRTUAL TABLE p USING fts5(text, content = 'passage', content_rowid = 'id',
+                                              tokenize = 'porter unicode61 remove_diacritics 2');
+            CREATE TABLE word(w TEXT PRIMARY KEY, n INT) WITHOUT ROWID;
+            BEGIN;
+            """
+        guard sqlite3_exec(db, schema, nil, nil, nil) == SQLITE_OK else { sqlite3_close(db); return nil }
+        var row: OpaquePointer?, fts: OpaquePointer?, word: OpaquePointer?
+        sqlite3_prepare_v2(db, "INSERT INTO passage VALUES (?, ?, ?, ?, ?, ?, ?)", -1, &row, nil)
+        sqlite3_prepare_v2(db, "INSERT INTO p(rowid, text) VALUES (?, ?)", -1, &fts, nil)
+        sqlite3_prepare_v2(db, "INSERT INTO word VALUES (?, ?)", -1, &word, nil)
+        var words: [String: Int] = [:]
+        for (i, p) in passages.enumerated() {
+            sqlite3_bind_int64(row, 1, Int64(i))
+            sqlite3_bind_int64(row, 2, Int64(p.spine))
+            sqlite3_bind_int64(row, 3, Int64(p.start))
+            sqlite3_bind_text(row, 4, p.text, -1, transient)
+            sqlite3_bind_text(row, 5, p.chapter, -1, transient)
+            sqlite3_bind_int64(row, 6, Int64(p.chapterKey))
+            if let page = p.page { sqlite3_bind_text(row, 7, page, -1, transient) } else { sqlite3_bind_null(row, 7) }
+            sqlite3_step(row); sqlite3_reset(row)
+            sqlite3_bind_int64(fts, 1, Int64(i))
+            sqlite3_bind_text(fts, 2, p.text, -1, transient)
+            sqlite3_step(fts); sqlite3_reset(fts)
+            for w in terms(p.text) where w.count >= 3 { words[w, default: 0] += 1 }
+        }
+        for (w, n) in words {
+            sqlite3_bind_text(word, 1, w, -1, transient)
+            sqlite3_bind_int64(word, 2, Int64(n))
+            sqlite3_step(word); sqlite3_reset(word)
+        }
+        [row, fts, word].forEach { sqlite3_finalize($0) }
+        let ok = sqlite3_exec(db, "COMMIT; INSERT INTO p(p) VALUES ('optimize'); PRAGMA user_version = \(format)", nil, nil, nil) == SQLITE_OK
+        guard ok else { sqlite3_close(db); return nil }
+        return db
+    }
+
+    func search(_ query: String, limit: Int = 200) -> SearchResults {
+        let terms = Self.terms(query)
+        guard !terms.isEmpty else { return SearchResults() }
+        let prefix = !(query.last?.isWhitespace ?? true)
+        var rows = match(terms, prefix: prefix)
+        var correction: String?
+        if rows.isEmpty {
+            let fixed = terms.enumerated().map { i, w in known(w, prefix: prefix && i == terms.count - 1) ? w : nearest(w) ?? w }
+            if fixed != terms {
+                rows = match(fixed, prefix: false)
+                if !rows.isEmpty { correction = fixed.joined(separator: " ") }
+            }
+        }
+
+        // Chapters come in order of how much they're about the words (summed BM25, lower is better);
+        // inside a chapter, passages stay in reading order.
+        var score: [Int: Double] = [:]
+        for r in rows { score[passages[r.row].chapterKey, default: 0] += r.score }
+        let ordered = rows.sorted { a, b in
+            let pa = passages[a.row], pb = passages[b.row]
+            if pa.chapterKey != pb.chapterKey {
+                return (score[pa.chapterKey]!, pa.spine) < (score[pb.chapterKey]!, pb.spine)
+            }
+            return (pa.spine, pa.start) < (pb.spine, pb.start)
+        }
+        var hits: [SearchHit] = []
+        for r in ordered.prefix(limit) {
+            let p = passages[r.row]
+            let (plain, marks) = Self.unmark(r.marked)
+            guard var first = marks.first else { continue }
+            let text = plain as NSString
+            // Matched words with only white space between them are marked on the page as one phrase.
+            for m in marks.dropFirst() {
+                let gap = NSRange(location: NSMaxRange(first), length: m.location - NSMaxRange(first))
+                guard gap.length > 0, text.substring(with: gap).allSatisfy(\.isWhitespace) else { break }
+                first = NSUnionRange(first, m)
+            }
+            let word = text.substring(with: first)
+            let at = p.start + first.location
+            hits.append(SearchHit(id: hits.count, spine: p.spine, range: NSRange(location: at, length: first.length), match: word,
+                                  occurrence: occurrence(of: word, at: at, in: p.spine), chapter: p.chapter,
+                                  snippet: Self.snippet(text, marks), page: p.page))
+        }
+        return SearchResults(hits: hits, correction: correction)
+    }
+
+    private func match(_ terms: [String], prefix: Bool) -> [(row: Int, marked: String, score: Double)] {
+        let q = terms.enumerated().map { i, t in "\"\(t)\"" + (prefix && i == terms.count - 1 ? "*" : "") }.joined(separator: " ")
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT rowid, highlight(p, 0, char(1), char(2)), bm25(p) FROM p WHERE p MATCH ? ORDER BY rank LIMIT 1000",
+                                 -1, &stmt, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, q, -1, Self.transient)
+        var out: [(Int, String, Double)] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            out.append((Int(sqlite3_column_int64(stmt, 0)), String(cString: sqlite3_column_text(stmt, 1)), sqlite3_column_double(stmt, 2)))
+        }
+        return out
+    }
+
+    private func known(_ w: String, prefix: Bool) -> Bool {
+        words[w] != nil || w.count < 3 || (prefix && words.keys.contains { $0.hasPrefix(w) })
+    }
+
+    /// The most common word in the book within one edit (two for longer words) of `w`.
+    private func nearest(_ w: String) -> String? {
+        let limit = w.count <= 4 ? 1 : 2
+        var best: (word: String, d: Int, n: Int)?
+        for (c, n) in words where abs(c.count - w.count) <= limit {
+            let d = Self.distance(w, c)
+            if d <= limit, best == nil || (d, -n) < (best!.d, -best!.n) { best = (c, d, n) }
+        }
+        return best?.word
+    }
+
+    private func occurrence(of word: String, at offset: Int, in spine: Int) -> Int {
+        let key = "\(spine)\u{0}\(word.lowercased())"
+        if places[key] == nil, let pattern = EPUBBook.searchPattern(word),
+           let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
+            places[key] = passages.filter { $0.spine == spine }.flatMap { p in
+                re.matches(in: p.text, range: NSRange(location: 0, length: (p.text as NSString).length)).map { p.start + $0.range.location }
+            }
+        }
+        return places[key]?.firstIndex { $0 >= offset } ?? 0
+    }
+
+    private nonisolated static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+    /// Lowercased words, split the way the index's tokenizer splits them.
+    nonisolated static func terms(_ s: String) -> [String] {
+        s.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+    }
+
+    /// The text without highlight()'s \u{1}…\u{2} markers, and where they were, in UTF-16 units.
+    nonisolated static func unmark(_ s: String) -> (String, [NSRange]) {
+        var out = String.UnicodeScalarView()
+        var n = 0, open = 0
+        var ranges: [NSRange] = []
+        for c in s.unicodeScalars {
+            switch c {
+            case "\u{1}": open = n
+            case "\u{2}": ranges.append(NSRange(location: open, length: n - open))
+            default: out.append(c); n += c.utf16.count
+            }
+        }
+        return (String(out), ranges)
+    }
+
+    /// The first match with some words either side, cut at word boundaries, every matched word in bold.
+    nonisolated static func snippet(_ text: NSString, _ marks: [NSRange]) -> [SearchHit.Run] {
+        let r = marks[0]
+        var start = max(0, r.location - 30), end = min(text.length, NSMaxRange(r) + 140)
+        if start > 0 {
+            let sp = text.rangeOfCharacter(from: .whitespacesAndNewlines, range: NSRange(location: start, length: r.location - start))
+            if sp.location != NSNotFound { start = NSMaxRange(sp) }
+        }
+        if end < text.length {
+            let sp = text.rangeOfCharacter(from: .whitespacesAndNewlines, options: .backwards,
+                                           range: NSRange(location: NSMaxRange(r), length: end - NSMaxRange(r)))
+            if sp.location != NSNotFound { end = sp.location }
+        }
+        var runs: [SearchHit.Run] = []
+        var cursor = start
+        func add(_ a: Int, _ b: Int, _ bold: Bool) {
+            guard b > a else { return }
+            let s = text.substring(with: NSRange(location: a, length: b - a))
+                .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            runs.append(.init(text: s, bold: bold))
+        }
+        for m in marks where m.location >= cursor && NSMaxRange(m) <= end {
+            add(cursor, m.location, false)
+            add(m.location, NSMaxRange(m), true)
+            cursor = NSMaxRange(m)
+        }
+        add(cursor, end, false)
+        if let f = runs.first { runs[0] = .init(text: (start > 0 ? "\u{2026}" : "") + f.text.drop { $0 == " " }, bold: f.bold) }
+        if let l = runs.last {
+            let t = String(l.text.reversed().drop { $0 == " " }.reversed())
+            runs[runs.count - 1] = .init(text: t + (end < text.length ? "\u{2026}" : ""), bold: l.bold)
+        }
+        return runs.filter { !$0.text.isEmpty }
+    }
+
+    /// Edit distance where swapping two neighbouring letters counts as one edit.
+    nonisolated static func distance(_ a: String, _ b: String) -> Int {
+        let a = Array(a), b = Array(b)
+        if a.isEmpty || b.isEmpty { return max(a.count, b.count) }
+        var d = (0...a.count).map { i in (0...b.count).map { j in i == 0 ? j : j == 0 ? i : 0 } }
+        for i in 1...a.count {
+            for j in 1...b.count {
+                d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+                if i > 1, j > 1, a[i - 1] == b[j - 2], a[i - 2] == b[j - 1] { d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1) }
+            }
+        }
+        return d[a.count][b.count]
     }
 }

@@ -94,10 +94,14 @@ final class ReaderModel {
     private(set) var searchRequest = 0
     var query = "" { didSet { if query != oldValue { runSearch() } } }
     private(set) var hits: [SearchHit] = []
+    /// The words searched instead, when what was typed isn't in the book.
+    private(set) var correction: String?
+    /// The query `hits` answer, so "No Results" waits until the search has run.
+    private(set) var searched: String?
     private(set) var pageJump: PageJump?
     private(set) var currentHit: Int?
-    @ObservationIgnored private var texts: [BookText]?
-    @ObservationIgnored private var pdfHits: [PDFSelection] = []
+    @ObservationIgnored private var index: Task<SearchIndex, Never>?
+    @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var pendingFind: (String, Int)?
     @ObservationIgnored private var searchJumped = false
 
@@ -134,6 +138,7 @@ final class ReaderModel {
         }
         marks = (try? Data(contentsOf: marksURL)).flatMap { try? JSONDecoder().decode([Highlight].self, from: $0) } ?? []
         updateCurrentEntry(nil)
+        _ = searchIndex()
     }
 
     var chapterTitle: String {
@@ -334,29 +339,44 @@ final class ReaderModel {
         query = ""
     }
 
+    /// The book's saved full-text index, opened off the main thread when the book opens
+    /// (and built first, for a book imported before indexes were saved).
+    private func searchIndex() -> Task<SearchIndex, Never> {
+        if let index { return index }
+        let url = library.indexURL(record)
+        let t: Task<SearchIndex, Never>
+        if let epub {
+            t = Task.detached(priority: .userInitiated) { SearchIndex(at: url) { epub.passages() } }
+        } else {
+            let file = library.fileURL(record), title = record.title
+            t = Task.detached(priority: .userInitiated) {
+                SearchIndex(at: url) { PDFDocument(url: file).map { pdfPassages($0, title: title) } ?? [] }
+            }
+        }
+        index = t
+        return t
+    }
+
     private func runSearch() {
         let q = query.trimmingCharacters(in: .whitespaces)
         currentHit = nil
-        pdfHits = []
+        searchTask?.cancel()
         call("clearFind")
         pdfView?.clearSelection()
-        guard !q.isEmpty else { hits = []; pageJump = nil; return }
         if let epub {
             pageJump = epub.pageJump(q)
-            if texts == nil { texts = epub.spine.indices.map(epub.plainText) }
-            hits = q.count < 2 ? [] : epub.search(q, in: texts ?? [])
         } else if let pdf {
-            pageJump = (0..<pdf.pageCount).first { pdf.page(at: $0)?.label?.lowercased() == q.lowercased() }
+            pageJump = (0..<pdf.pageCount).first { !q.isEmpty && pdf.page(at: $0)?.label?.lowercased() == q.lowercased() }
                 .map { PageJump(label: pdf.page(at: $0)?.label ?? q, spine: $0, target: .start) }
-            guard q.count >= 2 else { hits = []; return }
-            pdfHits = Array(pdf.findString(q, withOptions: .caseInsensitive).prefix(300))
-            hits = pdfHits.enumerated().compactMap { k, sel in
-                guard let p = sel.pages.first else { return nil }
-                let i = pdf.index(for: p)
-                let (b, m, a) = EPUBBook.snippet((p.string ?? "") as NSString, sel.range(at: 0, on: p))
-                return SearchHit(id: k, spine: i, occurrence: k, chapter: contents.last { $0.spine <= i }?.title ?? record.title,
-                                 before: b, match: m, after: a, page: p.label)
-            }
+        }
+        guard q.count >= 2 else { hits = []; correction = nil; searched = q; return }
+        let raw = query, index = searchIndex()
+        searchTask = Task {
+            let r = await index.value.search(raw)
+            guard !Task.isCancelled, raw == query else { return }
+            hits = r.hits
+            correction = r.correction
+            searched = q
         }
     }
 
@@ -371,12 +391,14 @@ final class ReaderModel {
     func go(hit h: SearchHit) {
         markSearchStart()
         currentHit = h.id
-        if let pdfView, h.id < pdfHits.count {
-            pdfView.setCurrentSelection(pdfHits[h.id], animate: false)
-            pdfView.go(to: pdfHits[h.id])
+        if let pdfView {
+            if let sel = pdf?.page(at: h.spine)?.selection(for: h.range) {
+                pdfView.setCurrentSelection(sel, animate: false)
+                pdfView.go(to: sel)
+            }
             return
         }
-        guard let pattern = EPUBBook.searchPattern(query) else { return }
+        guard let pattern = EPUBBook.searchPattern(h.match) else { return }
         if h.spine == spine {
             call("find", pattern, h.occurrence)
         } else {
@@ -466,7 +488,7 @@ final class ReaderModel {
         return CGRect(x: a[0], y: a[1], width: a[2], height: a[3])
     }
 
-    static func outline(of doc: PDFDocument) -> [ContentsEntry] {
+    nonisolated static func outline(of doc: PDFDocument) -> [ContentsEntry] {
         var out: [ContentsEntry] = []
         func walk(_ o: PDFOutline, _ depth: Int) {
             for i in 0..<o.numberOfChildren {
