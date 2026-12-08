@@ -362,7 +362,7 @@ final class ReaderModel {
         currentHit = nil
         searchTask?.cancel()
         call("clearFind")
-        pdfView?.clearSelection()
+        pdfView?.highlightedSelections = nil
         if let epub {
             pageJump = epub.pageJump(q)
         } else if let pdf {
@@ -393,7 +393,9 @@ final class ReaderModel {
         currentHit = h.id
         if let pdfView {
             if let sel = pdf?.page(at: h.spine)?.selection(for: h.range) {
-                pdfView.setCurrentSelection(sel, animate: false)
+                // The same orange as the find mark in an EPUB, not the grey of a text selection.
+                sel.color = NSColor(srgbRed: 1, green: 149 / 255, blue: 0, alpha: 0.45)
+                pdfView.highlightedSelections = [sel]
                 pdfView.go(to: sel)
             }
             return

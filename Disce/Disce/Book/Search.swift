@@ -131,12 +131,23 @@ nonisolated extension EPUBBook {
 }
 
 /// A PDF's pages as passages, one per page, under the outline entry each falls in.
+/// Running heads (\u{201C}3.7 \u{2022} TCP CONGESTION CONTROL 263\u{201D}) are left out: a first line whose letters repeat atop
+/// three or more pages is the book's furniture, not its text. A passage still starts at its offset in the page's text.
 nonisolated func pdfPassages(_ pdf: PDFDocument, title: String) -> [Passage] {
     let contents = ReaderModel.outline(of: pdf)
-    return (0..<pdf.pageCount).compactMap { i in
-        guard let p = pdf.page(at: i), let s = p.string, s.contains(where: { !$0.isWhitespace }) else { return nil }
+    let pages = (0..<pdf.pageCount).map { pdf.page(at: $0)?.string ?? "" }
+    func firstLine(_ s: String) -> Substring { s.prefix { $0 != "\n" && $0 != "\r" } }
+    func key(_ line: Substring) -> String { String(line.lowercased().filter(\.isLetter)) }
+    var seen: [String: Int] = [:]
+    for s in pages { let k = key(firstLine(s)); if !k.isEmpty { seen[k, default: 0] += 1 } }
+    return pages.enumerated().compactMap { i, s in
+        let line = firstLine(s)
+        let skip = (seen[key(line)] ?? 0) >= 3 ? line.utf16.count : 0
+        let text = (s as NSString).substring(from: skip)
+        guard text.contains(where: { !$0.isWhitespace }) else { return nil }
         let head = contents.last { $0.spine <= i }
-        return Passage(spine: i, start: 0, text: s, chapter: head?.title ?? title, chapterKey: head?.id ?? -1, page: p.label)
+        return Passage(spine: i, start: skip, text: text, chapter: head?.title ?? title, chapterKey: head?.id ?? -1,
+                       page: pdf.page(at: i)?.label)
     }
 }
 
@@ -145,7 +156,7 @@ nonisolated func pdfPassages(_ pdf: PDFDocument, title: String) -> [Passage] {
 /// while you type, and a word that isn't in the book is searched as the nearest word that is.
 actor SearchIndex {
     /// Bump when passages, tokenizing or the tables change; older saved indexes are then rebuilt on open.
-    nonisolated static let format: Int32 = 1
+    nonisolated static let format: Int32 = 2
 
     private let db: OpaquePointer?
     private let passages: [Passage]
@@ -263,13 +274,16 @@ actor SearchIndex {
             }
         }
 
-        // Chapters come in order of how much they're about the words (summed BM25, lower is better);
-        // inside a chapter, passages stay in reading order.
+        // Chapters come in order of how much they're about the words (summed BM25, lower is better),
+        // after every chapter of the book itself: an index or reference list names everything and teaches nothing.
+        // Inside a chapter, passages stay in reading order.
         var score: [Int: Double] = [:]
         for r in rows { score[passages[r.row].chapterKey, default: 0] += r.score }
         let ordered = rows.sorted { a, b in
             let pa = passages[a.row], pb = passages[b.row]
             if pa.chapterKey != pb.chapterKey {
+                let ba = Self.isApparatus(pa.chapter), bb = Self.isApparatus(pb.chapter)
+                if ba != bb { return bb }
                 return (score[pa.chapterKey]!, pa.spine) < (score[pb.chapterKey]!, pb.spine)
             }
             return (pa.spine, pa.start) < (pb.spine, pb.start)
@@ -280,10 +294,11 @@ actor SearchIndex {
             let (plain, marks) = Self.unmark(r.marked)
             guard var first = marks.first else { continue }
             let text = plain as NSString
-            // Matched words with only white space between them are marked on the page as one phrase.
+            // Matched words with only spaces or a hyphen between them (\u{201C}three-way handshake\u{201D}) are marked as one phrase.
             for m in marks.dropFirst() {
                 let gap = NSRange(location: NSMaxRange(first), length: m.location - NSMaxRange(first))
-                guard gap.length > 0, text.substring(with: gap).allSatisfy(\.isWhitespace) else { break }
+                guard gap.length > 0, gap.length <= 3,
+                      text.substring(with: gap).allSatisfy({ $0.isWhitespace || "-\u{2010}\u{2011}\u{2013}".contains($0) }) else { break }
                 first = NSUnionRange(first, m)
             }
             let word = text.substring(with: first)
@@ -336,6 +351,13 @@ actor SearchIndex {
     }
 
     private nonisolated static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+    /// Pages that list the book rather than teach it: contents, index, references, notes.
+    nonisolated static func isApparatus(_ chapter: String) -> Bool {
+        let t = chapter.lowercased().trimmingCharacters(in: .whitespaces)
+        return ["contents", "table of contents", "brief contents"].contains(t)
+            || ["index", "references", "bibliography", "notes", "endnotes", "glossary", "works cited"].contains { t.hasPrefix($0) }
+    }
 
     /// Lowercased words, split the way the index's tokenizer splits them.
     nonisolated static func terms(_ s: String) -> [String] {
