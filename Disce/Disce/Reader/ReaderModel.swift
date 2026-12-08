@@ -126,7 +126,16 @@ final class ReaderModel {
         }
     }
     var selection: PageSelection?
-    var openMark: MarkRef?
+    var openMark: MarkRef? {
+        didSet {
+            // A note is logged once, when its card closes with words that weren't there when it opened.
+            if let old = oldValue, old != openMark, let h = mark(old.id), h.note != noteAtOpen {
+                logEvent(.noted, at: Position(spine: h.spine, offset: h.start), ref: h.id, ["note": h.note])
+            }
+            if openMark != oldValue { noteAtOpen = openMark.flatMap { mark($0.id)?.note } }
+        }
+    }
+    @ObservationIgnored private var noteAtOpen: String?
     /// The note whose marker was clicked, shown in a card under the marker.
     var footnote: Footnote?
     /// The figure opened large, and whether it has finished growing out of the page.
@@ -192,6 +201,9 @@ final class ReaderModel {
         bookmarks = (try? Data(contentsOf: bookmarksURL)).flatMap { try? JSONDecoder().decode([Bookmark].self, from: $0) } ?? []
         updateCurrentEntry(nil)
         _ = searchIndex()
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.close() }
+        }
     }
 
     var chapterTitle: String {
@@ -221,6 +233,7 @@ final class ReaderModel {
         guard let e = contents.first(where: { $0.id == id }), e.id != currentEntry || e.spine != spine else { return }
         back = Position(spine: spine, offset: pdf == nil ? offset : page)
         backLabel = pageLabel
+        jumped = true
         if let pdfView, let pdf, let p = pdf.page(at: e.spine) {
             pdfView.go(to: p)
         } else if e.spine == spine {
@@ -234,6 +247,7 @@ final class ReaderModel {
     func goBack() {
         guard let b = back else { return }
         back = nil
+        jumped = true
         if let pdfView, let p = pdf?.page(at: b.spine) {
             pdfView.go(to: p)
         } else if b.spine == spine {
@@ -253,6 +267,7 @@ final class ReaderModel {
         guard let s = epub.spine.firstIndex(of: path) else { return }
         back = Position(spine: spine, offset: offset)
         backLabel = pageLabel
+        jumped = true
         let target = url.fragment.map(Target.id) ?? .start
         if s == spine { call("goTo", js(target)) } else { load(s, target) }
     }
@@ -263,6 +278,7 @@ final class ReaderModel {
         footnote = nil
         back = Position(spine: spine, offset: offset)
         backLabel = pageLabel
+        jumped = true
         if s == spine { call("goTo", js(.id(note.id))) } else { load(s, .id(note.id)) }
     }
 
@@ -280,7 +296,10 @@ final class ReaderModel {
         spine = page
         pages = pdf.pageCount
         pageLabel = pageLabels[page]
+        let before = currentEntry
         updateCurrentEntry(nil)
+        noteSectionEnd(from: before)
+        moved()
         library.setPosition(record.id, Position(spine: page, offset: 0))
     }
 
@@ -312,7 +331,10 @@ final class ReaderModel {
             page = newPage
             pages = m["pages"] as? Int ?? 1
             pageLabel = m["label"] as? String
+            let before = currentEntry
             updateCurrentEntry(m["entry"] as? Int)
+            noteSectionEnd(from: before)
+            moved()
             library.setPosition(record.id, Position(spine: spine, offset: offset))
             revealPending()
         case "edge":
@@ -321,6 +343,7 @@ final class ReaderModel {
         case "select":
             guard let text = m["text"] as? String, let start = m["start"] as? Int, let end = m["end"] as? Int else { return }
             openMark = nil
+            moved()
             selection = PageSelection(text: text, start: start, end: end, rect: rect(m["rect"]),
                                       prefix: m["prefix"] as? String, suffix: m["suffix"] as? String)
         case "tapHighlight":
@@ -386,6 +409,7 @@ final class ReaderModel {
                           text: s.text, meaning: meaning, prefix: s.prefix, suffix: s.suffix)
         marks.append(h)
         saveMarks()
+        logEvent(.highlighted, at: Position(spine: h.spine, offset: h.start), ref: h.id, ["meaning": meaning.rawValue, "text": h.text])
         selection = nil
         call("clearSelection")
         pdfView?.clearSelection()
@@ -399,8 +423,10 @@ final class ReaderModel {
 
     func recolor(_ id: UUID, _ meaning: Meaning) {
         guard let i = marks.firstIndex(where: { $0.id == id }) else { return }
+        guard marks[i].meaning != meaning else { return }
         marks[i].meaning = meaning
         saveMarks()
+        logEvent(.recolored, at: Position(spine: marks[i].spine, offset: marks[i].start), ref: id, ["meaning": meaning.rawValue])
     }
 
     func setNote(_ id: UUID, _ note: String) {
@@ -411,6 +437,7 @@ final class ReaderModel {
 
     func remove(_ id: UUID) {
         removed = mark(id)
+        if let h = removed { logEvent(.unhighlighted, at: Position(spine: h.spine, offset: h.start), ref: id) }
         marks.removeAll { $0.id == id }
         openMark = nil
         saveMarks()
@@ -423,12 +450,14 @@ final class ReaderModel {
         marks.append(h)
         removed = nil
         saveMarks()
+        logEvent(.highlighted, at: Position(spine: h.spine, offset: h.start), ref: h.id, ["meaning": h.meaning.rawValue, "text": h.text])
     }
 
     /// Goes to a highlight's words and opens its card there.
     func go(mark h: Highlight) {
         back = Position(spine: spine, offset: offset)
         backLabel = pageLabel
+        jumped = true
         if let pdfView {
             guard let sel = pdfSelection(h) else { return }
             pdfView.go(to: sel)
@@ -459,15 +488,19 @@ final class ReaderModel {
     func toggleBookmark() {
         if let b = currentBookmark {
             bookmarks.removeAll { $0.id == b.id }
+            logEvent(.unbookmarked, at: Position(spine: b.spine, offset: b.offset), ref: b.id)
         } else {
-            bookmarks.append(Bookmark(spine: spine, offset: pdf == nil ? offset : 0, page: pageLabel, chapter: chapterTitle,
-                                      quote: pdf == nil ? placeQuote : nil, prefix: pdf == nil ? placePrefix : nil))
+            let b = Bookmark(spine: spine, offset: pdf == nil ? offset : 0, page: pageLabel, chapter: chapterTitle,
+                             quote: pdf == nil ? placeQuote : nil, prefix: pdf == nil ? placePrefix : nil)
+            bookmarks.append(b)
+            logEvent(.bookmarked, at: Position(spine: b.spine, offset: b.offset), ref: b.id)
             bookmarks.sort { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
         }
         saveBookmarks()
     }
 
     func removeBookmark(_ id: UUID) {
+        if let b = bookmarks.first(where: { $0.id == id }) { logEvent(.unbookmarked, at: Position(spine: b.spine, offset: b.offset), ref: id) }
         bookmarks.removeAll { $0.id == id }
         saveBookmarks()
     }
@@ -475,6 +508,7 @@ final class ReaderModel {
     func go(bookmark b: Bookmark) {
         back = Position(spine: spine, offset: pdf == nil ? offset : page)
         backLabel = pageLabel
+        jumped = true
         if let pdfView, let p = pdf?.page(at: b.spine) {
             pdfView.go(to: p)
         } else if b.spine == spine {
@@ -550,12 +584,15 @@ final class ReaderModel {
     private func markSearchStart() {
         guard !searchJumped else { return }
         searchJumped = true
+        logEvent(.searched, ["query": query.trimmingCharacters(in: .whitespaces)])
         back = Position(spine: spine, offset: pdf == nil ? offset : page)
         backLabel = pageLabel
+        jumped = true
     }
 
     func go(hit h: SearchHit) {
         markSearchStart()
+        jumped = true
         currentHit = h.id
         if let pdfView {
             if let sel = pdf?.page(at: h.spine)?.selection(for: h.range) {
@@ -584,6 +621,7 @@ final class ReaderModel {
 
     func go(jump j: PageJump) {
         markSearchStart()
+        jumped = true
         if let pdfView, let p = pdf?.page(at: j.spine) {
             pdfView.go(to: p)
         } else if j.spine == spine {
@@ -593,9 +631,72 @@ final class ReaderModel {
         }
     }
 
+    // MARK: - Reading time and the event log
+
+    @ObservationIgnored private let log = EventLog.shared
+    @ObservationIgnored private var clock = ReadingClock()
+    @ObservationIgnored private var spellFrom: Position?
+    @ObservationIgnored private var spellTo: Position?
+    @ObservationIgnored private var windowActive = false
+    @ObservationIgnored private var closed = false
+    @ObservationIgnored private var opened = false
+    /// The next page report comes from a jump (contents, search, a link, Back), not from reading on.
+    /// True at first, so opening a book never counts as finishing a section.
+    @ObservationIgnored private var jumped = true
+
+    private var here: Position { Position(spine: spine, offset: pdf == nil ? offset : 0) }
+
+    private func logEvent(_ kind: EventLog.Kind, at p: Position? = nil, ref: UUID? = nil, _ data: [String: Any] = [:]) {
+        log.add(kind, book: record.id, at: p ?? here, ref: ref?.uuidString, data: data)
+    }
+
+    /// The page moved: the reading clock ticks, and a spell that ended while the reader was away is logged.
+    private func moved() {
+        guard windowActive, !closed else { return }
+        if let s = clock.tick(.now) { logSpell(s) }
+        if clock.spell?.seconds == 0 { spellFrom = here }
+        spellTo = here
+    }
+
+    private func logSpell(_ s: ReadingClock.Spell) {
+        guard s.seconds >= 1, let from = spellFrom, let to = spellTo else { return }
+        log.add(.read, book: record.id, at: from, seconds: s.seconds.rounded(), data: ["to": [to.spine, to.offset]], time: s.start)
+    }
+
+    /// The window came to the front (the clock starts, as the page in view is being read) or went to the back.
+    func setActive(_ on: Bool) {
+        guard on != windowActive, !closed else { return }
+        if on {
+            // Opened means read: a window macOS restores behind others isn't logged until it comes to the front.
+            if !opened { opened = true; logEvent(.opened) }
+            windowActive = true
+            moved()
+        } else {
+            if let s = clock.stop(.now) { logSpell(s) }
+            windowActive = false
+        }
+    }
+
+    /// The window closed or the app quit.
+    func close() {
+        guard !closed else { return }
+        setActive(false)
+        if opened { logEvent(.closed) }
+        closed = true
+    }
+
+    /// Reading on from one contents entry into the very next one finishes the first.
+    private func noteSectionEnd(from before: Int?) {
+        defer { jumped = false }
+        guard !jumped, let before, let now = currentEntry, now != before,
+              let i = contents.firstIndex(where: { $0.id == before }), i + 1 < contents.count, contents[i + 1].id == now else { return }
+        logEvent(.finishedSection, ["entry": before, "title": contents[i].title])
+    }
+
     // MARK: - Look Up and Copy
 
     func lookUp(_ text: String, at r: CGRect) {
+        logEvent(.lookedUp, ["text": text])
         if let web {
             web.showDefinition(for: NSAttributedString(string: text), at: NSPoint(x: r.minX, y: r.maxY))
         } else if let v = pdfView {
@@ -726,6 +827,7 @@ final class ReaderModel {
 
     /// Scrolling or zooming moves the words out from under the capsule and card, so they close.
     func pdfMoved() {
+        moved()
         if selection != nil { selection = nil }
         if openMark != nil { openMark = nil }
     }

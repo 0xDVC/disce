@@ -7,6 +7,7 @@ struct ReaderView: View {
     @State private var pane: SidebarPane = .contents
     @State private var columns: NavigationSplitViewVisibility = .all
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.controlActiveState) private var active
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
@@ -52,6 +53,9 @@ struct ReaderView: View {
         // ⌘F opens the sidebar if it was hidden, since that is where search lives.
         .onChange(of: model.searchRequest) { columns = .all }
         .onAppear { Library.shared.opener = { openWindow(value: $0) } }
+        // Reading time counts only while this window is the one in front.
+        .onChange(of: active, initial: true) { model.setActive(active == .key) }
+        .onDisappear { model.close() }
     }
 }
 

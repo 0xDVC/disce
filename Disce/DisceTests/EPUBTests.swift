@@ -193,6 +193,37 @@ struct EPUBTests {
         #expect(c.footnote(path, "fn3", from: ch1, marker: "3")?.text == "See the appendix.")
     }
 
+    @Test func `reading time counts movement in front, not time away`() {
+        var clock = ReadingClock()
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        #expect(clock.tick(t0) == nil)
+        #expect(clock.tick(t0 + 60) == nil)
+        // Four minutes without a page moving: the reader was away. The spell ends with only the minute before it.
+        #expect(clock.tick(t0 + 300) == ReadingClock.Spell(start: t0, seconds: 60))
+        #expect(clock.tick(t0 + 330) == nil)
+        // The window goes to the back 170 s after the last page turn; that page was still being read.
+        #expect(clock.stop(t0 + 500) == ReadingClock.Spell(start: t0 + 300, seconds: 200))
+        #expect(clock.stop(t0 + 600) == nil)
+    }
+
+    @Test func `the event log keeps each book's events in order, and sums reading time`() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "events-\(UUID()).sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let day = Date(timeIntervalSince1970: 1_000_000)
+        do {
+            let log = EventLog(at: url)
+            log.add(.read, book: "a", at: Position(spine: 2, offset: 10), seconds: 90, time: day - 3600)
+            log.add(.read, book: "a", at: Position(spine: 2, offset: 900), seconds: 120, time: day + 60)
+            log.add(.read, book: "b", at: nil, seconds: 45, time: day + 120)
+            log.add(.highlighted, book: "a", at: Position(spine: 2, offset: 950), ref: "H1", data: ["meaning": "key"], time: day + 200)
+        }
+        let log = EventLog(at: url)  // reopened from disk
+        #expect(log.events(book: "a").map(\.kind) == ["read", "read", "highlighted"])
+        #expect(log.events(book: "a").last?.data == #"{"meaning":"key"}"#)
+        #expect(log.readingSeconds(since: day, book: "a") == 120)
+        #expect(log.readingSeconds(since: day) == 165)
+    }
+
     @Test func `saved words are found again by their context, across line breaks and hyphens`() {
         // The words appear twice; the saved context names the second copy, which is also hyphenated over a line break.
         let page = "The future is inherently uncertain. Later: the future is inherently uncer-\ntain, again."
