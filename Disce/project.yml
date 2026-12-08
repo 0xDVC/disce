@@ -1,0 +1,62 @@
+name: Disce
+options:
+  bundleIdPrefix: com.neilohene
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "-"
+    ENABLE_HARDENED_RUNTIME: YES
+targets:
+  Disce:
+    type: application
+    platform: macOS
+    sources:
+      - path: Disce
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.neilohene.disce
+        PRODUCT_NAME: Disce
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Disce
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.education
+        CODE_SIGN_ENTITLEMENTS: Disce/Disce.entitlements
+    info:
+      path: Disce/Info.plist
+      properties:
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: EPUB Book
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [org.idpf.epub-container]
+          - CFBundleTypeName: PDF Document
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.adobe.pdf]
+  DisceTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: DisceTests
+    dependencies:
+      - target: Disce
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Disce.app/Contents/MacOS/Disce"
+schemes:
+  Disce:
+    build:
+      targets:
+        Disce: all
+        DisceTests: [test]
+    test:
+      targets: [DisceTests]

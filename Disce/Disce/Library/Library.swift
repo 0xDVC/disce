@@ -1,0 +1,173 @@
+import AppKit
+import CryptoKit
+import Foundation
+import Observation
+import PDFKit
+
+/// Where the reader is in a book: a spine file and a character offset in it (EPUB), or a page index (PDF, offset 0).
+nonisolated struct Position: Codable, Hashable, Sendable {
+    var spine: Int
+    var offset: Int
+}
+
+nonisolated struct BookRecord: Codable, Identifiable, Hashable {
+    enum Kind: String, Codable { case epub, pdf }
+
+    /// The first 16 hex digits of the file's SHA-256, so the same file always opens the same book.
+    let id: String
+    var title: String
+    var author: String
+    let kind: Kind
+    let file: String
+    var cover: String?
+    var added: Date
+    var opened: Date?
+    var position: Position?
+}
+
+enum ImportError: LocalizedError, Equatable {
+    case locked
+    case scanned
+    case unsupported(String)
+    case damaged
+
+    var errorDescription: String? {
+        switch self {
+        case .locked: "This book is locked by its store and can\u{2019}t be opened here."
+        case .scanned: "This PDF is scanned pages with no text, so it can\u{2019}t be read here yet."
+        case .unsupported(let name): "\u{201C}\(name)\u{201D} isn\u{2019}t an EPUB or a PDF."
+        case .damaged: "This file is damaged and can\u{2019}t be opened."
+        }
+    }
+}
+
+/// The local library: every book is copied into Application Support and listed in one JSON index.
+@Observable
+final class Library {
+    static let shared = Library()
+
+    private(set) var books: [BookRecord] = []
+    var error: String?
+
+    /// Opens a book's window. Set by whichever window appears first; book IDs that arrive earlier wait in `pending`.
+    var opener: ((String) -> Void)? {
+        didSet { flush() }
+    }
+    private var pending: [String] = []
+
+    let root: URL
+    private var index: URL { root.appending(path: "library.json") }
+
+    init(root: URL = .applicationSupportDirectory.appending(path: "Disce")) {
+        self.root = root
+        try? FileManager.default.createDirectory(at: root.appending(path: "Books"), withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: root.appending(path: "Covers"), withIntermediateDirectories: true)
+        if let data = try? Data(contentsOf: index), let saved = try? JSONDecoder().decode([BookRecord].self, from: data) {
+            books = saved
+        }
+    }
+
+    /// The one import path behind drag and drop, Open With, and File > Open.
+    func add(_ urls: [URL]) {
+        for url in urls {
+            do {
+                let record = try importFile(url)
+                pending.append(record.id)
+            } catch {
+                self.error = (error as? LocalizedError)?.errorDescription ?? ImportError.damaged.errorDescription
+            }
+        }
+        flush()
+    }
+
+    func record(_ id: String) -> BookRecord? { books.first { $0.id == id } }
+    func fileURL(_ r: BookRecord) -> URL { root.appending(path: "Books").appending(path: r.file) }
+    func coverURL(_ r: BookRecord) -> URL? { r.cover.map { root.appending(path: "Covers").appending(path: $0) } }
+
+    func setPosition(_ id: String, _ position: Position) {
+        guard let i = books.firstIndex(where: { $0.id == id }), books[i].position != position else { return }
+        books[i].position = position
+        save()
+    }
+
+    func markOpened(_ id: String) {
+        guard let i = books.firstIndex(where: { $0.id == id }) else { return }
+        books[i].opened = .now
+        save()
+    }
+
+    func remove(_ id: String) {
+        guard let r = record(id) else { return }
+        try? FileManager.default.removeItem(at: fileURL(r))
+        if let c = coverURL(r) { try? FileManager.default.removeItem(at: c) }
+        books.removeAll { $0.id == id }
+        save()
+    }
+
+    // MARK: - Import
+
+    func importFile(_ url: URL) throws -> BookRecord {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let data: Data
+        do { data = try Data(contentsOf: url) } catch { throw ImportError.damaged }
+
+        let id = SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
+        if let existing = record(id) { return existing }
+
+        let isPDF = data.starts(with: Array("%PDF".utf8))
+        let isZip = data.starts(with: [0x50, 0x4B, 0x03, 0x04])
+        let name = url.deletingPathExtension().lastPathComponent
+        var record: BookRecord
+        var coverData: (Data, String)?
+
+        if isZip || url.pathExtension.lowercased() == "epub" {
+            let book: EPUBBook
+            do { book = try EPUBBook(data: data) } catch EPUBBook.Failure.locked { throw ImportError.locked } catch {
+                throw isZip ? ImportError.damaged : ImportError.unsupported(url.lastPathComponent)
+            }
+            record = BookRecord(id: id, title: book.title, author: book.author, kind: .epub, file: "\(id).epub", added: .now)
+            if let path = book.coverPath, let image = book.data(path) {
+                coverData = (image, (path as NSString).pathExtension.lowercased())
+            }
+        } else if isPDF {
+            guard let doc = PDFDocument(data: data) else { throw ImportError.damaged }
+            let sample = (0..<min(doc.pageCount, 8)).compactMap { doc.page(at: $0)?.string }.joined()
+            if sample.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw ImportError.scanned }
+            let attrs = doc.documentAttributes ?? [:]
+            let title = (attrs[PDFDocumentAttribute.titleAttribute] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? name
+            record = BookRecord(id: id, title: title, author: attrs[PDFDocumentAttribute.authorAttribute] as? String ?? "",
+                                kind: .pdf, file: "\(id).pdf", added: .now)
+            if let page = doc.page(at: 0) {
+                let thumb = page.thumbnail(of: CGSize(width: 400, height: 600), for: .mediaBox)
+                if let tiff = thumb.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                    coverData = (png, "png")
+                }
+            }
+        } else {
+            throw ImportError.unsupported(url.lastPathComponent)
+        }
+
+        try data.write(to: fileURL(record))
+        if let (image, ext) = coverData {
+            let file = "\(id).\(ext.isEmpty ? "jpg" : ext)"
+            try? image.write(to: root.appending(path: "Covers").appending(path: file))
+            record.cover = file
+        }
+        books.insert(record, at: 0)
+        save()
+        return record
+    }
+
+    private func flush() {
+        guard let opener, !pending.isEmpty else { return }
+        let ids = pending
+        pending.removeAll()
+        ids.forEach(opener)
+    }
+
+    private func save() {
+        guard let data = try? JSONEncoder().encode(books) else { return }
+        try? data.write(to: index, options: .atomic)
+    }
+}
