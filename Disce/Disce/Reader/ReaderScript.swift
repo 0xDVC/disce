@@ -258,6 +258,21 @@ document.addEventListener('click', e => {
 
 /* Selection and taps on highlights go to Swift, which draws the capsule over the page. */
 let mx = 0, my = 0;
+/* A drag that starts or ends inside a word takes the whole word. Keyboard selection is left alone, so
+   shift-arrows still move one letter at a time. */
+const wordChar = /[\p{L}\p{N}]/u;
+function wholeWords(s, r) {
+  const a = r.startContainer, b = r.endContainer;
+  let i = r.startOffset, j = r.endOffset;
+  // A drag that begins or ends on the space between words doesn't take the space.
+  if (a.nodeType === 3) while (i < a.data.length && /\s/.test(a.data[i]) && (a !== b || i < j - 1)) i++;
+  if (b.nodeType === 3) while (j > 0 && /\s/.test(b.data[j - 1]) && (a !== b || j > i + 1)) j--;
+  if (a.nodeType === 3 && wordChar.test(a.data[i] || '')) while (i > 0 && wordChar.test(a.data[i - 1])) i--;
+  if (b.nodeType === 3 && wordChar.test(b.data[j - 1] || '')) while (j < b.data.length && wordChar.test(b.data[j])) j++;
+  if (i === r.startOffset && j === r.endOffset) return;
+  r.setStart(a, i); r.setEnd(b, j);
+  s.removeAllRanges(); s.addRange(r);
+}
 function sel(fromMouse) {
   const s = getSelection();
   if (!s.rangeCount || s.isCollapsed || !s.toString().trim()) {
@@ -266,6 +281,7 @@ function sel(fromMouse) {
     return post({type: 'deselect'});
   }
   const r = s.getRangeAt(0);
+  if (fromMouse) wholeWords(s, r);
   post({type: 'select', text: s.toString().trim(), start: offsetOf(r.startContainer, r.startOffset), end: offsetOf(r.endContainer, r.endOffset), rect: box(r)});
 }
 document.addEventListener('mouseup', e => { if (noteLink(e.target) || (figureAt(e.target) && getSelection().isCollapsed)) return; mx = e.clientX; my = e.clientY; setTimeout(() => sel(true), 0); });
