@@ -126,18 +126,22 @@ struct EPUBTests {
             p(1, 0, "A feedback loop is a closed chain."),
             p(1, 40, "Balancing feedback loops seek goals."),
             p(1, 80, "Leverage points are places to intervene."),
+            p(3, 0, "TCP opens with a three-way handshake."),
+            Passage(spine: 2, start: 0, text: "Feedback loop, 3, 9. Feedback loops, 12.", chapter: "Index", chapterKey: 2, page: nil),
         ])
+        // The book's index is densest with the words but still comes last.
         let loops = await index.search("feedback loops")
-        #expect(loops.hits.map(\.chapter) == ["C1", "C1", "C0"])
-        #expect(loops.hits.map(\.match) == ["feedback loop", "feedback loops", "feedback loop"])
+        #expect(loops.hits.map(\.chapter) == ["C1", "C1", "C0", "Index"])
+        #expect(loops.hits.map(\.match) == ["feedback loop", "feedback loops", "feedback loop", "Feedback loop"])
         #expect(loops.hits[0].snippet == [.init(text: "A ", bold: false), .init(text: "feedback", bold: true),
                                           .init(text: " ", bold: false), .init(text: "loop", bold: true),
                                           .init(text: " is a closed chain.", bold: false)])
         #expect(loops.correction == nil)
 
         #expect(await index.search("lever").hits.map(\.match) == ["Leverage"])
+        #expect(await index.search("three way handshake").hits.map(\.match) == ["three-way handshake"])
         let typo = await index.search("feedbak ")
-        #expect(typo.correction == "feedback" && typo.hits.count == 3)
+        #expect(typo.correction == "feedback" && typo.hits.count == 4)
         #expect(await index.search("zebra ").hits.isEmpty)
     }
 
@@ -155,7 +159,8 @@ struct EPUBTests {
     }
 
     @Test(arguments: [("One: The Basics", "1", "The Basics"), ("Chapter 12. Delays", "12", "Delays"),
-                      ("Part One: Structure", nil, "Part One: Structure"), ("Preface", nil, "Preface")])
+                      ("Part One: Structure", nil, "Part One: Structure"), ("Preface", nil, "Preface"),
+                      ("1.1 What Is the Internet?", nil, "1.1 What Is the Internet?")])
     func `chapter numbers split from titles`(label: String, number: String?, title: String) {
         let (n, t) = EPUBBook.splitNumber(label)
         #expect(n == number && t == title)

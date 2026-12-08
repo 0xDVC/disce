@@ -201,7 +201,8 @@ nonisolated struct EPUBBook: Sendable {
 
     /// "One: The Basics" → ("1", "The Basics"); "Chapter 3. Delays" → ("3", "Delays"); others unchanged.
     static func splitNumber(_ label: String) -> (String?, String) {
-        let pattern = /^(?:chapter\s+)?([0-9]{1,3}|[a-z]+)\s*[:.\u{2013}\u{2014}-]\s*(.+)$/.ignoresCase()
+        // "1.1 What Is the Internet?" is a section number, not chapter 1, so a digit can't follow the separator.
+        let pattern = /^(?:chapter\s+)?([0-9]{1,3}|[a-z]+)\s*[:.\u{2013}\u{2014}-](?!\d)\s*(.+)$/.ignoresCase()
         guard let m = label.wholeMatch(of: pattern) else { return (nil, label) }
         let token = String(m.1).lowercased()
         if token.allSatisfy(\.isNumber) { return (token, String(m.2)) }
