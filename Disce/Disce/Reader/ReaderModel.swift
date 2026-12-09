@@ -162,6 +162,9 @@ final class ReaderModel {
     @ObservationIgnored private var index: Task<SearchIndex, Never>?
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var pendingFind: (String, Int)?
+    /// Words to light once the file being loaded is up: their offset and text.
+    @ObservationIgnored private var pendingSpot: (Int, String)?
+    @ObservationIgnored private var spotTask: Task<Void, Never>?
     @ObservationIgnored private var searchJumped = false
 
     @ObservationIgnored weak var web: WKWebView?
@@ -203,7 +206,8 @@ final class ReaderModel {
         _ = searchIndex()
         NotificationCenter.default.addObserver(forName: .disceGo, object: record.id, queue: .main) { [weak self] n in
             guard let s = n.userInfo?["spine"] as? Int, let o = n.userInfo?["offset"] as? Int else { return }
-            MainActor.assumeIsolated { self?.go(place: Position(spine: s, offset: o)) }
+            let spot = n.userInfo?["spot"] as? String
+            MainActor.assumeIsolated { self?.go(place: Position(spine: s, offset: o), spot: spot) }
         }
         NotificationCenter.default.addObserver(forName: .discePractice, object: record.id, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.startPractice() }
@@ -343,6 +347,7 @@ final class ReaderModel {
             if let loadEntry { start["entry"] = loadEntry }
             call("start", start)
             if let f = pendingFind { pendingFind = nil; call("find", f.0, f.1) }
+            if let s = pendingSpot { pendingSpot = nil; call("spot", s.0, s.1) }
         case "place":
             let newPage = m["page"] as? Int ?? 0
             // The card and capsule belong to words on this page; a page turn closes them.
@@ -421,6 +426,43 @@ final class ReaderModel {
     private func updateCurrentEntry(_ fromPage: Int?) {
         if let fromPage, fromPage >= 0 { currentEntry = fromPage; return }
         currentEntry = contents.last(where: { $0.spine <= spine })?.id
+        writeConceptsAhead()
+    }
+
+    /// The files whose concepts were last asked for, so turning pages inside them asks nothing again.
+    @ObservationIgnored private var conceptFiles: Range<Int>?
+
+    /// Concepts and cold questions for the chapter being read and the next one, written in the background by the
+    /// careful model, nearest his place first. Each section is written once and saved; nothing waits on it.
+    private func writeConceptsAhead() {
+        // Before the first contents entry (the cover), the first chapter is next.
+        let i = currentEntry.flatMap { id in contents.firstIndex { $0.id == id } }
+        let here = i.flatMap(chapter(at:))
+        let count = epub?.spine.count ?? pdf?.pageCount ?? 0
+        let from = here.map { contents[$0.start].spine } ?? spine
+        let after = contents.indices.dropFirst(here?.end ?? i.map { $0 + 1 } ?? 0)
+            .first { contents[$0].number != nil && !contents[$0].detected }
+        let last = after.flatMap(chapter(at:)) ?? here
+        // A book with no numbered chapters (a paper) is written a few files or pages at a time.
+        let upper = last.map { $0.end < contents.count ? contents[$0.end].spine : count } ?? from + (epub != nil ? 4 : 30)
+        let files = from..<min(count, max(from + 1, upper))
+        guard files != conceptFiles, !files.isEmpty else { return }
+        conceptFiles = files
+        let book = record.id, place = (spine, offset)
+        let make: @Sendable () -> [Chunk]
+        if let epub {
+            make = { Chunk.cut(epub.passages(files)) }
+        } else {
+            let file = library.fileURL(record), title = record.title
+            make = { PDFDocument(url: file).map { Chunk.cut(pdfPassages($0, title: title, pages: files)) } ?? [] }
+        }
+        Task(priority: .utility) {
+            await ConceptWriter.shared.prepare(book: book) {
+                let chunks = make()
+                let k = chunks.lastIndex { c in c.passages.first.map { ($0.spine, $0.start) <= place } ?? false } ?? 0
+                return Array(chunks[k...] + chunks[..<k])
+            }
+        }
     }
 
     // MARK: - Highlights
@@ -546,12 +588,17 @@ final class ReaderModel {
     }
 
     /// Goes to a place from outside the book, such as a practice card's \u{201C}Open in Book\u{201D}.
-    func go(place p: Position) {
+    /// Goes to a place. With `spot` (a practice card's words, from its citation), those words light up there for a moment.
+    func go(place p: Position, spot: String? = nil) {
         back = Position(spine: spine, offset: pdf == nil ? offset : page)
         backLabel = pageLabel
         jumped = true
         if let pdfView, let pg = pdf?.page(at: p.spine) {
-            pdfView.go(to: pg)
+            guard let spot, let sel = Self.selection(spot, near: p.offset, on: pg) else { pdfView.go(to: pg); return }
+            pdfView.go(to: sel)
+            spotlight(sel, in: pdfView)
+        } else if let spot {
+            if p.spine == spine { call("spot", p.offset, spot) } else { load(p.spine, .offset(p.offset)); pendingSpot = (p.offset, spot) }
         } else if p.spine == spine {
             call("goTo", js(.offset(p.offset)))
         } else {
@@ -629,6 +676,34 @@ final class ReaderModel {
         back = Position(spine: spine, offset: pdf == nil ? offset : page)
         backLabel = pageLabel
         jumped = true
+    }
+
+    /// A card's words on a PDF page: found word for word near the card's offset, or, when the PDF breaks a word
+    /// across lines differently from the card, its first words.
+    private static func selection(_ words: String, near offset: Int, on page: PDFPage) -> PDFSelection? {
+        guard let text = page.string else { return nil }
+        if let r = Grounding.locate(words, in: text) { return page.selection(for: r) }
+        let head = words.split(separator: " ").prefix(6).joined(separator: " ")
+        guard let r = Grounding.locate(head, in: text) else { return nil }
+        let end = min((text as NSString).length, r.location + (words as NSString).length)
+        return page.selection(for: NSRange(location: r.location, length: end - r.location))
+    }
+
+    /// The same yellow wash as in an EPUB: in, held, then faded out in steps, since PDFKit draws it without animating.
+    private func spotlight(_ sel: PDFSelection, in view: PDFView) {
+        spotTask?.cancel()
+        spotTask = Task { @MainActor [weak view] in
+            func wash(_ a: Double) {
+                sel.color = NSColor(srgbRed: 1, green: 204 / 255, blue: 0, alpha: a)
+                view?.highlightedSelections = a > 0 ? [sel] : nil
+            }
+            for k in 1...4 { wash(0.4 * Double(k) / 4); try? await Task.sleep(for: .milliseconds(50)) }
+            try? await Task.sleep(for: .milliseconds(1400))
+            for k in stride(from: 11, through: 0, by: -1) {
+                guard !Task.isCancelled else { return }
+                wash(0.4 * Double(k) / 12); try? await Task.sleep(for: .milliseconds(75))
+            }
+        }
     }
 
     func go(hit h: SearchHit) {

@@ -109,4 +109,91 @@ struct GatewayTests {
         }
         #expect(await fake.sent.count == before)
     }
+
+    // A section as the reader script counts it: the second paragraph starts at 120, and its quote sits after a
+    // curly apostrophe and a double space, so an offset counted in the normalised text would land in the wrong place.
+    private nonisolated static let section = [
+        Passage(spine: 4, start: 0, text: String(repeating: "Opening words of the section, before the idea. ", count: 2) + "Then more.",
+                chapter: "3.7 TCP Congestion Control", chapterKey: 9, page: "263"),
+        Passage(spine: 4, start: 120, text: "TCP\u{2019}s sender  watches for loss. When a loss is detected, the sender halves its congestion window. "
+                + "It then grows the window again, one segment per round trip. Nothing else changes here.",
+                chapter: "3.7 TCP Congestion Control", chapterKey: 9, page: "264"),
+        Passage(spine: 4, start: 400, text: "24 K Congestion window 16 K 8 K Time Figure 3.53 \u{2666} Additive-increase, multiplicative-decrease",
+                chapter: "3.7 TCP Congestion Control", chapterKey: 9, page: "265"),
+    ]
+
+    @Test func `concepts are written by Opus and kept only when code can place their quote in the book`() async throws {
+        let quote = "When a loss is detected, the sender halves its congestion window."
+        let fake = Fake(org: "org-zdr", reply: ["concepts": [
+            ["name": "Multiplicative decrease", "quote": "when a loss is detected, the sender halves\nits congestion window.",
+             "question": "If a sender sees that something it sent went missing, what should it do with how much it sends next, and why?"],
+            // Words the book doesn't have.
+            ["name": "Slow start", "quote": "the sender doubles its window every round trip",
+             "question": "How fast should a new sender speed up?"],
+            // A figure's labels, though they are in the book's text.
+            ["name": "AIMD", "quote": "Congestion window 16 K 8 K Time Figure 3.53",
+             "question": "What shape does a sending rate trace when it grows slowly but halves on loss?"],
+            // A question that hands over the answer.
+            ["name": "Halving", "quote": quote, "question": "Why does it say the sender halves its congestion window?"],
+        ]])
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let writer = ConceptWriter(gateway: Gateway(config: confirmed, transport: fake), folder: folder)
+        await writer.prepare(book: "kurose") { Chunk.cut(Self.section) }
+
+        let message = try json(#require(await fake.lastBody))
+        #expect(message["model"] as? String == "claude-opus-5-5")
+        let concepts = ConceptWriter.concepts(folder, book: "kurose")
+        #expect(concepts.map(\.name) == ["Multiplicative decrease"])
+        let c = try #require(concepts.first)
+        // At the quote's own first letter in the reader's text, not the paragraph's start.
+        let paragraph = Self.section[1].text as NSString
+        #expect(c.spine == 4 && c.offset == 120 + paragraph.range(of: "When a loss").location)
+        #expect(c.quote == "When a loss is detected, the sender halves its congestion window")
+        // The sentence and the one after it: enough to answer against, and what his answer is read against.
+        // Only the one sentence that states it: the next sentence, however close, is left to the book.
+        #expect(c.passage == quote)
+        #expect(c.card(book: "kurose").context == "3.7 TCP Congestion Control \u{00B7} page 264")
+    }
+
+    @Test func `a card shows one whole sentence, never the neighbours' brackets or half a sentence`() {
+        let text = "You drink coffee (or enjoy it.) It is the gap that drives you. Next one."
+        let r = (text as NSString).range(of: "the gap that drives")
+        #expect(Grounding.sentence(around: r, in: text) == "It is the gap that drives you.")
+        // Longer than a card holds: the quote alone, not a sentence cut off mid-word.
+        let long = "Short start. " + String(repeating: "word ", count: 90) + "the quoted part here " + String(repeating: "more ", count: 10) + "end."
+        let q = (long as NSString).range(of: "the quoted part here")
+        #expect(Grounding.sentence(around: q, in: long) == "the quoted part here")
+    }
+
+    @Test func `a line-end hyphen joins a broken word and stays in a hyphenated one, by the book's own words`() {
+        let book = """
+            TCP limits the traf-
+            fic it sends. Most traffic is bursty. The increase is additive and the decrease is multiplicative, \
+            so TCP is called additive-increase, multiplicative-
+            decrease. A con-
+            nection starts slowly.
+            """
+        let words = Grounding.vocabulary(book)
+        #expect(!words.contains("fic") && !words.contains("traf"))
+        #expect(Grounding.mend(book, words: words) == "TCP limits the traffic it sends. Most traffic is bursty. "
+            + "The increase is additive and the decrease is multiplicative, so TCP is called additive-increase, "
+            + "multiplicative-decrease. A connection starts slowly.")
+    }
+
+    @Test func `a section is written once, and a refused gateway saves nothing`() async {
+        let fake = Fake(org: "org-zdr", reply: ["concepts": []])
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let writer = ConceptWriter(gateway: Gateway(config: confirmed, transport: fake), folder: folder)
+        await writer.prepare(book: "b") { Chunk.cut(Self.section) }
+        let sent = await fake.sent.count
+        await writer.prepare(book: "b") { Chunk.cut(Self.section) }
+        #expect(await fake.sent.count == sent)
+        #expect(ConceptWriter.load(folder, book: "b").count == 1)
+
+        let none = Fake(org: "org-zdr")
+        let refused = ConceptWriter(gateway: Gateway(config: ModelConfig(key: nil, zeroRetentionOrg: "org-zdr"), transport: none), folder: folder)
+        await refused.prepare(book: "c") { Chunk.cut(Self.section) }
+        #expect(ConceptWriter.load(folder, book: "c").isEmpty)
+        #expect(await none.sent.isEmpty)
+    }
 }

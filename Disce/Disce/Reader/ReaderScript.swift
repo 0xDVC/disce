@@ -280,6 +280,32 @@ T.find = (pattern, n) => {
   report();
 };
 T.clearFind = () => { if (finder) finder.clear(); };
+/* A citation from practice: go to the cited words and light them in Key Idea yellow for a moment, so the eye lands
+   on them; then the wash fades and the page is only the book again. The words are found near their offset, as a
+   saved highlight is, so a sentence that starts before the offset still lights from its first word. */
+T.spot = (o, text) => {
+  pin = null;
+  const f = relocate(fullText(), {text, start: o, prefix: '', suffix: ''});
+  const r = f && rangeFor(f[0], f[1]);
+  if (!r) { go({kind: 'offset', value: o}); land(o); report(); return; }
+  const first = r.getClientRects()[0]; if (first) goRect(first);
+  report();
+  requestAnimationFrame(() => {
+    const ease = 'cubic-bezier(.23,1,.32,1)';
+    for (const q of r.getClientRects()) {
+      if (q.width < 2) continue;
+      const d = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
+      d.style.cssText = `position:fixed;pointer-events:none;border-radius:4px;background:rgba(255,204,0,.36);
+        mix-blend-mode:multiply;left:${q.left - 2}px;top:${q.top - 1}px;width:${q.width + 4}px;height:${q.height + 2}px;
+        opacity:0;transition:opacity 220ms ${ease}`;
+      root.appendChild(d);
+      requestAnimationFrame(() => { d.style.opacity = 1; });
+      // Held long enough to read the first line, then a slower fade than its arrival.
+      setTimeout(() => { d.style.transition = `opacity 900ms ${ease}`; d.style.opacity = 0; }, 1400);
+      setTimeout(() => d.remove(), 2500);
+    }
+  });
+};
 T.reveal = id => { const h = hlRanges.find(x => x[0] === id); if (h) post({type: 'tapHighlight', id, rect: box(h[1])}); };
 T.clearSelection = () => getSelection().removeAllRanges();
 T.next = () => { pin = null; if (paged() && page < pages - 1) { page++; show(true); setTimeout(report, 220); } else post({type: 'edge', dir: 1}); };

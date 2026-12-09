@@ -36,7 +36,7 @@ struct PracticeSpace: View {
                     if !practice.loaded {
                         ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else if let card = practice.queue.first {
-                        CardView(card: card, prompt: practice.prompt(card), terms: practice.rung(card) >= 2,
+                        CardView(card: card, prompt: practice.prompt(card),
                                  answer: $answer, shown: shown, graded: graded, reading: reading != nil,
                                  typing: $typing, reveal: reveal,
                                  open: { go(card) })
@@ -131,7 +131,7 @@ struct PracticeSpace: View {
         let written = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !written.isEmpty, let card = practice.queue.first else { return }
         reading = Task {
-            let g = await Gateway.shared.label(written, concept: card.lead ?? card.cue, passage: card.answer)
+            let g = await Gateway.shared.label(written, concept: card.concept ?? card.lead ?? card.cue, passage: card.answer)
             guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
             withAnimation(.easeOut(duration: 0.2)) { graded = g; reading = nil }
         }
@@ -475,9 +475,8 @@ private struct Count: View {
 
 private struct CardView: View {
     let card: Card
+    /// What to do with the cue: it sits in the field, where he does it, and goes when he starts.
     let prompt: String
-    /// He has this one in the book's terms, so the field asks for them.
-    let terms: Bool
     @Binding var answer: String
     let shown: Bool
     var graded: Graded? = nil
@@ -493,32 +492,33 @@ private struct CardView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text(card.context)
+                // Where it's from, before answering: the section only. The page belongs with the book's words.
+                Text(card.section)
                     .font(.system(size: 12)).foregroundStyle(.tertiary)
                     .lineLimit(1)
+                // Once the book's words are up, the question steps back: the eye goes down the card, not back to the top.
                 Text(card.cue)
                     .font(.system(size: 22, design: .serif))
                     .tracking(-0.2)
                     .lineSpacing(3)
+                    .foregroundStyle(shown ? .secondary : .primary)
                     .padding(.top, 10)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(prompt)
-                    .font(.system(size: 13)).foregroundStyle(.secondary)
-                    .padding(.top, 10)
 
                 // Once the book's words are up, an empty field has nothing left to say.
                 if !shown || !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 HStack(alignment: .top, spacing: 12) {
                     RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
-                    TextField(terms ? "In the book\u{2019}s terms" : "Say it in your own words", text: $answer, axis: .vertical)
+                    TextField(prompt, text: $answer, axis: .vertical)
                         .textFieldStyle(.plain)
                         .font(.system(size: 15))
-                        .lineLimit(2...8)
+                        // Room to write before answering; after, only his words, so the gap sits right under them.
+                        .lineLimit(shown ? 1...8 : 2...8)
                         .focused(typing)
                         .onSubmit(reveal)
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 28)
+                .padding(.top, 24)
                 }
 
                 // What the model read in his answer, quietly under it: never praise, only what's there and what isn't.
@@ -535,7 +535,8 @@ private struct CardView: View {
                             if let note = card.note {
                                 Text(note).font(.system(size: 13)).foregroundStyle(.secondary)
                             }
-                            Button("Open in Book", action: open)
+                            // The citation is the way back to the page, as in Ask.
+                            Button(card.page.map { "Page \($0)" } ?? "Open in Book", action: open)
                                 .buttonStyle(.link).font(.system(size: 12))
                                 .focusEffectDisabled()
                                 .padding(.top, 2)
@@ -556,10 +557,12 @@ private struct CardView: View {
 
     @ViewBuilder private var verdict: some View {
         if case .model(let v, _, _)? = graded {
-            (Text(v.showed.rating.name).fontWeight(.semibold)
-                + Text(v.missing.isEmpty ? "" : "  \u{00B7}  Missing: \(v.missing)"))
+            // The suggested rating is already tinted below, so this line says only what isn't there yet.
+            let gap = v.missing.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            Text(gap.isEmpty ? v.showed.rating.name : "Missing: \(gap)")
                 .font(.system(size: 12)).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(1)
+                .help(v.missing)
                 .transition(.opacity)
         } else if reading {
             Text("Reading your answer\u{2026}").font(.system(size: 12)).foregroundStyle(.tertiary)
