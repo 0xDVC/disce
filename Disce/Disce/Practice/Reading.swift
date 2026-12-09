@@ -1,0 +1,45 @@
+import Foundation
+
+/// What he has really read of a book, from the spells of reading in the event log. Practice asks only about these
+/// places: a question on a passage he never read has no answer he can reason towards, only a guess.
+nonisolated struct Reading: Sendable {
+    struct Spell: Sendable {
+        let from: Position
+        let to: Position
+        let seconds: Double
+    }
+
+    /// A page of an EPUB holds about this many characters: a spell's last position is where its last page starts.
+    static let page = 2_500
+    /// Faster than this is turning pages, not reading them: about 600 words a minute.
+    static let fastest = 60.0  // characters a second
+    /// For a PDF, where a page is a page: under this many seconds a page on average is flicking through.
+    static let pdfSecondsPerPage = 10.0
+    /// For an EPUB spell that crosses files, which can't be measured in characters: seconds per file crossed.
+    static let secondsPerFile = 30.0
+
+    private let spells: [Spell]
+    private let pdf: Bool
+
+    init(_ spells: [Spell], pdf: Bool) {
+        self.pdf = pdf
+        self.spells = spells.filter { s in
+            guard s.from.spine <= s.to.spine else { return false }
+            if pdf { return s.seconds >= Self.pdfSecondsPerPage * Double(s.to.spine - s.from.spine + 1) }
+            if s.from.spine == s.to.spine {
+                return Double(max(0, s.to.offset - s.from.offset) + Self.page) / max(s.seconds, 1) <= Self.fastest
+            }
+            return s.seconds >= Self.secondsPerFile * Double(s.to.spine - s.from.spine + 1)
+        }
+    }
+
+    /// Whether a spell of real reading passed over this place.
+    func has(_ p: Position) -> Bool {
+        spells.contains { s in
+            if pdf { return (s.from.spine...s.to.spine).contains(p.spine) }
+            let after = (p.spine, p.offset) >= (s.from.spine, s.from.offset)
+            let before = (p.spine, p.offset) <= (s.to.spine, s.to.offset + Self.page)
+            return after && before
+        }
+    }
+}

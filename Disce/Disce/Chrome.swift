@@ -13,13 +13,14 @@ extension View {
     }
 
     /// The window's title, centred over this view in the title bar's band, in quiet grey: always there, never in the way.
-    func quietTitle(_ title: Text) -> some View {
-        modifier(QuietTitle(title: title))
+    func quietTitle(_ title: Text, shown: Bool = true) -> some View {
+        modifier(QuietTitle(title: title, shown: shown))
     }
 }
 
 private struct QuietTitle: ViewModifier {
     let title: Text
+    let shown: Bool
     @State private var band: CGFloat = 52
 
     func body(content: Content) -> some View {
@@ -32,6 +33,8 @@ private struct QuietTitle: ViewModifier {
                 .frame(maxWidth: .infinity)
                 .frame(height: band)
                 .offset(y: -band)
+                .opacity(shown ? 1 : 0)
+                .animation(.easeOut(duration: 0.2), value: shown)
                 .allowsHitTesting(false)
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { if $0 > 0 { band = $0 } }
@@ -57,7 +60,7 @@ final class ChromeView: NSView {
     private static let linger: TimeInterval = 1.2
 
     var pinned = false {
-        didSet { if pinned != oldValue { pinned ? set(true) : later() } }
+        didSet { if pinned != oldValue { quiet(); glide(); pinned ? set(true) : later() } }
     }
     var away = false {
         didSet { if away, !oldValue { hide?.cancel(); set(false) } }
@@ -72,7 +75,9 @@ final class ChromeView: NSView {
         stop()
         guard let w = window else { return }
         w.acceptsMouseMovedEvents = true
-        w.titlebarSeparatorStyle = .none
+        quiet()
+        // SwiftUI builds the split view after the window appears.
+        DispatchQueue.main.async { [weak self] in self?.quiet(); self?.noteButton() }
         // A window in the back keeps nothing showing; one coming to the front shows its bar, then lets it go.
         observers = [
             NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: w, queue: .main) { [weak self] _ in
@@ -81,12 +86,79 @@ final class ChromeView: NSView {
             NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: w, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.set(true); self?.later() }
             },
+            // Full screen moves the title bar into a window of its own, which draws each column's separator anew.
+            NotificationCenter.default.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: w, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.quiet() }
+            },
+            NotificationCenter.default.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: w, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.quiet() }
+            },
+            NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: w, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.quiet() }
+            },
         ]
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .scrollWheel]) { [weak self] e in
             self?.moved(e)
             return e
         }
         later()
+    }
+
+    /// No hairline under the title bar, anywhere: the window's own, and the one each split view column can draw
+    /// (macOS 26 draws the columns' in full screen even with the window's off).
+    private func quiet() {
+        guard let w = window else { return }
+        w.titlebarSeparatorStyle = .none
+        var views: [NSView] = w.contentView.map { [$0] } ?? []
+        while let v = views.popLast() {
+            if let split = v as? NSSplitView, let c = split.delegate as? NSSplitViewController {
+                c.splitViewItems.forEach { $0.titlebarSeparatorStyle = .none }
+            }
+            views += v.subviews
+        }
+    }
+
+    /// Where the sidebar button sat last, in the window: at the sidebar's far edge, or beside the window buttons.
+    private var buttonX: CGFloat?
+
+    /// The sidebar button: the first item in the window's toolbar, wherever macOS has put it.
+    private var sidebarButton: NSView? {
+        guard let bar else { return nil }
+        var views = bar.subviews, items: [NSView] = []
+        while let v = views.popLast() {
+            if String(describing: type(of: v)).contains("PlatterView") { items.append(v) } else { views += v.subviews }
+        }
+        return items.min { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
+    }
+
+    private func noteButton() {
+        buttonX = sidebarButton.map { $0.convert($0.bounds, to: nil).minX }
+    }
+
+    /// The sidebar opened or closed and macOS has moved its button between the sidebar's edge and the window buttons.
+    /// It moves at once; this carries it there instead, from where it was, on a spring the length of the sidebar's slide.
+    private func glide(retry: Bool = true) {
+        guard let b = sidebarButton, let old = buttonX else { return noteButton() }
+        let now = b.convert(b.bounds, to: nil).minX
+        guard abs(old - now) > 1 else {
+            // Not moved yet: macOS lays the toolbar out on the next pass.
+            if retry { DispatchQueue.main.async { [weak self] in self?.glide(retry: false) } }
+            return
+        }
+        buttonX = now
+        // Closing needs no help: the button rides the sidebar's edge as it slides shut, into its place by the
+        // window buttons. Opening, macOS would jump it to the far edge; that is the move this smooths.
+        guard pinned, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let parent = b.superview else { return }
+        // The frame itself moves, not a transform over it: Liquid Glass draws the capsule at the button's real frame.
+        let end = b.frame.origin
+        b.setFrameOrigin(NSPoint(x: end.x + parent.convert(NSPoint(x: old - now, y: 0), from: nil).x
+                                    - parent.convert(NSPoint.zero, from: nil).x, y: end.y))
+        NSAnimationContext.runAnimationGroup { c in
+            c.duration = 0.35
+            // Arrives as the sidebar does: quick out of the start, settling gently, no overshoot.
+            c.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1)
+            b.animator().setFrameOrigin(end)
+        }
     }
 
     func stop() {
@@ -108,6 +180,8 @@ final class ChromeView: NSView {
     private func moved(_ e: NSEvent) {
         // Events in a popover or menu belong to another window: whatever opened it stays put.
         guard let w = window, e.window === w else { return }
+        // Dragging the sidebar wider or narrower carries its button along; note where it ends up.
+        if e.type == .leftMouseDragged { DispatchQueue.main.async { [weak self] in self?.noteButton() } }
         if e.type != .scrollWheel, e.locationInWindow.y >= w.contentLayoutRect.maxY - Self.reach {
             set(true)
         } else {

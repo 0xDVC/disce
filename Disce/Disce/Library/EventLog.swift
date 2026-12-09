@@ -121,6 +121,18 @@ final class EventLog {
         return out
     }
 
+    /// Every spell of reading in a book: where it began, where it ended, and how long it took.
+    func reads(book: String) -> [Reading.Spell] {
+        events(book: book).compactMap { e in
+            guard e.kind == Kind.read.rawValue, let spine = e.spine, let seconds = e.seconds,
+                  let data = e.data?.data(using: .utf8),
+                  let to = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["to"] as? [Int], to.count == 2
+            else { return nil }
+            return Reading.Spell(from: Position(spine: spine, offset: e.place ?? 0), to: Position(spine: to[0], offset: to[1]),
+                                 seconds: seconds)
+        }
+    }
+
     /// How often each familiar world's case led him on to the book's terms: what orders the worlds.
     func worlds() -> [String: Int] {
         var stmt: OpaquePointer?

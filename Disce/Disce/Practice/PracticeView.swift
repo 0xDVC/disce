@@ -195,6 +195,9 @@ struct PracticeSpace: View {
         guard !written.isEmpty else { if turns.isEmpty { reveal() }; return }
         if turns.isEmpty { first = written } else { turns[turns.count - 1].reply = written }
         typing = false
+        // \u{201C}I don't know\u{201D} is an answer: there is nothing to narrow, so the book's words come up, and nothing
+        // leaves the Mac to read it.
+        if turns.isEmpty, Self.unknown(written) { return reveal() }
         switch turns.last?.move {
         case .simpler?: return bridge(card, reply: written)
         case .breaks?:
@@ -205,6 +208,13 @@ struct PracticeSpace: View {
             return
         default: label(card)
         }
+    }
+
+    /// \u{201C}I don't know\u{201D}, \u{201C}no idea\u{201D}, \u{201C}?\u{201D}, and the like.
+    static func unknown(_ s: String) -> Bool {
+        let t = s.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        if t.isEmpty || t.count > 40 { return t.isEmpty }
+        return t.firstMatch(of: /^(i\s+)?(really\s+)?(do\s*n.?t|do not|dont)\s+(know|remember|recall)|^no\s+(idea|clue)|^not\s+sure|^idk|^dunno|^no\s+idea/) != nil
     }
 
     /// Meaning, not wording: his own explanation, now carrying the terms he named. Judged on whether it's right, never
@@ -231,6 +241,9 @@ struct PracticeSpace: View {
             // After an explanation or the bridge, the book's words come up whatever he wrote: the card comes back
             // tomorrow, when he says it unhelped.
             guard v.showed != .terms, ![.explain, .again, .pushback].contains(turns.last?.move) else { return reveal() }
+            // The last cold answer missed too: the trend says he hasn't got this part of the book yet, and narrower
+            // questions would only have him guess. The book's words instead, to read.
+            if turns.isEmpty, v.showed == .missing, practice.missesInRow >= 1 { return reveal() }
             tries += 1
             missing = v.missing
             ask(.narrower)
@@ -381,12 +394,14 @@ private struct KeptView: View {
 
     private var line: String {
         guard practice.cards.contains(where: { $0.book == model.record.id }) else {
-            return "Mark the passages that matter as Key Idea while you read, and they\u{2019}ll come back here to recall."
+            return "Practice asks only about what you\u{2019}ve read. Read on, and the ideas you pass come here to think through."
         }
         let n = practice.answeredToday
         let did = n == 0 ? "" : "You practised \(n) idea\(n == 1 ? "" : "s") today. "
-        guard let next = practice.nextDue else { return did }
-        return did + "The next one comes back \(next.formatted(.relative(presentation: .named)))."
+        // Said plainly, never as a score: those questions wait until the chapter has been read again.
+        let waits = practice.setAside.map { "The rest of \u{201C}\($0)\u{201D} waits until you\u{2019}ve read it again. " } ?? ""
+        guard let next = practice.nextDue else { return did + waits }
+        return did + waits + "The next one comes back \(next.formatted(.relative(presentation: .named)))."
     }
 
     // MARK: Days
@@ -465,7 +480,7 @@ private struct KeptView: View {
                     let grow = grown.firstIndex(of: r.id).map { 0.75 + Double(rows.count) * 0.06 + Double($0) * 0.12 }
                     VStack(alignment: .leading, spacing: 7) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text(r.id).font(.system(size: 13, weight: started ? .medium : .regular)).lineLimit(1)
+                            Text(chapterLabel(r.id)).font(.system(size: 13, weight: started ? .medium : .regular)).lineLimit(1)
                             Spacer(minLength: 12)
                             Count(before: r.termsBefore + r.ideaBefore, after: r.terms + r.idea, all: r.all,
                                   filled: filled, delay: grow)
@@ -554,7 +569,10 @@ private struct Memories: View {
     private func fan(_ n: Int) async {
         guard !reduce else { lit = Set(0..<n); return }
         Sound.fan.play()
-        let order = (0..<n).map { i in (i, max(0, 55 * (Double(n - 1 - i) + Self.seed[i].beat * 0.6))) }.sorted { $0.1 < $1.1 }
+        let order = (0..<n).map { (i: Int) -> (Int, Double) in
+            let beat: Double = Self.seed[i].beat * 0.6
+            return (i, max(0, 55 * (Double(n - 1 - i) + beat)))
+        }.sorted { $0.1 < $1.1 }
         var at = 0.0
         for (i, when) in order {
             try? await Task.sleep(for: .milliseconds(Int(when - at)))
@@ -685,7 +703,7 @@ private struct CardView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 // Where it's from, before answering: the section only. The page belongs with the book's words.
-                Text(card.section)
+                Text(chapterLabel(card.section))
                     .font(.system(size: 12)).foregroundStyle(.tertiary)
                     .lineLimit(1)
                 // Once the book's words are up, the question steps back: the eye goes down the card, not back to the top.
@@ -1013,4 +1031,9 @@ struct PracticeSettings: View {
         .frame(width: 380)
         .fixedSize()
     }
+}
+
+/// A chapter's name as a label. A bare numeral (\u{201C}I\u{201D}, \u{201C}12\u{201D}) alone reads as a stray mark, so it says what it is.
+func chapterLabel(_ title: String) -> String {
+    title.count <= 4 && !title.contains(where: \.isWhitespace) && !title.contains(where: \.isLowercase) ? "Chapter \(title)" : title
 }

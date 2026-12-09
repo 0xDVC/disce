@@ -28,7 +28,7 @@ nonisolated struct BookRecord: Codable, Identifiable, Hashable {
     var progress: Double?
 }
 
-enum ImportError: LocalizedError, Equatable {
+nonisolated enum ImportError: LocalizedError, Equatable {
     case locked
     case scanned
     case unsupported(String)
@@ -51,6 +51,8 @@ final class Library {
 
     private(set) var books: [BookRecord] = []
     var error: String?
+    /// Files being read in the background right now.
+    private(set) var importing = 0
 
     /// Opens a book's window. Set by whichever window appears first; book IDs that arrive earlier wait in `pending`.
     var opener: ((String) -> Void)? {
@@ -61,7 +63,18 @@ final class Library {
     let root: URL
     private var index: URL { root.appending(path: "library.json") }
 
-    init(root: URL = .applicationSupportDirectory.appending(path: "Disce")) {
+    /// Where the library lives. In a debug build, `-DisceFixture worst` (or `one`, `huge`, `empty`) opens a separate
+    /// library of fixture books instead, to see every screen with the worst realistic data. Release builds ignore it.
+    static var defaultRoot: URL {
+        #if DEBUG
+        if let f = UserDefaults.standard.string(forKey: "DisceFixture"), !f.isEmpty {
+            return URL.applicationSupportDirectory.appending(path: "Disce Fixtures").appending(path: f)
+        }
+        #endif
+        return URL.applicationSupportDirectory.appending(path: "Disce")
+    }
+
+    init(root: URL = Library.defaultRoot) {
         self.root = root
         try? FileManager.default.createDirectory(at: root.appending(path: "Books"), withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: root.appending(path: "Covers"), withIntermediateDirectories: true)
@@ -77,17 +90,22 @@ final class Library {
         }
     }
 
-    /// The one import path behind drag and drop, Open With, and File > Open.
+    /// The one import path behind drag and drop, Open With, and File > Open. Each file is read, checked and copied
+    /// in the background, so a large book never stops the window; it opens once it's in.
     func add(_ urls: [URL]) {
         for url in urls {
-            do {
-                let record = try importFile(url)
-                pending.append(record.id)
-            } catch {
-                self.error = (error as? LocalizedError)?.errorDescription ?? ImportError.damaged.errorDescription
+            importing += 1
+            Task {
+                defer { importing -= 1 }
+                do {
+                    let record = try await importFile(url)
+                    pending.append(record.id)
+                    flush()
+                } catch {
+                    self.error = (error as? LocalizedError)?.errorDescription ?? ImportError.damaged.errorDescription
+                }
             }
         }
-        flush()
     }
 
     func record(_ id: String) -> BookRecord? { books.first { $0.id == id } }
@@ -121,14 +139,34 @@ final class Library {
 
     // MARK: - Import
 
-    func importFile(_ url: URL) throws -> BookRecord {
+    func importFile(_ url: URL) async throws -> BookRecord {
+        let root = root, known = Set(books.map(\.id))
+        let (id, made, passages) = try await Task.detached(priority: .userInitiated) {
+            try Self.prepare(url, root: root, known: known)
+        }.value
+        guard var record = made else { return self.record(id)! }
+        if let existing = self.record(id) { return existing }
+        record.added = .now
+        // The new cover grows into the grid and the others make room (LibraryView gives the tile its transition).
+        withAnimation(.spring(duration: 0.4, bounce: 0.2)) { books.insert(record, at: 0) }
+        save()
+        // Index the book now, in the background, so its first search is instant.
+        let indexURL = indexURL(record)
+        Task.detached(priority: .utility) { SearchIndex.save(to: indexURL, passages) }
+        return record
+    }
+
+    /// Reads a file, works out what book it is and copies it and its cover into the library folder, off the main
+    /// thread. A book already in the library (`known`) comes back as its ID alone.
+    nonisolated private static func prepare(_ url: URL, root: URL, known: Set<String>) throws
+        -> (String, BookRecord?, @Sendable () -> [Passage]) {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let data: Data
         do { data = try Data(contentsOf: url) } catch { throw ImportError.damaged }
 
         let id = SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
-        if let existing = record(id) { return existing }
+        if known.contains(id) { return (id, nil, { [] }) }
 
         let isPDF = data.starts(with: Array("%PDF".utf8))
         let isZip = data.starts(with: [0x50, 0x4B, 0x03, 0x04])
@@ -152,7 +190,11 @@ final class Library {
             let sample = (0..<min(doc.pageCount, 8)).compactMap { doc.page(at: $0)?.string }.joined()
             if sample.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw ImportError.scanned }
             let attrs = doc.documentAttributes ?? [:]
-            let title = (attrs[PDFDocumentAttribute.titleAttribute] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? name
+            // Some PDFs carry junk for a title ("true", "Untitled", "Microsoft Word - ch1.doc"); the file's name says more.
+            let given = (attrs[PDFDocumentAttribute.titleAttribute] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+            let junk = given.count < 3 || ["true", "false", "untitled", "null"].contains(given.lowercased())
+                || given.lowercased().hasPrefix("microsoft word")
+            let title = junk ? name : given
             passages = { PDFDocument(data: data).map { pdfPassages($0, title: title) } ?? [] }
             record = BookRecord(id: id, title: title, author: attrs[PDFDocumentAttribute.authorAttribute] as? String ?? "",
                                 kind: .pdf, file: "\(id).pdf", added: .now)
@@ -166,19 +208,13 @@ final class Library {
             throw ImportError.unsupported(url.lastPathComponent)
         }
 
-        try data.write(to: fileURL(record))
+        try data.write(to: root.appending(path: "Books").appending(path: record.file))
         if let (image, ext) = coverData {
             let file = "\(id).\(ext.isEmpty ? "jpg" : ext)"
             try? image.write(to: root.appending(path: "Covers").appending(path: file))
             record.cover = file
         }
-        // The new cover grows into the grid and the others make room (LibraryView gives the tile its transition).
-        withAnimation(.spring(duration: 0.4, bounce: 0.2)) { books.insert(record, at: 0) }
-        save()
-        // Index the book now, in the background, so its first search is instant.
-        let indexURL = indexURL(record)
-        Task.detached(priority: .utility) { SearchIndex.save(to: indexURL, passages) }
-        return record
+        return (id, record, passages)
     }
 
     private func flush() {

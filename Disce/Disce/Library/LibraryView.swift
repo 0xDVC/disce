@@ -6,7 +6,13 @@ import UniformTypeIdentifiers
 struct LibraryView: View {
     @State private var library = Library.shared
     @State private var dropping = false
+    /// The empty shelf has arrived: its four lines rise in one after another, once.
+    @State private var settled = false
+    /// The shelf is scrolled to its top. Scrolled down, the covers pass under the title band, so the title steps away.
+    @State private var atTop = true
     @Environment(\.openWindow) private var openWindow
+
+    private var adding: Bool { library.importing > 0 }
 
     private func finished(_ b: BookRecord) -> Bool { (b.progress ?? 0) >= 1 }
 
@@ -25,11 +31,7 @@ struct LibraryView: View {
     var body: some View {
         Group {
             if library.books.isEmpty {
-                ContentUnavailableView {
-                    Label("Drop an EPUB or PDF here", systemImage: "books.vertical")
-                } description: {
-                    Text("Or open one with \u{2318}O.")
-                }
+                empty
             } else {
                 ScrollView {
                     if !reading.isEmpty {
@@ -44,21 +46,28 @@ struct LibraryView: View {
                     .padding(.top, reading.isEmpty ? 40 : 52)
                     .padding(.bottom, 40)
                 }
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top < 8 } action: { atTop = $1 }
             }
         }
+        // The whole window, so the title sits in the title bar's band and a drop lands anywhere.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .frame(minWidth: 520, minHeight: 380)
         .navigationTitle("Library")
-        .quietTitle(Text("Library"))
+        .quietTitle(Text("Library"), shown: atTop || library.books.isEmpty)
         .boundless()
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Practice") { Practice.begin { openWindow(value: $0) } }.help("Practice (\u{21E7}\u{2318}P)")
+            // Practice asks about what he has read: until a book has been opened, there's nothing to ask.
+            if library.books.contains(where: { $0.opened != nil }) {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Practice") { Practice.begin { openWindow(value: $0) } }.help("Practice (\u{21E7}\u{2318}P)")
+                }
             }
         }
         .overlay {
             if dropping {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color.accentColor, lineWidth: 3).padding(8).allowsHitTesting(false)
+                // Concentric with the window's corner, 8pt in from its edge.
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Color.accentColor.opacity(0.85), lineWidth: 2).padding(8).allowsHitTesting(false)
                     .transition(.opacity)
             }
         }
@@ -71,6 +80,52 @@ struct LibraryView: View {
             Button("OK") { library.error = nil }
         } message: { Text(library.error ?? "") }
         .onAppear { library.opener = { openWindow(value: $0) } }
+    }
+
+    /// No books yet: one thing to do, said once, with a button for it. The window is the drop target; while a file is
+    /// held over it, the shelf answers before it lands.
+    private var empty: some View {
+        VStack(spacing: 0) {
+            Image(systemName: "books.vertical")
+                .font(.system(size: 46, weight: .light))
+                .foregroundStyle(dropping || adding ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                // While the book is read in, the shelf breathes: the system's own sign of work under way.
+                .symbolEffect(.pulse, isActive: adding)
+                .scaleEffect(dropping ? 1.08 : 1)
+                .animation(.spring(duration: 0.3, bounce: 0), value: dropping)
+                .frame(height: 56)
+                .modifier(Arrive(on: settled, delay: 0))
+            // The title answers the file held over the window; the swap blurs through, so it reads as one line changing.
+            Text(dropping ? "Drop to Add" : adding ? "Adding Book\u{2026}" : "Add a Book")
+                .font(.system(size: 22, weight: .semibold))
+                .tracking(-0.3)
+                .id(dropping ? 1 : adding ? 2 : 0)
+                .transition(.opacity.combined(with: .modifier(active: Blurred(radius: 3), identity: Blurred(radius: 0))))
+                .padding(.top, 18)
+                .modifier(Arrive(on: settled, delay: 0.05))
+            Text("Drop an EPUB or PDF anywhere in this window.")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .padding(.top, 6)
+                .modifier(Arrive(on: settled, delay: 0.09))
+            Button { OpenCommand.choose() } label: {
+                Text("Choose a Book\u{2026}").frame(minWidth: 132).foregroundStyle(.background)
+            }
+            .buttonStyle(.glassProminent).tint(.primary)
+            .controlSize(.large).buttonBorderShape(.capsule)
+            // No ring on arrival: \u{2318}O and Return already reach it.
+            .focusEffectDisabled()
+            .keyboardShortcut(.defaultAction)
+            .padding(.top, 22)
+            .opacity(dropping || adding ? 0 : 1)
+            .modifier(Arrive(on: settled, delay: 0.12))
+        }
+        // In fast, out faster: a file held over the window gets its answer at once.
+        .animation(.easeOut(duration: dropping ? 0.18 : 0.12), value: dropping)
+        .animation(.easeOut(duration: 0.18), value: adding)
+        // A touch above centre, where the eye rests in an empty window.
+        .padding(.bottom, 40)
+        .onAppear { settled = true }
     }
 
     /// A named shelf, as Books heads its rows: the name in the reading face, its count quiet beside it, then the
@@ -169,13 +224,14 @@ private struct BookCover: ViewModifier {
 /// File > Open (\u{2318}O): the third way in, through the same import as drop and Open With.
 struct OpenCommand: View {
     var body: some View {
-        Button("Open\u{2026}") {
-            let panel = NSOpenPanel()
-            panel.allowedContentTypes = [.epub, .pdf]
-            panel.allowsMultipleSelection = true
-            if panel.runModal() == .OK { Library.shared.add(panel.urls) }
-        }
-        .keyboardShortcut("o")
+        Button("Open\u{2026}", action: Self.choose).keyboardShortcut("o")
+    }
+
+    static func choose() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.epub, .pdf]
+        panel.allowsMultipleSelection = true
+        if panel.runModal() == .OK { Library.shared.add(panel.urls) }
     }
 }
 
@@ -378,4 +434,23 @@ private final class Swipe {
         guard let first = samples.first, let last = samples.last, last.t > first.t else { return 0 }
         return -samples.dropFirst().reduce(0) { $0 + $1.dx } / (last.t - first.t)
     }
+}
+
+/// One line of the empty shelf rising into place: a short way up, from nearly there, never from nothing.
+private struct Arrive: ViewModifier {
+    let on: Bool
+    let delay: Double
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(on ? 1 : 0)
+            .offset(y: on || reduce ? 0 : 6)
+            .animation(reduce ? .easeOut(duration: 0.2) : .timingCurve(0.23, 1, 0.32, 1, duration: 0.4).delay(delay), value: on)
+    }
+}
+
+private struct Blurred: ViewModifier {
+    let radius: CGFloat
+    func body(content: Content) -> some View { content.blur(radius: radius) }
 }

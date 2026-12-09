@@ -14,6 +14,11 @@ struct ReaderView: View {
             SidebarView(model: model, pane: $pane)
                 // The system's plain toggle gives way to the view button below, which also holds the layouts.
                 .toolbar(removing: .sidebarToggle)
+                // The button belongs to the sidebar: it sits in the sidebar's own strip, beside the window buttons.
+                .toolbar {
+                    ToolbarSpacer(.flexible)
+                    ToolbarItem(placement: .automatic) { viewButton }
+                }
                 .navigationSplitViewColumnWidth(min: 200, ideal: 260, max: 380)
         } detail: {
             PageArea(model: model)
@@ -29,7 +34,6 @@ struct ReaderView: View {
                 .animation(.easeOut(duration: 0.2), value: model.practicing)
                 .toolbar {
                     // As in Books: one button for the sidebar, and beside it a chevron for how the book is shown.
-                    ToolbarItem(placement: .navigation) { viewButton }
                     // The toolbar holds only what reading needs right now. Library lives in the Window menu
                     // (⇧⌘L) and the sidebar's views in the View menu (⌥⌘1–2). Back appears only after a jump,
                     // as Books does it, and leaves again once you're back.
@@ -63,6 +67,9 @@ struct ReaderView: View {
                 }
         }
         .background(model.settings.theme.background)
+        // Narrowed past room for both, the page keeps the window: the sidebar folds away, as Books does. Only on the
+        // way down, so opening it again in a narrow window sticks.
+        .onGeometryChange(for: Bool.self) { $0.size.width < 760 } action: { if $0 { columns = .detailOnly } }
         // At a chapter's end the check takes over the whole window, sidebar and all.
         .overlay {
             if let check = model.check { ChapterCheckView(model: model, check: check).id(check.id) }
@@ -161,7 +168,8 @@ struct SidebarView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
             }
-            .scrollEdgeEffectStyle(.soft, for: .top)
+            // No band over the list: it runs clear up to the window buttons, as the page does.
+            .scrollEdgeEffectHidden(true, for: .top)
             .contentMargins(.bottom, 44, for: .scrollContent)
             // The list fades out just above the two symbols at the foot, so no text ever sits under them.
             .mask {
@@ -421,8 +429,14 @@ struct BookmarkRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: "bookmark.fill").font(.system(size: 11)).foregroundStyle(.red)
-            Text(bookmark.chapter).font(.system(size: 13)).lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // The chapter, then the page's first words: two marks in one long chapter still read apart.
+            VStack(alignment: .leading, spacing: 2) {
+                Text(bookmark.chapter).font(.system(size: 13)).lineLimit(1)
+                if let q = bookmark.quote?.split(whereSeparator: \.isWhitespace).joined(separator: " "), !q.isEmpty {
+                    Text(q).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let p = bookmark.page {
                 Text(p).font(.system(size: 12)).monospacedDigit().foregroundStyle(.primary.opacity(0.42))
             }

@@ -40,6 +40,7 @@ struct BookWebView: NSViewRepresentable {
         web.setValue(false, forKey: "drawsBackground")
         model.web = web
         model.loadCurrent()
+        context.coordinator.keys = pageKeys(model, in: web)
         return web
     }
 
@@ -47,10 +48,12 @@ struct BookWebView: NSViewRepresentable {
 
     static func dismantleNSView(_ box: NSView, coordinator: Coordinator) {
         (box.subviews.first as? WKWebView)?.configuration.userContentController.removeScriptMessageHandler(forName: "disce")
+        if let k = coordinator.keys { NSEvent.removeMonitor(k) }
     }
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         let model: ReaderModel
+        var keys: Any?
         init(model: ReaderModel) { self.model = model }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -70,11 +73,11 @@ struct BookWebView: NSViewRepresentable {
 struct PDFPageView: NSViewRepresentable {
     let model: ReaderModel
 
-    final class Coordinator { var monitor: Any?; var wheel: Any? }
+    final class Coordinator { var monitor: Any?; var wheel: Any?; var keys: Any? }
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     static func dismantleNSView(_ box: NSView, coordinator: Coordinator) {
-        for m in [coordinator.monitor, coordinator.wheel].compactMap({ $0 }) { NSEvent.removeMonitor(m) }
+        for m in [coordinator.monitor, coordinator.wheel, coordinator.keys].compactMap({ $0 }) { NSEvent.removeMonitor(m) }
     }
 
     func makeNSView(context: Context) -> NSView {
@@ -99,10 +102,15 @@ struct PDFPageView: NSViewRepresentable {
             }
         }
         model.pdfPageChanged()
+        let hits = HitFrames()
+        let layer = LayerHost(rootView: AnyView(PageLayer(model: model, hits: hits)))
+        layer.hits = hits
         // PDFKit's own view swallows the mouse while it selects, so the reader learns the selection is final
-        // from the window: once the button comes up over the page, after PDFKit has finished with it.
-        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak view] event in
-            if let view, event.window === view.window {
+        // from the window: once the button comes up over the page, after PDFKit has finished with it. A click on
+        // the capsule or a card belongs to them, not to the page under them.
+        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak view, weak layer] event in
+            if let view, let layer, event.window === view.window,
+               layer.hitTest(view.superview?.convert(event.locationInWindow, from: nil) ?? .zero) == nil {
                 let p = view.convert(event.locationInWindow, from: nil)
                 if view.bounds.contains(p) { DispatchQueue.main.async { model.pdfMouseUp(at: p) } }
             }
@@ -113,10 +121,8 @@ struct PDFPageView: NSViewRepresentable {
             guard let view, event.window === view.window, view.bounds.contains(view.convert(event.locationInWindow, from: nil)) else { return event }
             return view.swipe(event) ? nil : event
         }
+        context.coordinator.keys = pageKeys(model, in: view)
 
-        let hits = HitFrames()
-        let layer = LayerHost(rootView: AnyView(PageLayer(model: model, hits: hits)))
-        layer.hits = hits
         let box = NSView()
         for v in [view, layer] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
@@ -136,6 +142,32 @@ struct PDFPageView: NSViewRepresentable {
         }
         view.paged = mode != .singlePageContinuous
         if view.displayMode != mode { view.displayMode = mode; view.autoScales = true }
+    }
+}
+
+/// The page keys, wherever focus is in the reader window (the page, the Contents list, a toolbar button): ← and →
+/// turn a page in every layout; Space, ↑ ↓ and Page Up/Down turn one in the paged layouts and scroll in Scroll.
+/// Typing in a field, a held modifier, and the practice space keep their keys.
+func pageKeys(_ model: ReaderModel, in view: NSView) -> Any? {
+    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view, weak model] e in
+        guard let view, let model, let w = view.window, e.window === w, !model.practicing, model.check == nil,
+              e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+              !(w.firstResponder is NSText) else { return e }
+        let paged = model.settings.layout != .scroll
+        // A list keeps ↑ and ↓ for moving through its rows.
+        let list = w.firstResponder is NSTableView
+        let dir: Int? = switch e.keyCode {
+        case 124: 1
+        case 123: -1
+        case 49, 121: paged ? 1 : nil
+        case 116: paged ? -1 : nil
+        case 125: paged && !list ? 1 : nil
+        case 126: paged && !list ? -1 : nil
+        default: nil
+        }
+        guard let dir else { return e }
+        dir > 0 ? model.next() : model.previous()
+        return nil
     }
 }
 
@@ -259,11 +291,12 @@ final class PagedPDFView: PDFView {
         return ctx.makeImage()
     }
 
-    /// Builds the strip around the spread on screen, laid out where PDFKit has its pages now.
-    private func buildStage() -> Bool {
+    /// Builds the strip around a spread (the one on screen unless given), laid out where PDFKit has its pages now.
+    private func buildStage(from first: Int? = nil) -> Bool {
         guard let doc = document, doc.pageCount > 0 else { return false }
-        startFirst = firstOfCurrent()
-        let template = (startFirst..<min(startFirst + perSpread, doc.pageCount)).compactMap { doc.page(at: $0) }
+        let shown = firstOfCurrent()
+        startFirst = first ?? shown
+        let template = (shown..<min(shown + perSpread, doc.pageCount)).compactMap { doc.page(at: $0) }
             .map { convert($0.bounds(for: displayBox), from: $0) }
         guard let left = template.first else { return false }
         let scale = window?.backingScaleFactor ?? 2
@@ -362,6 +395,31 @@ final class PagedPDFView: PDFView {
             guard let self, stage === s, link == nil else { return }
             removeStage()
         }
+    }
+
+    // MARK: Keys
+
+    /// A page turned by a key or a click: the spreads slide a whole width, as a swipe that let go would, so every
+    /// way of turning moves the page the same way. A key pressed mid-slide lands that turn and starts the next.
+    func turn(_ dir: Int) {
+        guard paged, scaleFactor <= scaleFactorForSizeToFit * 1.01,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            dir > 0 ? goToNextPage(nil) : goToPreviousPage(nil)
+            return
+        }
+        // PDFKit takes a moment to move its current page, so a turn caught mid-slide is counted from where it was going.
+        var from = firstOfCurrent()
+        if stage != nil {
+            link?.invalidate(); link = nil
+            from = startFirst + turn * perSpread
+            if turn != 0, let p = document?.page(at: from) { super.go(to: p) }
+            removeStage()
+        }
+        guard let doc = document else { return }
+        let next = from + dir * perSpread
+        guard next >= 0, next < doc.pageCount, buildStage(from: from) else { return }
+        turn = dir
+        springTo(-CGFloat(dir) * bounds.width, velocity: 0)
     }
 
     // MARK: Swipes

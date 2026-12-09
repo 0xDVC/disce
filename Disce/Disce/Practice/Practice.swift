@@ -45,6 +45,10 @@ final class Practice {
     private(set) var loaded = false
     /// Cards answered today, in this session and earlier ones.
     private(set) var answeredToday = 0
+    /// Cold answers in a row that didn't have the idea.
+    private(set) var missesInRow = 0
+    /// The chapter whose remaining questions this session put away, after he showed he doesn't have it yet.
+    private(set) var setAside: String?
 
     private let log = EventLog.shared
     private let library = Library.shared
@@ -66,7 +70,15 @@ final class Practice {
         let jobs = library.books.map { ($0, library.fileURL($0)) }
         let marks = library.root.appending(path: "Marks")
         let concepts = ConceptWriter.shared.folder
-        cards = await Task.detached(priority: .userInitiated) { Self.cards(jobs, marks: marks, concepts: concepts) }.value
+        let all = await Task.detached(priority: .userInitiated) { Self.cards(jobs, marks: marks, concepts: concepts) }.value
+        // Practice follows reading: only what he has read comes up. A passage he marked or asked about, he was on.
+        let read = Dictionary(uniqueKeysWithValues: library.books.map { ($0.id, Reading(log.reads(book: $0.id), pdf: $0.kind == .pdf)) })
+        cards = all.filter { c in
+            if case .highlight = c.source { return true }
+            return read[c.book]?.has(c.position) ?? false
+        }
+        setAside = nil
+        missesInRow = 0
         answers = log.answers()
         ladder = Ladder(answers)
         shownInSession = []
@@ -112,10 +124,27 @@ final class Practice {
         shownInSession.insert(c.id)
         queue.removeFirst()
         done += 1
+        let missedCold: Bool = if case .model(let v, _, _)? = graded { v.showed == .missing } else { r == .missed }
+        missesInRow = missedCold ? missesInRow + 1 : 0
+        // Two cold misses in a row from one chapter: he doesn't have it yet, and more questions there would only ask
+        // him to guess. The rest of that chapter waits for another session; the book's words were in front of him.
+        if missesInRow >= 2, let chapter = Self.chapter(c) {
+            let before = queue.count
+            queue.removeAll { Self.chapter($0) == chapter }
+            total -= before - queue.count
+            setAside = c.context.components(separatedBy: " \u{00B7} ").first
+            missesInRow = 0
+            return
+        }
         if r == .missed, tutored.isEmpty {
             queue.insert(c, at: min(3, queue.count))
             total += 1
         }
+    }
+
+    /// The chapter a card is from, as its context names it (\u{201C}Bathtubs 101 \u{00B7} page 17\u{201D}).
+    static func chapter(_ c: Card) -> String? {
+        c.context.components(separatedBy: " \u{00B7} ").first.map { "\(c.book)/\($0)" }
     }
 
     /// Logs one rating for a card and updates its memory: from a session, or from a chapter's check.
