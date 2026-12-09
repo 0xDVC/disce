@@ -6,7 +6,7 @@ nonisolated enum Rating: Int, Codable, CaseIterable, Sendable {
     case missed = 1, partly = 2, gotIt = 3
 
     var name: String {
-        switch self { case .missed: "Missed It"; case .partly: "Had the Idea"; case .gotIt: "In the Book\u{2019}s Words" }
+        switch self { case .missed: "Missed It"; case .partly: "Had the Idea"; case .gotIt: "In the Book\u{2019}s Terms" }
     }
 }
 

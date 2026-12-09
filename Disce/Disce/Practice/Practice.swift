@@ -95,9 +95,13 @@ final class Practice {
         guard let c = queue.first else { return }
         record(c, r, seconds: seconds, help: shownInSession.contains(c.id) ? .shown : .none, graded: graded)
         if !tutored.isEmpty {
-            var data: [String: Any] = ["moves": tutored.map { t -> [String: String] in
-                var m = ["move": t.move.rawValue, "say": t.say, "reply": t.reply]
+            var data: [String: Any] = ["moves": tutored.map { t -> [String: Any] in
+                var m: [String: Any] = ["move": t.move.rawValue, "say": t.say, "reply": t.reply]
                 if !t.quote.isEmpty { m["quote"] = t.quote }
+                // Each phrase, its term, his wrong tries, and whether he named it or was given it.
+                if !t.glosses.isEmpty {
+                    m["glosses"] = t.glosses.map { ["phrase": $0.phrase, "term": $0.term, "tried": $0.tried, "given": $0.given] as [String: Any] }
+                }
                 return m
             }]
             if let world = tutored.first(where: { $0.move == .simpler })?.world { data["world"] = world }
@@ -143,7 +147,7 @@ final class Practice {
     func prompt(_ c: Card) -> String {
         guard rung(c) >= 2 else { return c.prompt }
         switch c.source {
-        case .concept: return "Say it in the book\u{2019}s terms, then where it stops working."
+        case .concept: return "Explain it with the book\u{2019}s terms, then where it stops working."
         case .box, .highlight(.key): return "Where does it stop working?"
         default: return c.prompt
         }

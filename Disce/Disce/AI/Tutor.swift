@@ -10,22 +10,73 @@ nonisolated enum Move: String, Codable, Sendable {
     case simpler
     /// The explanation, resting on the book's words, for this question only.
     case explain
+    /// After a simpler case: his own phrases, one at a time, each to be named in the book's term.
+    case bridge
+    /// Where the familiar case stops matching the book's idea.
+    case breaks
+    /// The same idea again in his own explanation, now with the terms he named, and the familiar case gone.
+    case again
 
     /// What an answer after this move counts as having seen.
     var help: Help {
-        switch self { case .narrower: .hint; case .simpler: .simpler; case .explain: .explained }
+        switch self { case .narrower: .hint; case .simpler, .bridge, .breaks, .again: .simpler; case .explain: .explained }
+    }
+}
+
+/// One phrase of his own, from his reasoning in a familiar world, and the book's term it stands for. He names the
+/// term himself; code checks it against the words the book uses. No model judges it.
+nonisolated struct Gloss: Codable, Sendable, Equatable {
+    /// Copied from what he wrote: code makes sure it's really there.
+    let phrase: String
+    /// One question that leads from his phrase to the term without saying it.
+    let ask: String
+    /// The book's term, as the passage has it, and other forms the passage uses (an abbreviation, a plural).
+    let term: String
+    var accept: [String] = []
+    /// A narrower question, after a wrong try.
+    let hint: String
+    var tried: [String] = []
+    /// Shown to him after two wrong tries rather than named by him: it counts for less, and looks it.
+    var given = false
+    var done = false
+    /// What he typed when he earned it: shown after his phrase, in his form of the book's term.
+    var named: String?
+
+    /// Whether what he typed names the term: the same words, give or take a plural. A related word is not the term,
+    /// so \u{201C}window\u{201D} never earns \u{201C}congestion window\u{201D}.
+    func earns(_ typed: String) -> Bool {
+        let t = Self.key(typed)
+        guard !t.isEmpty else { return false }
+        return ([term] + accept).contains { a in
+            let k = Self.key(a)
+            return [k, k + "s", k + "es"].contains(t) || [t + "s", t + "es"].contains(k)
+        }
+    }
+
+    /// Lower case, letters and digits only, one space between words.
+    static func key(_ s: String) -> String {
+        Grounding.normalize(s).split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+    }
+
+    /// Whether `word` appears in `text` as whole words.
+    static func has(_ text: String, _ word: String) -> Bool {
+        let k = key(word)
+        return !k.isEmpty && (" " + key(text) + " ").contains(" " + k + " ")
     }
 }
 
 /// One exchange: the tutor's move and what he wrote back.
 nonisolated struct Turn: Codable, Sendable, Equatable {
     let move: Move
-    /// The question (or, for an explanation, the explanation).
+    /// The question (for an explanation, the explanation; for the bridge, his reply it glosses).
     let say: String
     /// For an explanation: the book's words it rests on, found in the passage.
     var quote = ""
     /// For a simpler case: the world it was set in.
     var world: String?
+    /// For the bridge: his phrases and their terms, and the question of where the case stops matching.
+    var glosses: [Gloss] = []
+    var breaks = ""
     var reply = ""
 }
 
@@ -50,18 +101,109 @@ nonisolated extension Grounding {
         switch move {
         case .narrower, .simpler:
             // One question, about one thing: \u{201C}what passes, and what does it do?\u{201D} is two.
-            guard say.hasSuffix("?"), say.filter({ $0 == "?" }).count == 1, (4...(move == .simpler ? 40 : 28)).contains(words),
+            guard say.hasSuffix("?"), say.filter({ $0 == "?" }).count == 1, (4...(move == .simpler ? 45 : 32)).contains(words),
                   say.firstMatch(of: /(?i)\band (what|how|why|which|where|who|when|does|do|is|are)\b/) == nil,
                   !echoes(say, passage) else { return nil }
             return Turn(move: move, say: say, world: move == .simpler ? world : nil)
         case .explain:
             guard (4...70).contains(words), quoted(f.quote, in: passage) else { return nil }
             return Turn(move: move, say: say, quote: f.quote)
+        case .bridge, .breaks, .again:
+            // The bridge has its own form and checks; the rest are set by code, not asked of the model.
+            return nil
         }
     }
 }
 
+nonisolated extension Grounding {
+    /// One open question, at most `most` words.
+    static func question(_ s: String, most: Int = 28) -> String? {
+        let q = squash(s)
+        guard q.hasSuffix("?"), q.filter({ $0 == "?" }).count == 1, (3...most).contains(q.split(separator: " ").count) else { return nil }
+        return q
+    }
+
+    /// The bridge, kept only where code can stand behind it: each phrase is really in his reply, each term really in
+    /// the passage, and no question or hint says the term. In the order the phrases come in what he wrote, at most three.
+    static func bridge(_ data: Data, reply: String, passage: String) -> (glosses: [Gloss], breaks: String)? {
+        struct Filled: Decodable {
+            struct Item: Decodable { let phrase: String; let ask: String; let term: String; let accept: [String]; let hint: String }
+            let glosses: [Item]
+            let breaks: String
+        }
+        guard let f = try? JSONDecoder().decode(Filled.self, from: data) else { return nil }
+        var out: [(at: String.Index, gloss: Gloss)] = []
+        for g in f.glosses {
+            let phrase = squash(g.phrase).trimmingCharacters(in: CharacterSet(charactersIn: "\"'.,;:!? "))
+            guard (1...12).contains(phrase.split(separator: " ").count),
+                  let at = reply.range(of: phrase, options: [.caseInsensitive, .diacriticInsensitive])?.lowerBound,
+                  !out.contains(where: { $0.gloss.phrase.caseInsensitiveCompare(phrase) == .orderedSame }),
+                  let ask = question(g.ask), let hint = question(g.hint),
+                  Gloss.has(passage, g.term), !Gloss.has(phrase, g.term) else { continue }
+            let terms = [g.term] + g.accept.filter { Gloss.has(passage, $0) }
+            guard !terms.contains(where: { Gloss.has(ask, $0) || Gloss.has(hint, $0) }) else { continue }
+            out.append((at, Gloss(phrase: phrase, ask: ask, term: squash(g.term), accept: Array(terms.dropFirst()), hint: hint)))
+        }
+        guard !out.isEmpty else { return nil }
+        let glosses = out.sorted { $0.at < $1.at }.prefix(3).map(\.gloss)
+        // He has named the terms by the time it's asked, so it may use them.
+        let breaks = question(f.breaks, most: 32) ?? ""
+        return (glosses, breaks)
+    }
+}
+
 extension Gateway {
+    nonisolated static let bridgeForm = Form(name: "bridge", description: "His phrases mapped to the book's terms.", schema: Data("""
+        {"type": "object", "required": ["glosses", "breaks"], "additionalProperties": false,
+         "properties": {
+           "glosses": {"type": "array", "items": {"type": "object", "required": ["phrase", "ask", "term", "accept", "hint"],
+             "additionalProperties": false, "properties": {
+               "phrase": {"type": "string", "description": "Copied exactly from HIS REPLY, at most ten words."},
+               "ask": {"type": "string"}, "term": {"type": "string", "description": "Copied exactly from the PASSAGE."},
+               "accept": {"type": "array", "items": {"type": "string"}}, "hint": {"type": "string"}}}},
+           "breaks": {"type": "string"}}}
+        """.utf8))
+
+    /// Concreteness fading, as the core doc lays it out: his words first, the book's terms named by him, no table of
+    /// answers handed over.
+    nonisolated static let bridgeRules = """
+        A learner reasoned about one idea from his book in a familiar WORLD, in his own words. Lead him from his words \
+        to the book's. Choose one to three short phrases from HIS REPLY, each standing for a part of the idea that the \
+        PASSAGE names with a term. For each:
+        - "phrase": copied exactly from his reply, the fewest words that carry the part, at most ten.
+        - "term": the book's word or short term for that part, copied exactly from the PASSAGE.
+        - "accept": other forms of the same term the passage uses, such as an abbreviation or a plural. May be empty.
+        - "ask": ONE question leading from his phrase to the term, without saying the term. At most 20 words.
+        - "hint": ONE narrower question for when his first try is wrong, also without the term. At most 20 words.
+        "breaks": ONE question asking where his familiar case stops matching the book's idea, without the answer. It \
+        comes after he has named the terms, so it may use them. Ask about one thing only. \
+        At most 25 words.
+        Never put a term in a question or hint. Never praise. Plain text, no markdown.
+        """
+
+    /// The bridge from his familiar case to the book's terms, or nil when the model can't be used or nothing in the
+    /// reply passes the checks.
+    func bridge(concept: String, question: String, passage: String, reply: String, world: String?) async -> Turn? {
+        let text = """
+            World: \(world ?? "everyday life")
+            Concept: \(concept)
+            The familiar question he answered: \(question)
+
+            Passage from the book:
+            \(passage)
+
+            HIS REPLY:
+            \(reply)
+            """
+        for _ in 0..<2 {
+            guard let data = try? await fill(Self.bridgeForm, tier: .live, system: Self.bridgeRules, text: text) else { return nil }
+            if let b = Grounding.bridge(data, reply: reply, passage: passage) {
+                return Turn(move: .bridge, say: reply, glosses: b.glosses, breaks: b.breaks)
+            }
+        }
+        return nil
+    }
+
     nonisolated static let turnForm = Form(name: "tutor_move", description: "The tutor's next move.", schema: Data("""
         {"type": "object", "required": ["say", "quote"], "additionalProperties": false,
          "properties": {
@@ -81,6 +223,8 @@ extension Gateway {
         reason it out there first. Do not mention the book's subject or its terms.
         - "explain": explain the idea plainly in two or three sentences, as the book means it, for this question \
         only. Put in "quote" the words from the PASSAGE that state it, copied exactly.
+        Every question asks one thing: never join two asks with "and", not even "and why?".
+        Keep it short: a narrower question at most 25 words in all, a simpler case at most 35, counting any lead-in.
         The book leads: everything you say must agree with the passage. "say" is plain text, no markdown.
         """
 
