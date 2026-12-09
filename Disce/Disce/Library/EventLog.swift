@@ -16,6 +16,9 @@ final class EventLog {
         case highlighted, recolored, noted, unhighlighted
         case bookmarked, unbookmarked
         case searched, lookedUp
+        /// A question about a passage and the book's answer: `ref` is the passage's highlight, `data` how far he asked
+        /// to go, his question, the answer, the book's words it rests on, and where the model ran.
+        case asked
         /// A practice card answered: `ref` is the card, `data` its rating and the help seen before it, `seconds` the time it took.
         case answered
         /// The tutor worked a card with him after his cold answer: `ref` is the card, `data` each move and what he

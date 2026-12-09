@@ -114,6 +114,24 @@ struct GatewayTests {
         }
     }
 
+    @Test func `Ask keeps only the book's words it can find, with their page, and refuses an answer resting on none`() async throws {
+        let around = [Passage(spine: 4, start: 100, text: "Some earlier paragraph about sockets.", chapter: "3", chapterKey: 3, page: "248"),
+                      Passage(spine: 4, start: 140, text: passage, chapter: "3", chapterKey: 3, page: "249")]
+        let ok = Fake(org: "org-zdr", reply: ["answer": "After a loss \u{201C}the sender halves its congestion window\u{201D}, so it backs off.",
+                                              "quotes": ["the sender halves its congestion window", "a line the book never wrote"],
+                                              "beyond": ""])
+        let t = try #require(await Gateway(config: confirmed, transport: ok).ask(.question, question: "Why back off?",
+            selected: "When a loss is detected", around: around, before: []))
+        #expect(t.cites.map(\.quote) == ["the sender halves its congestion window"])
+        #expect(t.cites[0].page == "249")
+        #expect(t.cites[0].offset > 140)
+
+        let invented = Fake(org: "org-zdr", reply: ["answer": "It backs off because the network said so.",
+                                                    "quotes": ["the network tells the sender to slow down"], "beyond": ""])
+        #expect(await Gateway(config: confirmed, transport: invented).ask(.question, question: "Why?",
+            selected: "x", around: around, before: []) == nil)
+    }
+
     @Test func `a term is earned only by the book's words, give or take a plural`() {
         let g = Gloss(phrase: "stop sending more", ask: "q?", term: "congestion window", accept: ["cwnd"], hint: "h?")
         #expect(g.earns("Congestion Windows"))

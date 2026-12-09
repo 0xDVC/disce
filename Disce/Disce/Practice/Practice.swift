@@ -173,7 +173,10 @@ final class Practice {
         for (r, url) in jobs {
             let first = out.count
             let highlights = (try? Data(contentsOf: marks.appending(path: "\(r.id).json")))
-                .flatMap { try? JSONDecoder().decode([Highlight].self, from: $0) } ?? []
+                .flatMap { try? JSONDecoder().decode([Highlight].self, from: $0) }?
+                // A passage marked as a question, or asked about, waits a night: it comes back tomorrow, not while
+                // the answer is still in front of him.
+                .filter { $0.meaning != .question || $0.created < Calendar.current.startOfDay(for: .now) } ?? []
             guard let data = try? Data(contentsOf: url) else { continue }
             switch r.kind {
             case .epub:

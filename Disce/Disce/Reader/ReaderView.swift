@@ -509,7 +509,7 @@ struct PageArea: View {
     private func clamp(_ v: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat { max(lo, min(max(lo, hi), v)) }
 }
 
-/// The glass capsule above selected words: four meanings, then Note and More. Ask joins them with the AI layer.
+/// The glass capsule above selected words: four meanings, then Note, Ask and More.
 struct SelectionCapsule: View {
     let model: ReaderModel
     let selection: PageSelection
@@ -526,6 +526,9 @@ struct SelectionCapsule: View {
             }
             Divider().frame(height: 18).padding(.horizontal, 4)
             Button("Note") { model.mark(.key, openNote: true) }.buttonStyle(.plain).padding(.horizontal, 6)
+            // Asking marks the words as a question: they come back in practice tomorrow.
+            Button { model.mark(.question, ask: true) } label: { Label("Ask", systemImage: "text.bubble") }
+                .buttonStyle(.plain).padding(.horizontal, 6)
             MoreMenu(model: model, text: selection.text, rect: selection.rect, remove: nil)
         }
         .font(.system(size: 13, weight: .medium))
@@ -602,8 +605,21 @@ struct NoteCard: View {
                     .buttonStyle(.plain).help(m.name)
                 }
                 Text(mark.meaning.name).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).padding(.leading, 2)
+                    .lineLimit(1).fixedSize()
                 Spacer()
-                MoreMenu(model: model, text: mark.text, rect: model.markRect) { model.remove(mark.id) }
+                // Ask and More as one quiet control, split in two: a fill, never glass on glass.
+                HStack(spacing: 0) {
+                    Button { model.asking = true } label: {
+                        HStack(spacing: 5) { Image(systemName: "text.bubble"); Text("Ask") }.font(.system(size: 13, weight: .medium))
+                            .fixedSize()
+                            .padding(.leading, 10).padding(.trailing, 8).frame(height: 30).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Rectangle().fill(.separator).frame(width: 0.5, height: 14)
+                    MoreMenu(model: model, text: mark.text, rect: model.markRect) { model.remove(mark.id) }
+                        .padding(.horizontal, 3)
+                }
+                .background(.quaternary.opacity(0.7), in: Capsule())
                 Button("Done") { model.openMark = nil }
                     .buttonStyle(.plain).font(.system(size: 13, weight: .semibold))
                     .keyboardShortcut(.return, modifiers: .command)
@@ -619,6 +635,243 @@ struct NoteCard: View {
     }
 }
 
+
+/// Ask, grown out of a passage's card. The book answers: every answer rests on its words, with their page, and
+/// anything from beyond the book is kept apart and labelled. Hints before answers, and he chooses how far: a simple
+/// case, a hint, the explanation. After a few answers it asks for what he understood, in a sentence, kept as the
+/// passage's note.
+struct AskCard: View {
+    let model: ReaderModel
+    let mark: Highlight
+    /// The height there is beside the words: the exchange scrolls inside what's left after the passage and composer.
+    var room: CGFloat = 480
+    @State private var text = ""
+    @State private var settling = false
+    @State private var wider: Set<UUID> = []
+    @FocusState private var typing: Bool
+
+    private var turns: [AskTurn] { model.talks[mark.id] ?? [] }
+    private var busy: Bool { model.thinking == mark.id }
+    private var answered: Int { turns.filter { !$0.answer.isEmpty }.count }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 22, style: .continuous) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(alignment: .top, spacing: 10) {
+                            RoundedRectangle(cornerRadius: 1.5).fill(mark.meaning.color).frame(width: 3)
+                            Text(mark.text).font(.system(size: 14, design: .serif).italic()).foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                        if turns.isEmpty { starters.padding(.top, 10) }
+                        ForEach(turns) { t in
+                            turn(t, last: t.id == turns.last?.id).padding(.top, 16).id(t.id)
+                                .transition(.opacity.combined(with: .offset(y: 6)))
+                        }
+                    }
+                    .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollIndicators(.never)
+                .frame(maxHeight: max(110, min(380, room - 120)))
+                .fixedSize(horizontal: false, vertical: true)
+                .onChange(of: turns) {
+                    withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3)) { proxy.scrollTo(turns.last?.id, anchor: .top) }
+                    // Let it settle: after a few answers, the one prompt left is what he understood.
+                    if answered == 3, !busy { settling = true }
+                }
+            }
+            composer
+        }
+        .background(model.settings.theme.background.opacity(0.9), in: shape)
+        .glassEffect(.regular, in: shape)
+        .shadow(color: .black.opacity(0.12), radius: 20, y: 10)
+        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3), value: turns)
+        .animation(.easeOut(duration: 0.18), value: settling)
+        .onAppear { Task { try? await Task.sleep(for: .milliseconds(120)); typing = true } }
+        .onExitCommand { model.openMark = nil }
+    }
+
+    /// Before any question: how far to go, from least help to most.
+    private var starters: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            ForEach([Depth.simpler, .hint, .explain], id: \.self) { d in
+                Row { model.ask(d, d.asked) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "arrow.turn.down.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
+                        Text(d.asked).font(.system(size: 13.5))
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, -8)
+    }
+
+    @ViewBuilder private func turn(_ t: AskTurn, last: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(t.question)
+                .font(.system(size: 13.5)).lineSpacing(2)
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .frame(maxWidth: 300, alignment: .trailing)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            if t.failed {
+                Text("Couldn\u{2019}t answer this from the book just now.")
+                    .font(.system(size: 13).italic()).foregroundStyle(.tertiary).padding(.top, 10)
+            } else if t.answer.isEmpty {
+                Text("Reading the section\u{2026}")
+                    .font(.system(size: 12)).foregroundStyle(.tertiary).modifier(Shimmer()).padding(.top, 10)
+            } else {
+                Text(answer(t))
+                    .font(.system(size: 15.5, design: .serif)).lineSpacing(4)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .modifier(Rising())
+                    .padding(.top, 10)
+                // Where it stands in the book: a page for each of the book's words it rests on.
+                HStack(spacing: 6) {
+                    // One link per page: two quotes from the same page go to the first.
+                    ForEach(t.cites.filter { c in t.cites.first { $0.page == c.page } == c }, id: \.self) { c in
+                        Button { model.go(c) } label: {
+                            Text(c.page.map { "Page \($0)" } ?? "In the Book").font(.system(size: 11, weight: .medium))
+                        }
+                        .buttonStyle(.link).help(c.quote)
+                    }
+                }
+                .padding(.top, 6)
+                if wider.contains(t.id) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Beyond the book \u{00B7} general knowledge").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
+                        Text(t.beyond).font(.system(size: 13)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 11).padding(.vertical, 9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.top, 8)
+                    .transition(.opacity.combined(with: .offset(y: 4)))
+                }
+                if last, !busy, !settling { actions(t).padding(.top, 10) }
+            }
+        }
+    }
+
+    private func actions(_ t: AskTurn) -> some View {
+        HStack(spacing: 2) {
+            if let d = deeper(t.depth) {
+                Chip(title: "Go Deeper", symbol: "arrow.right") { model.ask(d, d == .explain ? "Explain it" : d.asked) }
+            }
+            if !t.beyond.isEmpty {
+                Chip(title: "Beyond the Book", symbol: "globe", on: wider.contains(t.id)) {
+                    withAnimation(.easeOut(duration: 0.2)) { if wider.contains(t.id) { wider.remove(t.id) } else { wider.insert(t.id) } }
+                }
+            }
+            Spacer(minLength: 0)
+            Chip(title: "Keep as Note", symbol: "bookmark") { settling = true; typing = true }
+        }
+        .padding(.horizontal, -9)
+    }
+
+    /// One step more help than the last: a case, then a hint, then the explanation.
+    private func deeper(_ d: Depth) -> Depth? {
+        switch d { case .simpler: .hint; case .hint, .question: .explain; case .explain: nil }
+    }
+
+    /// The answer with the book's words lit where it quotes them, in Key Idea yellow, as the page does: whatever it
+    /// puts in quotation marks that one of its checked quotes covers, whole or in part.
+    private func answer(_ t: AskTurn) -> AttributedString {
+        var a = AttributedString(t.answer)
+        let book = t.cites.map { Grounding.normalize($0.quote) }
+        for m in t.answer.matches(of: /\u{201C}([^\u{201D}]{6,})\u{201D}/) {
+            let inner = String(m.1)
+            let key = Grounding.normalize(inner).trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!? "))
+            guard book.contains(where: { $0.contains(key) }), let r = a.range(of: inner) else { continue }
+            a[r].backgroundColor = Meaning.key.color.opacity(0.38)
+        }
+        return a
+    }
+
+    /// A lip of brighter glass rising from the card's bottom edge: no box, no outline. The send disc is always there,
+    /// muted until there are words to send.
+    private var composer: some View {
+        let ready = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(alignment: .bottom, spacing: 10) {
+            TextField(settling ? "What you understood, in a sentence" : "Ask about this passage", text: $text, axis: .vertical)
+                .textFieldStyle(.plain).font(.system(size: 14.5)).lineLimit(1...4)
+                .focused($typing)
+                .onSubmit(send)
+                .padding(.vertical, 5)
+            if settling, answered > 0, !ready {
+                Button("Ask More") { settling = false }.buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).padding(.bottom, 6)
+            }
+            Button(action: send) {
+                Image(systemName: settling ? "checkmark" : "arrow.up").font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(ready ? AnyShapeStyle(.background) : AnyShapeStyle(.white.opacity(0.9)))
+                    .frame(width: 28, height: 28)
+                    .background(ready ? AnyShapeStyle(.primary) : AnyShapeStyle(.gray.opacity(0.32)), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help(settling ? "Keep as Note" : "Ask")
+            .animation(.easeOut(duration: 0.15), value: ready)
+        }
+        .padding(.leading, 18).padding(.trailing, 12).padding(.vertical, 11)
+        .background(model.settings.theme.background.opacity(0.6),
+                    in: UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 22, bottomTrailingRadius: 22,
+                                               topTrailingRadius: 18, style: .continuous))
+        .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.5)).frame(height: 0.5).padding(.horizontal, 18) }
+    }
+
+    private func send() {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty, !busy else { return }
+        if settling { model.keep(words) } else { model.ask(.question, words) }
+        text = ""
+    }
+}
+
+/// A row of the card that lights on hover, as a menu's rows do.
+private struct Row<Label: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: Label
+    @State private var over = false
+
+    var body: some View {
+        Button(action: action) {
+            label.padding(.horizontal, 8).padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(over ? AnyShapeStyle(.quaternary.opacity(0.6)) : AnyShapeStyle(.clear),
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { over = $0 }
+    }
+}
+
+/// A quiet action under an answer: grey until hovered or on.
+private struct Chip: View {
+    let title: String
+    let symbol: String
+    var on = false
+    let action: () -> Void
+    @State private var over = false
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(on || over ? .primary : .secondary)
+                .padding(.horizontal, 9).frame(height: 28)
+                .background(on || over ? AnyShapeStyle(.quaternary.opacity(0.6)) : AnyShapeStyle(.clear), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { over = $0 }
+    }
+}
 
 /// A note opened in place: its words in the book's type, the marker in link blue, and a quiet way to the notes.
 struct FootnoteCard: View {
@@ -660,7 +913,8 @@ struct PageLayer: View {
         GeometryReader { g in layer(g.size) }
             .coordinateSpace(.named("layer"))
             .animation(.smooth(duration: 0.22), value: model.openMark)
-                }
+            .animation(.smooth(duration: 0.24), value: model.asking)
+    }
 
     @ViewBuilder func layer(_ size: CGSize) -> some View {
         if let s = model.selection {
@@ -679,13 +933,18 @@ struct PageLayer: View {
         }
         if let ref = model.openMark, let h = model.mark(ref.id) {
             let r = model.markRect
-            let below = r.maxY + 250 < size.height || r.minY < 250
-            NoteCard(model: model, mark: h)
-                .frame(width: 340)
+            let w: CGFloat = model.asking ? 400 : 364, need: CGFloat = model.asking ? 320 : 250
+            // Below the words when the card fits there, else on whichever side has more room; Ask fits itself to it.
+            let under = size.height - r.maxY - 20, over = r.minY - 20
+            let below = under >= need || under >= over
+            Group {
+                if model.asking { AskCard(model: model, mark: h, room: below ? under : over) } else { NoteCard(model: model, mark: h) }
+            }
+                .frame(width: w)
                 .fixedSize(horizontal: false, vertical: true)
                 .hitFrame(hits, "card")
                 .id(h.id)
-                .offset(x: clamp(r.midX, 170, size.width - 170) - 170,
+                .offset(x: clamp(r.midX, w / 2, size.width - w / 2) - w / 2,
                         y: below ? r.maxY + 10 : -(size.height - r.minY + 10))
                 .frame(width: size.width, height: size.height, alignment: below ? .topLeading : .bottomLeading)
                 .transition(.scale(scale: 0.96, anchor: below ? .top : .bottom).combined(with: .opacity))
