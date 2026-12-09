@@ -7,8 +7,8 @@ nonisolated enum Help: String, Sendable {
     case shown
 }
 
-/// Where one concept stands: 0 new, 1 has the idea in his own words, 2 uses the book's terms.
-/// Rung 3 (applies it to a case the book doesn't give) waits for layer 3's transfer questions.
+/// Where one concept stands: 0 new, 1 has the idea in his own words, 2 uses the book's terms, 3 applies it in the
+/// book's terms to a case the book doesn't give.
 nonisolated struct Rung: Equatable, Sendable {
     var level: Int
     /// When it was placed or last went up: the next step up needs a later day.
@@ -17,9 +17,10 @@ nonisolated struct Rung: Equatable, Sendable {
 
 /// Every concept's rung, and where a book's unanswered concepts start, rebuilt from the answers in the event log.
 /// Fixed rules, no model: the first unhelped answer places a concept; after that it climbs one rung at a time, only on
-/// an unhelped answer on a later day than its last step up; a miss drops it one rung.
+/// an unhelped answer on a later day than its last step up; a miss drops it one rung. Rung 3 is never placed, only
+/// earned: an unhelped answer in the book's terms to a new case, on a later day than rung 2.
 nonisolated struct Ladder: Equatable, Sendable {
-    static let top = 2
+    static let top = 3
     /// Below this chance of recall, a concept shows one rung lower until it's answered again.
     static let fade = 0.7
     /// How many first placements in a book decide where the rest of it starts.
@@ -36,10 +37,11 @@ nonisolated struct Ladder: Equatable, Sendable {
         var atTwo: [String: Int] = [:]
         var off: Set<String> = []
         for a in answers {
-            let label = a.rating.rawValue - 1
+            // A new case answered in the book's terms shows more than the terms: that the idea transfers.
+            let label = a.rating.rawValue - 1 + (a.asked != nil && a.rating == .gotIt ? 1 : 0)
             guard var r = rungs[a.card] else {
                 guard a.help == .none else { continue }
-                rungs[a.card] = Rung(level: min(label, Self.top), raised: a.at)
+                rungs[a.card] = Rung(level: min(label, 2), raised: a.at)
                 if placed[a.book, default: 0] < Self.opening {
                     placed[a.book, default: 0] += 1
                     if label >= 2 { atTwo[a.book, default: 0] += 1 }

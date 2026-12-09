@@ -100,6 +100,20 @@ struct GatewayTests {
         }
     }
 
+    @Test func `a new case is one question that neither names the idea nor borrows the book's words`() async {
+        let good = "Your deploy pipeline retries failed uploads at full speed while the shared CDN is overloaded. What should each retrying client do?"
+        let ok = Fake(org: "org-zdr", reply: ["say": good, "quote": ""])
+        #expect(await Gateway(config: confirmed, transport: ok).newCase(concept: "congestion window", passage: passage,
+                                                                        world: "building software", before: []) == good)
+        for say in ["Your CDN is overloaded. How should a client size its congestion windows?",
+                    "Uploads keep failing on a shared link, so when a loss is detected, the sender halves what exactly?",
+                    "Clients retry uploads into an overloaded CDN. What should they do, and why does it help?", good] {
+            let bad = Fake(org: "org-zdr", reply: ["say": say, "quote": ""])
+            #expect(await Gateway(config: confirmed, transport: bad).newCase(concept: "congestion window", passage: passage,
+                                                                             world: "building software", before: [good]) == nil)
+        }
+    }
+
     @Test func `a term is earned only by the book's words, give or take a plural`() {
         let g = Gloss(phrase: "stop sending more", ask: "q?", term: "congestion window", accept: ["cwnd"], hint: "h?")
         #expect(g.earns("Congestion Windows"))

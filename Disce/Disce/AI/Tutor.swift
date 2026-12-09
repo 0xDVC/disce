@@ -267,3 +267,48 @@ extension Gateway {
         return nil
     }
 }
+
+nonisolated extension Grounding {
+    /// A new case, kept only when it is one question about one thing that neither names the idea nor borrows the
+    /// book's words, and isn't one he has had before. Seeing which idea applies is his part.
+    static func newCase(_ data: Data, concept: String, passage: String, before: [String]) -> String? {
+        struct Filled: Decodable { let say: String }
+        guard let f = try? JSONDecoder().decode(Filled.self, from: data) else { return nil }
+        let say = f.say.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard say.hasSuffix("?"), say.filter({ $0 == "?" }).count == 1, (10...45).contains(say.split(separator: " ").count),
+              say.firstMatch(of: /(?i)\band (what|how|why|which|where|who|when|does|do|is|are)\b/) == nil,
+              !Gloss.has(say, concept), !Gloss.has(say, concept + "s"), !echoes(say, passage), !before.contains(say)
+        else { return nil }
+        return say
+    }
+}
+
+extension Gateway {
+    /// Transfer, the top rung: the idea at work somewhere the book never goes. From the socratic-tutor skill's
+    /// \u{201C}apply it to a new case\u{201D} check, and Barnett and Ceci's near-to-far transfer.
+    nonisolated static let caseRules = """
+        One learner already explains an idea from his book in the book's terms. Write ONE transfer question: a \
+        concrete situation the book does not describe, set in the WORLD given, where this idea is what explains what \
+        happens, ending with one question asking what happens or why. Seeing which idea applies is his part: never \
+        name the idea or the book's term for it, never quote or paraphrase the passage, never reuse the book's own \
+        examples. At most 40 words in all. Ask one thing: never join two asks with "and". Never praise. \
+        "say" is the situation and question, plain text. "quote" is empty.
+        """
+
+    /// A case the book doesn't give, or nil when the model can't be used or its reply fails the checks.
+    func newCase(concept: String, passage: String, world: String, before: [String]) async -> String? {
+        let had = before.isEmpty ? "" : "\n\nCases he has had already; write a different one:\n" + before.map { "- \($0)" }.joined(separator: "\n")
+        let text = """
+            World: \(world)
+            Concept: \(concept)
+
+            Passage from the book:
+            \(passage)\(had)
+            """
+        for _ in 0..<2 {
+            guard let data = try? await fill(Self.turnForm, tier: .live, system: Self.caseRules, text: text) else { return nil }
+            if let q = Grounding.newCase(data, concept: concept, passage: passage, before: before) { return q }
+        }
+        return nil
+    }
+}

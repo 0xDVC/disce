@@ -78,15 +78,17 @@ extension Gateway {
         - "missing": the answer does not contain the idea.
         - "idea": it contains the idea in his own words, without the book's terms, or with them used loosely.
         - "terms": it uses the book's own terms for this idea, correctly.
+        When a NEW CASE is given, he was asked to apply the idea to a situation the book doesn't describe: read \
+        whether he applied it to that case rightly. "terms" only if he did, using the book's terms for it correctly.
         Count only what he wrote. A related word is not the term, and a term named without its meaning is not "terms".
         "quote" is copied exactly from the PASSAGE, never from his answer: the passage's words that state the idea \
         your label is about. "missing" names the one thing the answer most lacks, in at most six plain words, or is empty.
         """
 
     /// Reads one answer against its passage. Any refusal, failure or unchecked reply becomes self-rating.
-    func label(_ answer: String, concept: String, passage: String) async -> Graded {
+    func label(_ answer: String, concept: String, passage: String, asked: String? = nil) async -> Graded {
         let text = """
-            Concept: \(concept)
+            Concept: \(concept)\(asked.map { "\nNEW CASE he was asked: \($0)" } ?? "")
 
             Passage from the book:
             \(passage)
