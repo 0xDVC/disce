@@ -870,6 +870,9 @@ final class ReaderModel {
 
     func closePractice() { practicing = false }
 
+    /// The page falls back behind a takeover as it frosts over, and comes forward again as it clears.
+    var receded = false
+
     /// The numbered chapter a place falls in, for grouping its ideas.
     func chapterTitle(at p: Position) -> String {
         contents.last { $0.number != nil && !$0.detected && $0.spine <= p.spine }?.title

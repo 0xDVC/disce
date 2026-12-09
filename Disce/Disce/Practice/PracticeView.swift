@@ -27,7 +27,7 @@ struct PracticeSpace: View {
 
     var body: some View {
         Takeover(background: theme.background, dark: theme == .night, leaving: leaving,
-                 arrived: { typing = true }, gone: {
+                 recede: { model.receded = $0 }, arrived: { typing = true }, gone: {
                      model.closePractice()
                      if let goTo { practice.open(goTo) }
                  }) { risen in

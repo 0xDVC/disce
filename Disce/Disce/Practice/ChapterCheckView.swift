@@ -6,12 +6,14 @@ import SwiftUI
  * Read top-to-bottom. Each value is ms after the chapter ends.
  *
  *    0ms   the book frosts over                material 0 → 1
+ *          and falls back behind it            page scale 1 → 0.96, blur 0 → 8
  *  120ms   paper fills in over the frost       paper 0 → 1 (the book is gone)
  *  220ms   the question arrives                scale 1.03 → 1, blur 6 → 0, opacity 0 → 1
  *  380ms   the field and buttons rise          y 8 → 0, opacity 0 → 1, caret in the field
  *
  * Leaving (Later, Done): everything at once in 220ms; the space lifts
- * (scale → 1.02) and clears, the paper and frost go, and the page is back.
+ * (scale → 1.02) and clears, the paper and frost go, and the page comes
+ * forward to meet you (scale 0.96 → 1, blur 8 → 0).
  * Reduce Motion keeps only the fades.
  * ───────────────────────────────────────────────────────── */
 
@@ -53,6 +55,8 @@ struct Takeover<Content: View>: View {
     let background: Color
     let dark: Bool
     let leaving: Bool
+    /// Moves the page behind the takeover back and forth.
+    let recede: (Bool) -> Void
     var arrived: () -> Void = {}
     let gone: () -> Void
     @ViewBuilder let content: (_ risen: Bool) -> Content
@@ -72,10 +76,12 @@ struct Takeover<Content: View>: View {
         .ignoresSafeArea()
         .preferredColorScheme(dark ? .dark : .light)
         .task { await arrive() }
+        // However it goes (Later, Done, or a place chosen in Contents), the page is never left behind.
+        .onDisappear { recede(false) }
         .onChange(of: leaving) {
             guard leaving else { return }
             Sound.leave.play()
-            withAnimation(LEAVE.animation) { stage = 0 }
+            withAnimation(LEAVE.animation) { stage = 0; recede(false) }
             Task { try? await Task.sleep(for: .milliseconds(TIMING.leave)); gone() }
         }
     }
@@ -90,7 +96,10 @@ struct Takeover<Content: View>: View {
         for (s, when, animation) in stages {
             try? await Task.sleep(for: .milliseconds(when - at))
             at = when
-            withAnimation(animation) { stage = s }
+            withAnimation(animation) {
+                stage = s
+                if s == 1 && !reduce { recede(true) }
+            }
         }
         arrived()
     }
@@ -127,7 +136,7 @@ struct ChapterCheckView: View {
 
     var body: some View {
         Takeover(background: model.settings.theme.background, dark: model.settings.theme == .night, leaving: leaving,
-                 arrived: { typing = true }, gone: { model.closeCheck(words: result, got: got) }) { risen in
+                 recede: { model.receded = $0 }, arrived: { typing = true }, gone: { model.closeCheck(words: result, got: got) }) { risen in
             GeometryReader { g in
                 VStack(spacing: 0) {
                     ScrollView {

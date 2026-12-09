@@ -17,6 +17,8 @@ struct ReaderView: View {
                 .navigationSplitViewColumnWidth(min: 200, ideal: 260, max: 380)
         } detail: {
             PageArea(model: model)
+                .scaleEffect(model.receded ? 0.96 : 1)
+                .blur(radius: model.receded ? 8 : 0)
                 .navigationTitle(model.chapterTitle)
                 .quietTitle(Text(model.chapterTitle))
                 // Practice takes over the page, not the window: the Contents sidebar stays live beside it, and
