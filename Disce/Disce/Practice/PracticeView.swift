@@ -12,6 +12,9 @@ struct PracticeSpace: View {
     @State private var leaving = false
     /// A card or memory to go to once the page is back.
     @State private var goTo: Card?
+    /// The model's reading of the answer showing, once it's back; nil while it reads or when there was nothing to read.
+    @State private var graded: Graded?
+    @State private var reading: Task<Void, Never>?
     @FocusState private var typing: Bool
     @AppStorage(Practice.minutesKey) private var minutes = 15.0
 
@@ -34,7 +37,8 @@ struct PracticeSpace: View {
                         ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else if let card = practice.queue.first {
                         CardView(card: card, prompt: practice.prompt(card), terms: practice.rung(card) >= 2,
-                                 answer: $answer, shown: shown, typing: $typing, reveal: reveal,
+                                 answer: $answer, shown: shown, graded: graded, reading: reading != nil,
+                                 typing: $typing, reveal: reveal,
                                  open: { go(card) })
                             .id("\(card.id)#\(practice.done)")
                     } else {
@@ -79,12 +83,27 @@ struct PracticeSpace: View {
                     .buttonStyle(.glassProminent).tint(.primary)
                     .keyboardShortcut(.return, modifiers: .command)
             } else if shown {
+                // The model's reading is a suggestion: its rating is the tinted one, and ⌘Return takes it.
+                let suggested: Rating? = if case .model(let v, _, _)? = graded { v.showed.rating } else { nil }
                 HStack(spacing: 10) {
                     ForEach(Rating.allCases, id: \.self) { r in
-                        Button { rate(r) } label: { Text(r.name).frame(minWidth: 92) }
-                            .buttonStyle(.glass)
-                            .keyboardShortcut(KeyEquivalent(Character(String(r.rawValue))), modifiers: [])
-                            .help(practice.preview(r).map { $0 == 1 ? "Again tomorrow" : "Again in \($0) days" } ?? "")
+                        let help = practice.preview(r).map { $0 == 1 ? "Again tomorrow" : "Again in \($0) days" } ?? ""
+                        if r == suggested {
+                            Button { rate(r) } label: { Text(r.name).frame(minWidth: 92).foregroundStyle(.background) }
+                                .buttonStyle(.glassProminent).tint(.primary)
+                                .keyboardShortcut(KeyEquivalent(Character(String(r.rawValue))), modifiers: [])
+                                .help(help)
+                        } else {
+                            Button { rate(r) } label: { Text(r.name).frame(minWidth: 92) }
+                                .buttonStyle(.glass)
+                                .keyboardShortcut(KeyEquivalent(Character(String(r.rawValue))), modifiers: [])
+                                .help(help)
+                        }
+                    }
+                }
+                .background {
+                    if let suggested {
+                        Button("Take Suggestion") { rate(suggested) }.keyboardShortcut(.return, modifiers: .command).opacity(0)
                     }
                 }
             } else {
@@ -107,10 +126,22 @@ struct PracticeSpace: View {
         Sound.flip.play()
         shown = true
         typing = false
+        // The model reads what he wrote against the book's words while he reads them himself. Nothing written,
+        // nothing sent.
+        let written = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !written.isEmpty, let card = practice.queue.first else { return }
+        reading = Task {
+            let g = await Gateway.shared.label(written, concept: card.lead ?? card.cue, passage: card.answer)
+            guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
+            withAnimation(.easeOut(duration: 0.2)) { graded = g; reading = nil }
+        }
     }
 
     private func rate(_ r: Rating) {
-        practice.answer(r, seconds: min(Date.now.timeIntervalSince(started), 120))
+        reading?.cancel()
+        reading = nil
+        practice.answer(r, seconds: min(Date.now.timeIntervalSince(started), 120), graded: graded)
+        graded = nil
         (practice.queue.isEmpty ? Sound.done : Sound.place).play()
         answer = ""
         shown = false
@@ -449,6 +480,8 @@ private struct CardView: View {
     let terms: Bool
     @Binding var answer: String
     let shown: Bool
+    var graded: Graded? = nil
+    var reading = false
     var typing: FocusState<Bool>.Binding
     let reveal: () -> Void
     let open: () -> Void
@@ -488,6 +521,9 @@ private struct CardView: View {
                 .padding(.top, 28)
                 }
 
+                // What the model read in his answer, quietly under it: never praise, only what's there and what isn't.
+                if shown, reading || graded != nil { verdict.padding(.leading, 15).padding(.top, 10) }
+
                 if shown {
                     HStack(alignment: .top, spacing: 12) {
                         RoundedRectangle(cornerRadius: 1.5).fill(color).frame(width: 3)
@@ -516,6 +552,18 @@ private struct CardView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .task { typing.wrappedValue = true }
+    }
+
+    @ViewBuilder private var verdict: some View {
+        if case .model(let v, _, _)? = graded {
+            (Text(v.showed.rating.name).fontWeight(.semibold)
+                + Text(v.missing.isEmpty ? "" : "  \u{00B7}  Missing: \(v.missing)"))
+                .font(.system(size: 12)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .transition(.opacity)
+        } else if reading {
+            Text("Reading your answer\u{2026}").font(.system(size: 12)).foregroundStyle(.tertiary)
+        }
     }
 
     /// The book's words, with the bold idea it opens with set bold, as the book sets it.

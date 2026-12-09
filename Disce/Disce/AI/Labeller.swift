@@ -10,6 +10,13 @@ nonisolated enum Showed: String, Codable, Sendable, CaseIterable {
     case terms
 }
 
+extension Showed {
+    /// The rating this label suggests. He confirms it or picks another; his choice is what's recorded.
+    var rating: Rating {
+        switch self { case .missing: .missed; case .idea: .partly; case .terms: .gotIt }
+    }
+}
+
 /// The model's reading of one answer, after code has checked it.
 nonisolated struct Verdict: Codable, Sendable, Equatable {
     let showed: Showed
