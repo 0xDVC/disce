@@ -28,9 +28,16 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Disce
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.education
         CODE_SIGN_ENTITLEMENTS: Disce/Disce.entitlements
+    # The model key and the zero-retention account come from Secrets.xcconfig, which is never committed.
+    configFiles:
+      Debug: Config.xcconfig
+      Release: Config.xcconfig
     info:
       path: Disce/Info.plist
       properties:
+        DisceAnthropicKey: $(DISCE_ANTHROPIC_KEY)
+        DisceZeroRetentionOrg: $(DISCE_ZERO_RETENTION_ORG)
+        DisceAllowThirtyDayRetention: $(DISCE_ALLOW_30_DAY_RETENTION)
         CFBundleDocumentTypes:
           - CFBundleTypeName: EPUB Book
             CFBundleTypeRole: Viewer
