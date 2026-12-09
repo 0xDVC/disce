@@ -211,16 +211,27 @@ private struct KeptView: View {
     private struct Chapter: Identifiable {
         let id: String
         var terms = 0, idea = 0, all = 0
+        /// Where the chapter stood before today, so the line can grow by what today added.
+        var termsBefore = 0, ideaBefore = 0
+        var grew: Bool { terms != termsBefore || idea != ideaBefore }
     }
 
     private var rows: [Chapter] {
+        // The same rungs as of this morning: today's answers left out.
+        let today = calendar.startOfDay(for: .now)
+        let earlier = practice.answers.filter { $0.at < today }
+        let ladder = Ladder(earlier)
+        var memory: [String: Memory] = [:]
+        for a in earlier { memory[a.card] = FSRS.review(memory[a.card], a.rating, at: a.at) }
         var out: [Chapter] = []
         for c in practice.cards where c.book == model.record.id {
             let t = model.chapterTitle(at: c.position)
             if out.last?.id != t { out.append(Chapter(id: t)) }
             let r = practice.earned(c)
+            let r0 = memory[c.id] == nil ? 0 : ladder.level(c.id, book: c.book, memory: memory[c.id], at: today)
             out[out.count - 1].all += 1
             if r >= 2 { out[out.count - 1].terms += 1 } else if r == 1 { out[out.count - 1].idea += 1 }
+            if r0 >= 2 { out[out.count - 1].termsBefore += 1 } else if r0 == 1 { out[out.count - 1].ideaBefore += 1 }
         }
         return out
     }
@@ -228,6 +239,8 @@ private struct KeptView: View {
     @ViewBuilder private var chapters: some View {
         let rows = rows
         if !rows.isEmpty {
+            // The chapters today moved grow one after another, after every line has filled to yesterday.
+            let grown = rows.filter(\.grew).map(\.id)
             VStack(alignment: .leading, spacing: 20) {
                 // The key, as two swatches beside the section rather than a sentence under it.
                 HStack(spacing: 14) {
@@ -237,15 +250,18 @@ private struct KeptView: View {
                 .font(.system(size: 11)).foregroundStyle(.secondary)
                 ForEach(rows) { r in
                     let started = r.terms + r.idea > 0
+                    let fill = Double(rows.firstIndex { $0.id == r.id } ?? 0) * 0.06
+                    let grow = grown.firstIndex(of: r.id).map { 0.75 + Double(rows.count) * 0.06 + Double($0) * 0.12 }
                     VStack(alignment: .leading, spacing: 7) {
                         HStack(alignment: .firstTextBaseline) {
                             Text(r.id).font(.system(size: 13, weight: started ? .medium : .regular)).lineLimit(1)
                             Spacer(minLength: 12)
-                            Text("\(r.terms + r.idea) of \(r.all)")
-                                .font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
+                            Count(before: r.termsBefore + r.ideaBefore, after: r.terms + r.idea, all: r.all,
+                                  filled: filled, delay: grow)
                         }
                         Kept(terms: Double(r.terms) / Double(r.all), idea: Double(r.idea) / Double(r.all),
-                             filled: filled, delay: Double(rows.firstIndex { $0.id == r.id } ?? 0) * 0.06)
+                             termsBefore: Double(r.termsBefore) / Double(r.all), ideaBefore: Double(r.ideaBefore) / Double(r.all),
+                             filled: filled, delay: fill, grow: grow)
                     }
                     // A chapter not begun steps back, so the ones in progress lead.
                     .opacity(started ? 1 : 0.55)
@@ -369,16 +385,22 @@ private struct MemoryCard: View {
 private struct Kept: View {
     let terms: Double
     let idea: Double
+    var termsBefore: Double? = nil
+    var ideaBefore: Double? = nil
     var filled = true
     var delay = 0.0
+    /// When today moved this chapter: how long after the fill its line grows from yesterday's length to today's.
+    var grow: Double? = nil
     @State private var shown = 0.0
+    @State private var today = false
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
+        let t = today ? terms : termsBefore ?? terms, i = today ? idea : ideaBefore ?? idea
         GeometryReader { g in
             HStack(spacing: 0) {
-                Rectangle().fill(.primary).frame(width: g.size.width * terms)
-                Rectangle().fill(.primary.opacity(0.3)).frame(width: g.size.width * idea)
+                Rectangle().fill(.primary).frame(width: g.size.width * t)
+                Rectangle().fill(.primary.opacity(0.3)).frame(width: g.size.width * i)
                 Spacer(minLength: 0)
             }
             // Fills from the left as one piece, scaled rather than resized so nothing relays out.
@@ -386,11 +408,37 @@ private struct Kept: View {
         }
         .onChange(of: filled, initial: true) {
             guard filled else { return }
-            withAnimation(reduce ? .easeOut(duration: 0.2) : .timingCurve(0.23, 1, 0.32, 1, duration: 0.7).delay(delay)) { shown = 1 }
+            guard !reduce else { withAnimation(.easeOut(duration: 0.2)) { shown = 1; today = true }; return }
+            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.7).delay(delay)) { shown = 1 }
+            // Then today's gain pushes on from where yesterday stopped, with a little give at the end.
+            guard let grow else { today = true; return }
+            withAnimation(.spring(duration: 0.55, bounce: 0.18).delay(grow)) { today = true }
         }
         .frame(height: 5)
         .background(.quaternary)
         .clipShape(Capsule())
+    }
+}
+
+/// A chapter's \u{201C}n of m\u{201D}: yesterday's n until its line grows, then the digits today changed roll.
+private struct Count: View {
+    let before: Int
+    let after: Int
+    let all: Int
+    let filled: Bool
+    let delay: Double?
+    @State private var now: Int?
+
+    var body: some View {
+        Text("\(now ?? before) of \(all)")
+            .font(.system(size: 12)).monospacedDigit()
+            .foregroundStyle(now != nil && after != before ? .primary : .secondary)
+            .contentTransition(.numericText(value: Double(now ?? before)))
+            .onChange(of: filled, initial: true) {
+                guard filled, now == nil else { return }
+                guard let delay else { now = after; return }
+                withAnimation(.spring(duration: 0.45, bounce: 0.1).delay(delay + 0.05)) { now = after }
+            }
     }
 }
 
