@@ -85,6 +85,21 @@ struct GatewayTests {
         #expect(b.breaks == "Your friend is one person. Who else shares the line with a sender?")
     }
 
+    @Test func `pushback is code's "Are you sure?" and one point to weigh, never a verdict or the book's words`() async throws {
+        let ok = Fake(org: "org-zdr", reply: ["say": "A loss can also come from a noisy wireless link, not a crowded one.", "quote": ""])
+        let t = try #require(await Gateway(config: confirmed, transport: ok).tutor(.pushback, concept: "c", question: "q",
+            passage: passage, said: [answer], missing: "", world: nil))
+        #expect(t.say == "Are you sure? A loss can also come from a noisy wireless link, not a crowded one.")
+
+        // A verdict, two asks, and the book's own words all give the game away.
+        for say in ["That is right, but why would the window shrink?", "What is lost, and why does it matter?",
+                    "So the sender halves its congestion window on a loss?"] {
+            let bad = Fake(org: "org-zdr", reply: ["say": say, "quote": ""])
+            #expect(await Gateway(config: confirmed, transport: bad).tutor(.pushback, concept: "c", question: "q",
+                passage: passage, said: [answer], missing: "", world: nil) == nil)
+        }
+    }
+
     @Test func `a term is earned only by the book's words, give or take a plural`() {
         let g = Gloss(phrase: "stop sending more", ask: "q?", term: "congestion window", accept: ["cwnd"], hint: "h?")
         #expect(g.earns("Congestion Windows"))

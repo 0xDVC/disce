@@ -16,10 +16,12 @@ nonisolated enum Move: String, Codable, Sendable {
     case breaks
     /// The same idea again in his own explanation, now with the terms he named, and the familiar case gone.
     case again
+    /// After a right answer, now and then: \u{201C}Are you sure?\u{201D} and one point he has to defend it against.
+    case pushback
 
     /// What an answer after this move counts as having seen.
     var help: Help {
-        switch self { case .narrower: .hint; case .simpler, .bridge, .breaks, .again: .simpler; case .explain: .explained }
+        switch self { case .narrower: .hint; case .simpler, .bridge, .breaks, .again: .simpler; case .explain: .explained; case .pushback: .none }
     }
 }
 
@@ -108,6 +110,15 @@ nonisolated extension Grounding {
         case .explain:
             guard (4...70).contains(words), quoted(f.quote, in: passage) else { return nil }
             return Turn(move: move, say: say, quote: f.quote)
+        case .pushback:
+            // Code says \u{201C}Are you sure?\u{201D}; the model gives the one point to weigh, as a statement or one question.
+            let body = say.replacingOccurrences(of: #"^(?i)are you sure\?\s*"#, with: "", options: .regularExpression)
+            let n = body.split(separator: " ").count
+            guard (4...28).contains(n), body.filter({ $0 == "?" }).count <= 1, !body.dropLast().contains("?"),
+                  body.firstMatch(of: /(?i)\band (what|how|why|which|where|who|when|does|do|is|are)\b/) == nil,
+                  body.firstMatch(of: /(?i)\b(correct|right|wrong|good|great|well done)\b/) == nil,
+                  !echoes(body, passage) else { return nil }
+            return Turn(move: move, say: "Are you sure? " + body)
         case .bridge, .breaks, .again:
             // The bridge has its own form and checks; the rest are set by code, not asked of the model.
             return nil
@@ -223,6 +234,10 @@ extension Gateway {
         reason it out there first. Do not mention the book's subject or its terms.
         - "explain": explain the idea plainly in two or three sentences, as the book means it, for this question \
         only. Put in "quote" the words from the PASSAGE that state it, copied exactly.
+        - "pushback": his answer may be right, but never say whether. Give ONE point he must weigh to keep it: a \
+        plausible alternative, a case that seems to cut the other way, or a reason someone might doubt it, built on \
+        his own words. One short sentence, a statement or a single question. Do not start with "Are you sure", do \
+        not hint which way is right, and do not use the words correct, right, wrong or good.
         Every question asks one thing: never join two asks with "and", not even "and why?".
         Keep it short: a narrower question at most 25 words in all, a simpler case at most 35, counting any lead-in.
         The book leads: everything you say must agree with the passage. "say" is plain text, no markdown.

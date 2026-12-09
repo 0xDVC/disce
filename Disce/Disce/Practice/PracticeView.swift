@@ -24,6 +24,8 @@ struct PracticeSpace: View {
     /// What his writing showed last, cold or after the tutor's moves.
     @State private var reached: Showed?
     @State private var asking: Task<Void, Never>?
+    /// Cold answers already in the book's terms this session: every third, from the first, gets pushed back on.
+    @State private var rightCold = 0
     /// The book's term he's typing for the underlined phrase, in the bridge.
     @State private var term = ""
     @FocusState private var typing: Bool
@@ -111,7 +113,9 @@ struct PracticeSpace: View {
                     .keyboardShortcut(.return, modifiers: .command)
             } else if shown {
                 // The model's reading is a suggestion: its rating is the tinted one, and ⌘Return takes it.
-                let suggested: Rating? = if case .model(let v, _, _)? = graded { v.showed.rating } else { nil }
+                // A right answer that gave way under pushback didn't hold: the suggestion steps down to the idea.
+                let caved = turns.last?.move == .pushback && reached != .terms
+                let suggested: Rating? = if case .model(let v, _, _)? = graded { caved ? .partly : v.showed.rating } else { nil }
                 HStack(spacing: 10) {
                     ForEach(Rating.allCases, id: \.self) { r in
                         let help = practice.preview(r).map { $0 == 1 ? "Again tomorrow" : "Again in \($0) days" } ?? ""
@@ -197,9 +201,15 @@ struct PracticeSpace: View {
             if turns.isEmpty { withAnimation(.easeOut(duration: 0.2)) { graded = g } }
             guard case .model(let v, _, _) = g else { return reveal() }
             reached = v.showed
+            // Now and then a right answer gets \u{201C}Are you sure?\u{201D}, so he can show it holds, as the socratic-tutor
+            // skill asks. Only a cold answer: never one he just reached with help.
+            if v.showed == .terms, turns.isEmpty {
+                defer { rightCold += 1 }
+                if rightCold % 3 == 0 { return ask(.pushback) }
+            }
             // After an explanation or the bridge, the book's words come up whatever he wrote: the card comes back
             // tomorrow, when he says it unhelped.
-            guard v.showed != .terms, ![.explain, .again].contains(turns.last?.move) else { return reveal() }
+            guard v.showed != .terms, ![.explain, .again, .pushback].contains(turns.last?.move) else { return reveal() }
             tries += 1
             missing = v.missing
             ask(.narrower)
@@ -680,7 +690,8 @@ private struct CardView: View {
                                 .transition(.opacity.combined(with: .offset(y: 6)))
                             if i == turns.count - 1 && !shown && !asking {
                                 if !offers.isEmpty { offering.padding(.top, 8) }
-                                field(t.move == .explain ? "Now say it back in your own words" : "Your answer", lines: 2...8)
+                                field(t.move == .explain ? "Now say it back in your own words"
+                                      : t.move == .pushback ? "Defend it, or change it" : "Your answer", lines: 2...8)
                                     .padding(.top, 16)
                             } else if !t.reply.isEmpty, turns.indices.contains(i + 1) ? turns[i + 1].move != .bridge : true {
                                 // A reply the bridge glosses is drawn by the bridge, underlined, instead.
