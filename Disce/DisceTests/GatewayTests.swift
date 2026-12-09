@@ -68,6 +68,31 @@ struct GatewayTests {
             passage: passage, said: [answer], missing: "", world: nil)?.quote == "the sender halves its congestion window")
     }
 
+    @Test func `the bridge keeps only his own phrases, the book's own terms, and questions that don't say them`() throws {
+        let reply = "If it sits on one tick for ages I stop sending more and guess they're busy."
+        let filled: [String: Any] = ["glosses": [
+            // Kept: his phrase, the book's term; \u{201C}cwnd\u{201D} isn't in this passage, so it isn't accepted.
+            ["phrase": "stop sending more", "ask": "When the sender stops sending more, what is it shrinking?",
+             "term": "congestion window", "accept": ["cwnd"], "hint": "Which window does the sender keep for the network?"],
+            // Words he never wrote, a term the book doesn't use, and a question that says the term: all dropped.
+            ["phrase": "wait for the ACK", "ask": "What comes back?", "term": "loss", "accept": [], "hint": "What returns?"],
+            ["phrase": "guess they're busy", "ask": "What does the book call it?", "term": "ACK", "accept": [], "hint": "What returns?"],
+            ["phrase": "one tick for ages", "ask": "What does the book call this loss?", "term": "loss", "accept": [], "hint": "What went missing?"],
+        ], "breaks": "Your friend is one person. Who else shares the line with a sender?"]
+        let b = try #require(Grounding.bridge(JSONSerialization.data(withJSONObject: filled), reply: reply, passage: passage))
+        #expect(b.glosses.map(\.phrase) == ["stop sending more"])
+        #expect(b.glosses[0].accept.isEmpty)
+        #expect(b.breaks == "Your friend is one person. Who else shares the line with a sender?")
+    }
+
+    @Test func `a term is earned only by the book's words, give or take a plural`() {
+        let g = Gloss(phrase: "stop sending more", ask: "q?", term: "congestion window", accept: ["cwnd"], hint: "h?")
+        #expect(g.earns("Congestion Windows"))
+        #expect(g.earns(" cwnd "))
+        #expect(!g.earns("window"))
+        #expect(!g.earns("receive window"))
+    }
+
     @Test func `worlds keep Neil's order until one has led him to the terms`() {
         #expect(Worlds.ranked([:]) == Worlds.start)
         #expect(Worlds.ranked(["football": 2, "building software": 1]) == ["football", "building software", "messaging apps"])

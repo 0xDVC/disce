@@ -24,6 +24,8 @@ struct PracticeSpace: View {
     /// What his writing showed last, cold or after the tutor's moves.
     @State private var reached: Showed?
     @State private var asking: Task<Void, Never>?
+    /// The book's term he's typing for the underlined phrase, in the bridge.
+    @State private var term = ""
     @FocusState private var typing: Bool
     @AppStorage(Practice.minutesKey) private var minutes = 15.0
 
@@ -47,8 +49,8 @@ struct PracticeSpace: View {
                     } else if let card = practice.queue.first {
                         CardView(card: card, prompt: practice.prompt(card),
                                  answer: $answer, shown: shown, graded: graded, reading: reading != nil,
-                                 first: first, turns: turns, asking: asking != nil, offers: offers,
-                                 typing: $typing, check: check, ask: ask,
+                                 first: first, turns: turns, asking: asking != nil, offers: offers, term: $term,
+                                 typing: $typing, check: check, ask: ask, name: name,
                                  open: { go(card) })
                             .id("\(card.id)#\(practice.done)")
                             // A rated card lifts away softly and the next rises into its place, quick enough that
@@ -154,7 +156,7 @@ struct PracticeSpace: View {
     /// The tutor's offers beside its latest question: a case from a world he knows, once; the explanation after two
     /// tries, as the socratic-tutor skill allows.
     private var offers: [Move] {
-        guard let last = turns.last, last.move != .explain, !shown else { return [] }
+        guard let last = turns.last, [.narrower, .simpler].contains(last.move), !shown else { return [] }
         return (turns.contains { $0.move == .simpler } ? [] : [.simpler]) + (tries >= 2 ? [.explain] : [])
     }
 
@@ -163,10 +165,29 @@ struct PracticeSpace: View {
     /// shows the book's words and he rates himself, as before.
     private func check() {
         guard !shown, reading == nil, asking == nil, let card = practice.queue.first else { return }
+        if turns.last?.move == .bridge { return name(give: false) }
         let written = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !written.isEmpty else { if turns.isEmpty { reveal() }; return }
         if turns.isEmpty { first = written } else { turns[turns.count - 1].reply = written }
         typing = false
+        switch turns.last?.move {
+        case .simpler?: return bridge(card, reply: written)
+        case .breaks?:
+            // Where the case breaks is his to reason out, not graded. Then the idea again, with the case gone.
+            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3)) { turns.append(Turn(move: .again, say: Self.again)) }
+            answer = ""
+            Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }
+            return
+        default: label(card)
+        }
+    }
+
+    /// Meaning, not wording: his own explanation, now carrying the terms he named. Judged on whether it's right, never
+    /// on how close it sits to the author's sentence.
+    private static let again = "Now explain it again, using the terms you named."
+
+    /// Reads all he has written against the passage, and decides the tutor's next step from it.
+    private func label(_ card: Card) {
         let all = ([first] + turns.map(\.reply)).filter { !$0.isEmpty }.joined(separator: "\n")
         reading = Task {
             let g = await Gateway.shared.label(all, concept: card.concept ?? card.lead ?? card.cue, passage: card.answer)
@@ -176,11 +197,51 @@ struct PracticeSpace: View {
             if turns.isEmpty { withAnimation(.easeOut(duration: 0.2)) { graded = g } }
             guard case .model(let v, _, _) = g else { return reveal() }
             reached = v.showed
-            guard v.showed != .terms, turns.last?.move != .explain else { return reveal() }
+            // After an explanation or the bridge, the book's words come up whatever he wrote: the card comes back
+            // tomorrow, when he says it unhelped.
+            guard v.showed != .terms, ![.explain, .again].contains(turns.last?.move) else { return reveal() }
             tries += 1
             missing = v.missing
             ask(.narrower)
         }
+    }
+
+    /// From his reasoning in the familiar world to the book's terms: his own phrases, one at a time, each for him to
+    /// name. Nothing in his reply that maps to a term, and his reply is read like any other answer.
+    private func bridge(_ card: Card, reply: String) {
+        let world = turns.last?.world, question = turns.last?.say ?? card.cue
+        asking = Task {
+            let b = await Gateway.shared.bridge(concept: card.concept ?? card.lead ?? card.cue, question: question,
+                                                passage: card.answer, reply: reply, world: world)
+            guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
+            asking = nil
+            guard let b else { return label(card) }
+            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3)) { turns.append(b) }
+            term = ""
+            Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }
+        }
+    }
+
+    /// He names the book's term for the underlined phrase; code checks it against the book's words. After two wrong
+    /// tries Show Me gives it, set apart as given. Once every phrase has its term: where the case breaks, then the idea
+    /// again in the book's words.
+    private func name(give: Bool) {
+        guard var t = turns.last, t.move == .bridge, let i = t.glosses.firstIndex(where: { !$0.done }) else { return }
+        if give {
+            t.glosses[i].given = true
+            t.glosses[i].done = true
+        } else {
+            let typed = term.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !typed.isEmpty else { return }
+            if t.glosses[i].earns(typed) { t.glosses[i].done = true; t.glosses[i].named = typed } else { t.glosses[i].tried.append(typed) }
+        }
+        term = ""
+        withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.28)) { turns[turns.count - 1] = t }
+        guard !t.glosses.contains(where: { !$0.done }) else { return }
+        let next = t.breaks.isEmpty ? Turn(move: .again, say: Self.again) : Turn(move: .breaks, say: t.breaks)
+        withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3).delay(0.24)) { turns.append(next) }
+        answer = ""
+        Task { try? await Task.sleep(for: .milliseconds(420)); typing = true }
     }
 
     /// Asks the model for the tutor's next move. A reply that fails the checks gives way to the book's words.
@@ -195,7 +256,12 @@ struct PracticeSpace: View {
                                                passage: card.answer, said: said, missing: missing, world: world)
             guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
             asking = nil
-            guard let t else { return reveal() }
+            // No move that passes the checks: before the tutor's first question the book's words come up; after it,
+            // the question he has stays, with its field, rather than ending the card on him.
+            guard let t else {
+                if turns.isEmpty { reveal() } else { Task { try? await Task.sleep(for: .milliseconds(170)); typing = true } }
+                return
+            }
             withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3)) { turns.append(t) }
             answer = ""
             Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }
@@ -357,7 +423,7 @@ private struct KeptView: View {
             VStack(alignment: .leading, spacing: 20) {
                 // The key, as two swatches beside the section rather than a sentence under it.
                 HStack(spacing: 14) {
-                    swatch(.primary, "In the book\u{2019}s words")
+                    swatch(.primary, "In the book\u{2019}s terms")
                     swatch(.primary.opacity(0.3), "In your own")
                 }
                 .font(.system(size: 11)).foregroundStyle(.secondary)
@@ -379,7 +445,7 @@ private struct KeptView: View {
                     // A chapter not begun steps back, so the ones in progress lead.
                     .opacity(started ? 1 : 0.55)
                     .accessibilityElement(children: .combine)
-                    .accessibilityValue("\(r.terms) in the book\u{2019}s words, \(r.idea) in your own, of \(r.all)")
+                    .accessibilityValue("\(r.terms) in the book\u{2019}s terms, \(r.idea) in your own, of \(r.all)")
                 }
             }
         }
@@ -568,9 +634,12 @@ private struct CardView: View {
     var turns: [Turn] = []
     var asking = false
     var offers: [Move] = []
+    @Binding var term: String
     var typing: FocusState<Bool>.Binding
     let check: () -> Void
     let ask: (Move) -> Void
+    /// Names the bridge's current term; true gives it (Show Me).
+    let name: (Bool) -> Void
     let open: () -> Void
 
     private var color: Color {
@@ -603,14 +672,20 @@ private struct CardView: View {
                     // book's type, as a teacher writes in the margin of an essay.
                     mine(first).padding(.top, 24)
                     ForEach(Array(turns.enumerated()), id: \.offset) { i, t in
-                        said(t, now: i == turns.count - 1).padding(.top, 20)
-                            .transition(.opacity.combined(with: .offset(y: 6)))
-                        if i == turns.count - 1 && !shown && !asking {
-                            if !offers.isEmpty { offering.padding(.top, 8) }
-                            field(t.move == .explain ? "Now say it back in your own words" : "Your answer", lines: 2...8)
-                                .padding(.top, 16)
-                        } else if !t.reply.isEmpty {
-                            mine(t.reply).padding(.top, 16)
+                        if t.move == .bridge {
+                            bridge(t, now: i == turns.count - 1 && !shown).padding(.top, 16)
+                                .transition(.opacity.combined(with: .offset(y: 6)))
+                        } else {
+                            said(t, now: i == turns.count - 1).padding(.top, 20)
+                                .transition(.opacity.combined(with: .offset(y: 6)))
+                            if i == turns.count - 1 && !shown && !asking {
+                                if !offers.isEmpty { offering.padding(.top, 8) }
+                                field(t.move == .explain ? "Now say it back in your own words" : "Your answer", lines: 2...8)
+                                    .padding(.top, 16)
+                            } else if !t.reply.isEmpty, turns.indices.contains(i + 1) ? turns[i + 1].move != .bridge : true {
+                                // A reply the bridge glosses is drawn by the bridge, underlined, instead.
+                                mine(t.reply).padding(.top, 16)
+                            }
                         }
                     }
                 }
@@ -698,6 +773,77 @@ private struct CardView: View {
                 .foregroundStyle(now && !shown ? .primary : .secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// The bridge: his own reply from the familiar world, with the phrase being asked about underlined and each term he
+    /// has named written on the line after its phrase, in ink when he named it and grey when it was given. Under it one question
+    /// at a time; a wrong try is struck through, followed by one narrower question, and Show Me after two.
+    @ViewBuilder private func bridge(_ t: Turn, now: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 12) {
+                RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
+                Text(glossed(t, now: now)).font(.system(size: 15)).lineSpacing(3).textSelection(.enabled)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            if now, let i = t.glosses.firstIndex(where: { !$0.done }) {
+                let g = t.glosses[i]
+                Text(g.ask)
+                    .font(.system(size: 18, design: .serif)).tracking(-0.1).lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 20)
+                    .id("ask\(i)")
+                    .transition(.opacity.combined(with: .offset(y: 4)))
+                if let tried = g.tried.last {
+                    (Text("Not ") + Text(tried).strikethrough() + Text(". ") + Text(g.hint))
+                        .font(.system(size: 13)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 8)
+                        .id("hint\(i).\(g.tried.count)")
+                        .transition(.opacity)
+                }
+                if g.tried.count >= 2 {
+                    Button("Show Me") { name(true) }
+                        .buttonStyle(.link).font(.system(size: 12)).focusEffectDisabled()
+                        .padding(.top, 8)
+                }
+                HStack(spacing: 12) {
+                    RoundedRectangle(cornerRadius: 1.5).fill(color).frame(width: 3, height: 20)
+                    TextField("The book\u{2019}s term", text: $term)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 15, weight: .medium))
+                        .focused(typing)
+                        .onSubmit { name(false) }
+                }
+                .padding(.top, 16)
+            }
+        }
+    }
+
+    /// His reply as the bridge draws it: the phrase being asked about underlined in the meaning's colour, and each
+    /// named term on the same line right after its phrase (\u{201C}left over \u{2192} stock\u{201D}), the same size as
+    /// his words so the line keeps its rhythm.
+    private func glossed(_ t: Turn, now: Bool) -> AttributedString {
+        var out = AttributedString(t.say)
+        out.foregroundColor = .secondary
+        let current = now ? t.glosses.firstIndex { !$0.done } : nil
+        for (i, g) in t.glosses.enumerated() {
+            guard let r = out.range(of: g.phrase, options: [.caseInsensitive, .diacriticInsensitive]) else { continue }
+            if g.done {
+                out[r].foregroundColor = .primary
+                // Glued to the phrase's last word with no-break spaces, so the term never wraps away from it.
+                let word = (g.named ?? g.term).replacingOccurrences(of: " ", with: "\u{00A0}")
+                var term = AttributedString(word)
+                term.font = .system(size: 15, weight: .medium)
+                term.foregroundColor = g.given ? Color.secondary.opacity(0.7) : .primary
+                var arrow = AttributedString("\u{00A0}\u{2192}\u{00A0}")
+                arrow.foregroundColor = Color.secondary.opacity(0.6)
+                out.insert(arrow + term, at: r.upperBound)
+            } else if i == current {
+                out[r].foregroundColor = .primary
+                out[r].underlineStyle = Text.LineStyle(pattern: .solid, color: color)
+            }
+        }
+        return out
     }
 
     /// More help, only when he asks for it.
