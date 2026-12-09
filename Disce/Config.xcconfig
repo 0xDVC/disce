@@ -1,0 +1,4 @@
+// Built into the app: the Anthropic key, and the organisation ID that zero data retention was approved for.
+// Both live in Secrets.xcconfig beside this file, which is never committed (copy Secrets.example.xcconfig).
+// Without them the app builds and runs, and every AI job falls back to rating yourself.
+#include? "Secrets.xcconfig"
