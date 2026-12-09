@@ -238,6 +238,7 @@ final class ReaderModel {
     }
 
     func go(entry id: Int) {
+        practicing = false
         guard let e = contents.first(where: { $0.id == id }), e.id != currentEntry || e.spine != spine else { return }
         back = Position(spine: spine, offset: pdf == nil ? offset : page)
         backLabel = pageLabel
@@ -464,6 +465,7 @@ final class ReaderModel {
 
     /// Goes to a highlight's words and opens its card there.
     func go(mark h: Highlight) {
+        practicing = false
         back = Position(spine: spine, offset: offset)
         backLabel = pageLabel
         jumped = true
@@ -516,6 +518,7 @@ final class ReaderModel {
     }
 
     func go(bookmark b: Bookmark) {
+        practicing = false
         back = Position(spine: spine, offset: pdf == nil ? offset : page)
         backLabel = pageLabel
         jumped = true
@@ -615,6 +618,7 @@ final class ReaderModel {
     }
 
     func go(hit h: SearchHit) {
+        practicing = false
         markSearchStart()
         jumped = true
         currentHit = h.id
@@ -644,6 +648,7 @@ final class ReaderModel {
     }
 
     func go(jump j: PageJump) {
+        practicing = false
         markSearchStart()
         jumped = true
         if let pdfView, let p = pdf?.page(at: j.spine) {
