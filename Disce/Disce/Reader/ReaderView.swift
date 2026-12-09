@@ -567,11 +567,13 @@ struct NoteCard: View {
     let mark: Highlight
     @State private var note = ""
     @FocusState private var editing: Bool
+    @Namespace private var swatches
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 10) {
                 RoundedRectangle(cornerRadius: 1.5).fill(mark.meaning.color).frame(width: 3)
+                    .animation(.easeOut(duration: 0.16), value: mark.meaning)
                 Text(mark.text).font(.system(size: 14, design: .serif).italic()).lineLimit(4)
             }
             HStack(alignment: .top, spacing: 10) {
@@ -584,9 +586,15 @@ struct NoteCard: View {
             }
             HStack(spacing: 6) {
                 ForEach(Meaning.allCases) { m in
-                    Button { model.recolor(mark.id, m) } label: {
+                    // The ring slides to the meaning picked, as the colour changes on the page beside it.
+                    Button { withAnimation(.spring(duration: 0.25, bounce: 0)) { model.recolor(mark.id, m) } } label: {
                         Circle().fill(m.color).frame(width: 14, height: 14)
-                            .overlay(Circle().strokeBorder(.primary, lineWidth: m == mark.meaning ? 1.5 : 0).padding(-3))
+                            .overlay {
+                                if m == mark.meaning {
+                                    Circle().strokeBorder(.primary, lineWidth: 1.5).padding(-3)
+                                        .matchedGeometryEffect(id: "ring", in: swatches)
+                                }
+                            }
                             .frame(width: 24, height: 24).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).help(m.name)
