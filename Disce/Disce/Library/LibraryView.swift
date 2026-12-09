@@ -1,15 +1,25 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The library window: covers in a grid; drop an EPUB or PDF anywhere on it.
+/// The library window: the books he's reading on the turning shelf, then the rest on named shelves below, each book
+/// in one place only. Drop an EPUB or PDF anywhere on it.
 struct LibraryView: View {
     @State private var library = Library.shared
     @State private var dropping = false
     @Environment(\.openWindow) private var openWindow
 
-    /// The books he has read in, last read first.
-    private var read: [BookRecord] {
-        library.books.filter { $0.opened != nil }.sorted { $0.opened! > $1.opened! }
+    private func finished(_ b: BookRecord) -> Bool { (b.progress ?? 0) >= 1 }
+
+    /// The books he's in the middle of, last read first.
+    private var reading: [BookRecord] {
+        library.books.filter { $0.opened != nil && !finished($0) }.sorted { $0.opened! > $1.opened! }
+    }
+    private var done: [BookRecord] {
+        library.books.filter(finished).sorted { ($0.opened ?? $0.added) > ($1.opened ?? $1.added) }
+    }
+    /// Added but never opened, newest first.
+    private var unopened: [BookRecord] {
+        library.books.filter { $0.opened == nil }.sorted { $0.added > $1.added }
     }
 
     var body: some View {
@@ -22,22 +32,17 @@ struct LibraryView: View {
                 }
             } else {
                 ScrollView {
-                    if !read.isEmpty {
-                        OrbitShelf(books: read, cover: library.coverURL) { openWindow(value: $0) }
+                    if !reading.isEmpty {
+                        OrbitShelf(books: reading, cover: library.coverURL) { openWindow(value: $0) }
                             .padding(.top, 24)
                     }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 132, maximum: 160), spacing: 28)], spacing: 32) {
-                        ForEach(library.books) { book in
-                            BookTile(book: book, cover: library.coverURL(book))
-                                .onTapGesture(count: 2) { openWindow(value: book.id) }
-                                .contextMenu {
-                                    Button("Open") { openWindow(value: book.id) }
-                                    Button("Remove from Library", role: .destructive) { library.remove(book.id) }
-                                }
-                                .transition(.scale(scale: 0.95).combined(with: .opacity))
-                        }
+                    VStack(alignment: .leading, spacing: 44) {
+                        shelf("Not Started", unopened)
+                        shelf("Finished", done)
                     }
-                    .padding(32)
+                    .padding(.horizontal, 40)
+                    .padding(.top, reading.isEmpty ? 40 : 52)
+                    .padding(.bottom, 40)
                 }
             }
         }
@@ -67,6 +72,31 @@ struct LibraryView: View {
         } message: { Text(library.error ?? "") }
         .onAppear { library.opener = { openWindow(value: $0) } }
     }
+
+    /// A named shelf, as Books heads its rows: the name in the reading face, its count quiet beside it, then the
+    /// covers standing on one line. An empty shelf isn't shown.
+    @ViewBuilder private func shelf(_ name: String, _ books: [BookRecord]) -> some View {
+        if !books.isEmpty {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(name).font(.system(size: 22, design: .serif)).tracking(-0.2)
+                    Text("\(books.count)").font(.system(size: 13)).foregroundStyle(.tertiary).monospacedDigit()
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140, maximum: 140), spacing: 32, alignment: .top)],
+                          alignment: .leading, spacing: 32) {
+                    ForEach(books) { book in
+                        BookTile(book: book, cover: library.coverURL(book))
+                            .onTapGesture(count: 2) { openWindow(value: book.id) }
+                            .contextMenu {
+                                Button("Open") { openWindow(value: book.id) }
+                                Button("Remove from Library", role: .destructive) { library.remove(book.id) }
+                            }
+                            .transition(.scale(scale: 0.95).combined(with: .opacity))
+                    }
+                }
+            }
+        }
+    }
 }
 
 struct BookTile: View {
@@ -85,17 +115,54 @@ struct BookTile: View {
                         .overlay(Text(book.title).font(.system(size: 13, weight: .semibold, design: .serif)).multilineTextAlignment(.center).padding(10))
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-            .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
+            .bookCover()
             .frame(height: coverOnly ? nil : 200, alignment: .bottom)
             if !coverOnly {
             VStack(alignment: .leading, spacing: 2) {
                 Text(book.title).font(.system(size: 12, weight: .medium)).lineLimit(2)
-                Text(book.position == nil ? "New" : book.author).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                Text(book.author).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
             }
             }
         }
         .contentShape(Rectangle())
+    }
+}
+
+extension View {
+    /// A cover drawn as a book, the way Books draws one: the spine's crease down the left edge, square corners at the
+    /// spine and slightly rounded ones at the fore-edge, a hairline so a white cover still has an edge, and two
+    /// shadows, one tight where it touches the page and one soft below.
+    func bookCover() -> some View { modifier(BookCover()) }
+}
+
+private struct BookCover: ViewModifier {
+    private static let shape = UnevenRoundedRectangle(topLeadingRadius: 1.5, bottomLeadingRadius: 1.5,
+                                                       bottomTrailingRadius: 4, topTrailingRadius: 4, style: .continuous)
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                GeometryReader { g in
+                    // The crease: dark at the hinge, a thin catch of light, a shallow dip, then the flat board.
+                    LinearGradient(stops: [
+                        .init(color: .black.opacity(0.28), location: 0),
+                        .init(color: .black.opacity(0.06), location: 0.022),
+                        .init(color: .white.opacity(0.22), location: 0.036),
+                        .init(color: .white.opacity(0.04), location: 0.055),
+                        .init(color: .black.opacity(0.10), location: 0.07),
+                        .init(color: .clear, location: 0.12),
+                    ], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: g.size.width)
+                }
+                .allowsHitTesting(false)
+            }
+            // Light falls from above: the top of the board a touch brighter than the foot.
+            .overlay(LinearGradient(colors: [.white.opacity(0.06), .clear, .black.opacity(0.05)],
+                                    startPoint: .top, endPoint: .bottom).allowsHitTesting(false))
+            .clipShape(Self.shape)
+            .overlay(Self.shape.strokeBorder(.black.opacity(0.1), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.16), radius: 1.5, x: 0, y: 1)
+            .shadow(color: .black.opacity(0.18), radius: 12, x: 0, y: 8)
     }
 }
 
