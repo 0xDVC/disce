@@ -35,6 +35,44 @@ private let answer = "It sends less after something gets lost, like halving how 
 private let confirmed = ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr")
 
 struct GatewayTests {
+    @Test func `a short answer gets one narrower question, never the book's words or two questions`() async throws {
+        let ok = Fake(org: "org-zdr", reply: ["say": "When something gets lost, what does the sender change about how much it has out?", "quote": ""])
+        let t = try #require(await Gateway(config: confirmed, transport: ok).tutor(.narrower, concept: "Congestion window",
+            question: "What limits a TCP sender?", passage: passage, said: [answer], missing: "the window", world: nil))
+        #expect(t.move.help == .hint)
+        #expect(try json(#require(await ok.lastBody))["model"] as? String == "claude-sonnet-5-5")
+
+        // Four words running from the passage hand over the answer; two questions ask two things; a statement asks nothing.
+        for say in ["When a loss is detected, what happens?", "What is lost? And what does the sender do then?",
+                    "What passes between them, and what does the receiver do with it?",
+                    "Think about what happens to the window."] {
+            let bad = Fake(org: "org-zdr", reply: ["say": say, "quote": ""])
+            #expect(await Gateway(config: confirmed, transport: bad).tutor(.narrower, concept: "c", question: "q",
+                passage: passage, said: [answer], missing: "", world: nil) == nil)
+        }
+    }
+
+    @Test func `a simpler case names its world, and an explanation must rest on the book's own words`() async throws {
+        let world = Fake(org: "org-zdr", reply: ["say": "You text a friend and the ticks stop turning blue. What do you do with your next messages?", "quote": ""])
+        let t = try #require(await Gateway(config: confirmed, transport: world).tutor(.simpler, concept: "c", question: "q",
+            passage: passage, said: [answer], missing: "", world: "messaging apps"))
+        #expect(t.world == "messaging apps")
+        let sent = try json(#require(await world.lastBody))
+        #expect(((sent["messages"] as? [[String: Any]])?.first?["content"] as? String ?? "").contains("World: messaging apps"))
+
+        let made = Fake(org: "org-zdr", reply: ["say": "On a loss the sender cuts what it has in flight by half.", "quote": "the sender doubles its window"])
+        #expect(await Gateway(config: confirmed, transport: made).tutor(.explain, concept: "c", question: "q",
+            passage: passage, said: [answer], missing: "", world: nil) == nil)
+        let real = Fake(org: "org-zdr", reply: ["say": "On a loss the sender cuts what it has in flight by half.", "quote": "the sender halves its congestion window"])
+        #expect(await Gateway(config: confirmed, transport: real).tutor(.explain, concept: "c", question: "q",
+            passage: passage, said: [answer], missing: "", world: nil)?.quote == "the sender halves its congestion window")
+    }
+
+    @Test func `worlds keep Neil's order until one has led him to the terms`() {
+        #expect(Worlds.ranked([:]) == Worlds.start)
+        #expect(Worlds.ranked(["football": 2, "building software": 1]) == ["football", "building software", "messaging apps"])
+    }
+
     @Test func `nothing about the book is sent until the key's account is the zero-retention one`() async {
         // No confirmed account: nothing at all goes out.
         let none = Fake(org: "org-zdr")

@@ -88,14 +88,26 @@ final class Practice {
         loaded = true
     }
 
-    /// Rates the card showing. A miss comes back three cards later in the same session.
-    func answer(_ r: Rating, seconds: Double, graded: Graded? = nil) {
+    /// Rates the card showing, by his cold answer. A miss comes back three cards later in the same session, unless
+    /// the tutor already worked it with him: then it comes back tomorrow, after a night, not while it's still in front
+    /// of him.
+    func answer(_ r: Rating, seconds: Double, graded: Graded? = nil, tutored: [Turn] = [], reached: Showed? = nil) {
         guard let c = queue.first else { return }
         record(c, r, seconds: seconds, help: shownInSession.contains(c.id) ? .shown : .none, graded: graded)
+        if !tutored.isEmpty {
+            var data: [String: Any] = ["moves": tutored.map { t -> [String: String] in
+                var m = ["move": t.move.rawValue, "say": t.say, "reply": t.reply]
+                if !t.quote.isEmpty { m["quote"] = t.quote }
+                return m
+            }]
+            if let world = tutored.first(where: { $0.move == .simpler })?.world { data["world"] = world }
+            if let reached { data["reached"] = reached.rawValue }
+            log.add(.tutored, book: c.book, at: c.position, ref: c.id, data: data)
+        }
         shownInSession.insert(c.id)
         queue.removeFirst()
         done += 1
-        if r == .missed {
+        if r == .missed, tutored.isEmpty {
             queue.insert(c, at: min(3, queue.count))
             total += 1
         }
@@ -127,10 +139,14 @@ final class Practice {
     /// The rung a concept has earned so far, for showing progress: one never answered is still new.
     func earned(_ c: Card) -> Int { memories[c.id] == nil ? 0 : rung(c) }
 
-    /// What to do with a card: once he has the book's terms, an author's idea asks for them and for where it stops working.
+    /// What to do with a card: once he has the book's terms, an author's idea asks where it stops working.
     func prompt(_ c: Card) -> String {
-        guard [.box, .highlight(.key), .concept].contains(c.source), rung(c) >= 2 else { return c.prompt }
-        return "Say it in the book\u{2019}s terms, then where it stops working."
+        guard rung(c) >= 2 else { return c.prompt }
+        switch c.source {
+        case .concept: return "Say it in the book\u{2019}s terms, then where it stops working."
+        case .box, .highlight(.key): return "Where does it stop working?"
+        default: return c.prompt
+        }
     }
 
     /// Days until a card would come back after each rating: shown on the rating buttons' help.
@@ -175,7 +191,7 @@ final class Practice {
             }
             // Concepts are written a chapter ahead; practice asks only about what he has reached.
             let reached = ConceptWriter.concepts(concepts, book: r.id).filter { c in r.position.map { c.spine <= $0.spine } ?? false }
-            out += Deck.concepts(book: r.id, reached, besides: out)
+            out = Array(out[..<first]) + Deck.concepts(book: r.id, reached, besides: Array(out[first...]))
             out[first...].sort { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
         }
         return out

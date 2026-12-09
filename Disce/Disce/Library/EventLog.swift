@@ -18,6 +18,9 @@ final class EventLog {
         case searched, lookedUp
         /// A practice card answered: `ref` is the card, `data` its rating and the help seen before it, `seconds` the time it took.
         case answered
+        /// The tutor worked a card with him after his cold answer: `ref` is the card, `data` each move and what he
+        /// wrote back, the world a simpler case used, and what his writing reached in the end.
+        case tutored
         /// A chapter recalled in his own words at its end: `data` has the entry, the words, and how many of its ideas he had.
         case recalled
     }
@@ -107,6 +110,23 @@ final class EventLog {
                               book: String(cString: sqlite3_column_text(stmt, 1)), card: String(cString: ref),
                               rating: r, seconds: sqlite3_column_double(stmt, 4),
                               help: sqlite3_column_text(stmt, 5).flatMap { Help(rawValue: String(cString: $0)) } ?? .none))
+        }
+        return out
+    }
+
+    /// How often each familiar world's case led him on to the book's terms: what orders the worlds.
+    func worlds() -> [String: Int] {
+        var stmt: OpaquePointer?
+        sqlite3_prepare_v2(db, """
+            SELECT json_extract(data, '$.world'), count(*) FROM event
+            WHERE kind = 'tutored' AND json_extract(data, '$.world') IS NOT NULL AND json_extract(data, '$.reached') = 'terms'
+            GROUP BY 1
+            """, -1, &stmt, nil)
+        defer { sqlite3_finalize(stmt) }
+        var out: [String: Int] = [:]
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let w = sqlite3_column_text(stmt, 0) else { continue }
+            out[String(cString: w)] = Int(sqlite3_column_int64(stmt, 1))
         }
         return out
     }
