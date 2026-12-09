@@ -248,7 +248,15 @@ function setHighlights(list) {
   }
 }
 /* A range's or an element's box, in the page's coordinates. */
-const box = r => { const b = r.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; };
+/* Where words sit on this page: the union of their line boxes, leaving out empty boxes and any on the pages either
+   side (a triple-click's range runs on into the next page's first paragraph, laid out off screen). */
+const box = r => {
+  const q = [...r.getClientRects()].filter(x => x.width > 1 && x.height > 1
+    && x.right > 0 && x.left < innerWidth && x.bottom > 0 && x.top < innerHeight);
+  if (!q.length) { const b = r.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; }
+  const l = Math.min(...q.map(x => x.left)), t = Math.min(...q.map(x => x.top));
+  return [l, t, Math.max(...q.map(x => x.right)) - l, Math.max(...q.map(x => x.bottom)) - t];
+};
 
 T.start = o => {
   S = o.settings; apply();

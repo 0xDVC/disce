@@ -132,9 +132,15 @@ final class ReaderModel {
             if let old = oldValue, old != openMark, let h = mark(old.id), h.note != noteAtOpen {
                 logEvent(.noted, at: Position(spine: h.spine, offset: h.start), ref: h.id, ["note": h.note])
             }
-            if openMark != oldValue { noteAtOpen = openMark.flatMap { mark($0.id)?.note } }
+            if openMark != oldValue { noteAtOpen = openMark.flatMap { mark($0.id)?.note }; asking = false }
         }
     }
+    /// The open card shows Ask instead of the note. Any way the card closes ends it.
+    var asking = false
+    /// Each passage's questions this session and the book's answers, kept while the book is open.
+    private(set) var talks: [UUID: [AskTurn]] = [:]
+    /// The passage whose answer is on its way.
+    private(set) var thinking: UUID?
     @ObservationIgnored private var noteAtOpen: String?
     /// The note whose marker was clicked, shown in a card under the marker.
     var footnote: Footnote?
@@ -467,7 +473,7 @@ final class ReaderModel {
 
     // MARK: - Highlights
 
-    func mark(_ meaning: Meaning, openNote: Bool = false) {
+    func mark(_ meaning: Meaning, openNote: Bool = false, ask: Bool = false) {
         guard let s = selection else { return }
         let first = s.spine ?? spine
         let h = Highlight(spine: first, start: s.start, end: s.end, endSpine: s.endSpine == first ? nil : s.endSpine,
@@ -481,10 +487,63 @@ final class ReaderModel {
         selection = nil
         call("clearSelection")
         pdfView?.clearSelection()
-        if openNote {
+        if openNote || ask {
             markRect = s.rect
             openMark = MarkRef(id: h.id)
+            asking = ask
         }
+    }
+
+    // MARK: - Ask
+
+    /// Asks the book about the open card's passage. His question shows at once; the answer follows, resting on the
+    /// book's words around it.
+    func ask(_ depth: Depth, _ question: String) {
+        guard let ref = openMark, let h = mark(ref.id), thinking == nil else { return }
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        let before = talks[h.id] ?? []
+        talks[h.id, default: []].append(AskTurn(depth: depth, question: q))
+        thinking = h.id
+        let around = context(h)
+        Task {
+            let t = await Gateway.shared.ask(depth, question: q, selected: h.text, around: around, before: before)
+            thinking = nil
+            guard var turns = talks[h.id], !turns.isEmpty else { return }
+            turns[turns.count - 1] = t ?? AskTurn(depth: depth, question: q, failed: true)
+            talks[h.id] = turns
+            guard let t else { return }
+            logEvent(.asked, at: Position(spine: h.spine, offset: h.start), ref: h.id,
+                     ["depth": depth.rawValue, "question": q, "answer": t.answer, "quotes": t.cites.map(\.quote),
+                      "beyond": t.beyond, "model": Gateway.Tier.live.model, "retention": Gateway.shared.config.retention])
+        }
+    }
+
+    /// What he understood, in his own words, kept as the passage's note. The answers themselves are never kept.
+    func keep(_ understood: String) {
+        guard let ref = openMark, let h = mark(ref.id) else { return }
+        let words = understood.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return }
+        setNote(h.id, h.note.isEmpty ? words : h.note + "\n" + words)
+        openMark = nil
+    }
+
+    /// Goes to the book's words an answer rests on, and lights them there.
+    func go(_ cite: Cite) {
+        openMark = nil
+        go(place: Position(spine: cite.spine, offset: cite.offset), spot: cite.quote)
+    }
+
+    /// The book around a passage, all Ask sends: the paragraphs of its own chapter file nearest it, or for a PDF the
+    /// pages nearest its page.
+    private func context(_ h: Highlight) -> [Passage] {
+        if let epub {
+            let all = epub.passages(h.spine..<(h.spine + 1))
+            return Grounding.around(all, at: all.lastIndex { $0.start <= h.start } ?? 0)
+        }
+        guard let pdf else { return [] }
+        let all = pdfPassages(pdf, title: record.title, pages: max(0, h.spine - 2)..<(h.spine + 3))
+        return Grounding.around(all, at: all.firstIndex { $0.spine >= h.spine } ?? 0)
     }
 
     func mark(_ id: UUID) -> Highlight? { marks.first { $0.id == id } }

@@ -1,0 +1,140 @@
+import Foundation
+
+/// How far Ask goes, and he chooses: a simple case, a hint, the whole explanation, or an answer to his own question.
+/// From the core doc's rule: hints before answers, and nothing skips ahead on its own.
+nonisolated enum Depth: String, Codable, Sendable {
+    case question, simpler, hint, explain
+
+    /// What he asked, as it stands in the exchange.
+    var asked: String {
+        switch self {
+        case .question: ""
+        case .simpler: "Walk me through a simple case"
+        case .hint: "Give me a hint"
+        case .explain: "Explain it"
+        }
+    }
+}
+
+/// Words of the book an answer rests on, found word for word in the text it was given, with their place.
+nonisolated struct Cite: Codable, Sendable, Hashable {
+    let quote: String
+    let spine: Int
+    let offset: Int
+    let page: String?
+}
+
+/// One question about a passage and the book's answer to it.
+nonisolated struct AskTurn: Identifiable, Sendable, Equatable {
+    let id = UUID()
+    let depth: Depth
+    let question: String
+    var answer = ""
+    var cites: [Cite] = []
+    /// General knowledge that makes the book's point clearer, always kept apart from the book's own answer.
+    var beyond = ""
+    /// The model couldn't be used or its reply failed the checks.
+    var failed = false
+}
+
+nonisolated extension Grounding {
+    /// The longest stretch of book Ask sends: the selected words' surroundings, well inside one request.
+    static let askText = 9_000
+
+    /// The passages around `i`, nearest first in both directions, kept in reading order, until `most` characters.
+    static func around(_ passages: [Passage], at i: Int, most: Int = askText) -> [Passage] {
+        guard passages.indices.contains(i) else { return [] }
+        var lo = i, hi = i, size = passages[i].text.count
+        while true {
+            let grew = size
+            if hi + 1 < passages.count, size + passages[hi + 1].text.count <= most { hi += 1; size += passages[hi].text.count }
+            if lo > 0, size + passages[lo - 1].text.count <= most { lo -= 1; size += passages[lo].text.count }
+            if size == grew { break }
+        }
+        return Array(passages[lo...hi])
+    }
+
+    /// The model's answer, kept only when it rests on the book: every quote is found word for word in a passage it was
+    /// given (and the ones that aren't are dropped), at least one is left, and the answer is the length asked for.
+    static func ask(_ data: Data, depth: Depth, passages: [(text: String, at: Passage)]) -> (answer: String, cites: [Cite], beyond: String)? {
+        struct Filled: Decodable { let answer: String; let quotes: [String]; let beyond: String }
+        guard let f = try? JSONDecoder().decode(Filled.self, from: data) else { return nil }
+        let answer = f.answer.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let most = switch depth { case .hint: 40; case .explain: 140; default: 110 }
+        guard (3...most).contains(answer.split(separator: " ").count) else { return nil }
+        var cites: [Cite] = []
+        for q in f.quotes.prefix(3) {
+            guard let p = passages.first(where: { quoted(q, in: $0.text) }) else { continue }
+            let r = locate(q, in: p.at.text)
+            let cite = Cite(quote: squash(q).trimmingCharacters(in: CharacterSet(charactersIn: "\"\u{201C}\u{201D} ")),
+                            spine: p.at.spine, offset: p.at.start + (r?.location ?? 0), page: p.at.page)
+            if !cites.contains(where: { $0.quote == cite.quote }) { cites.append(cite) }
+        }
+        guard !cites.isEmpty else { return nil }
+        let beyond = squash(f.beyond)
+        return (answer, cites, beyond.split(separator: " ").count <= 70 ? beyond : "")
+    }
+}
+
+extension Gateway {
+    nonisolated static let askForm = Form(name: "ask_answer", description: "An answer from the book.", schema: Data("""
+        {"type": "object", "required": ["answer", "quotes", "beyond"], "additionalProperties": false,
+         "properties": {
+           "answer": {"type": "string", "description": "The answer, from the BOOK TEXT only."},
+           "quotes": {"type": "array", "items": {"type": "string"},
+                      "description": "One to three stretches copied exactly from the BOOK TEXT that the answer rests on."},
+           "beyond": {"type": "string", "description": "General knowledge beyond the book, tied to its point; usually empty."}}}
+        """.utf8))
+
+    /// The book leads: the answer comes from the text around his passage, as its author means it. Anything from
+    /// outside the book is kept apart and labelled. From Neil: \u{201C}relative to the content of the book first before
+    /// info on the web\u{201D}, and \u{201C}what you're trying to read is the book\u{201D}.
+    nonisolated static let askRules = """
+        You help one learner understand a passage he selected in the book he is reading. The book leads: answer from \
+        the BOOK TEXT given, the way its author means it, not from what you know of the subject.
+        - "quotes": one to three short stretches, each at most 30 words, copied exactly from the BOOK TEXT, that \
+        your answer rests on. Where the answer uses them, put the same words inside \u{201C}curly quotes\u{201D}.
+        - "beyond": only when something outside the book makes the book's point clearer (a term the book assumes, \
+        a real case), one or two sentences of general knowledge, tied to what the book says. If the world disagrees \
+        with the book or has moved past it, say so here. Otherwise leave it empty. Never put outside knowledge in "answer".
+        Depth:
+        - "question": answer his question directly, at most 90 words.
+        - "simpler": walk him through the passage's idea in one simple, concrete case from everyday life, at most 90 \
+        words. Do not restate the passage.
+        - "hint": ONE sentence pointing at what to notice in the passage, without explaining it, at most 30 words. \
+        Its quote is the words to notice.
+        - "explain": explain the passage plainly, as the author means it, at most 120 words.
+        Never praise and never say \u{201C}great question\u{201D}. Plain text, no markdown.
+        """
+
+    /// The book's answer to a question about his passage, or nil when the model can't be used or its reply fails
+    /// the checks twice.
+    func ask(_ depth: Depth, question: String, selected: String, around: [Passage], before: [AskTurn]) async -> AskTurn? {
+        let book = around.map { (text: Self.shown($0, in: around), at: $0) }
+        let earlier = before.filter { !$0.failed }.map { "He asked: \($0.question)\nYou answered: \($0.answer)" }.joined(separator: "\n\n")
+        let text = """
+            Depth: \(depth.rawValue)
+
+            BOOK TEXT (\(around.first?.chapter ?? "the book")):
+            \(book.map(\.text).joined(separator: "\n\n"))
+
+            HIS PASSAGE:
+            \(squash(selected))
+            \(earlier.isEmpty ? "" : "\nEARLIER, ABOUT THIS PASSAGE:\n\(earlier)\n")
+            HIS QUESTION: \(question)
+            """
+        for _ in 0..<2 {
+            guard let data = try? await fill(Self.askForm, tier: .live, system: Self.askRules, text: text) else { return nil }
+            if let a = Grounding.ask(data, depth: depth, passages: book) {
+                return AskTurn(depth: depth, question: question, answer: a.answer, cites: a.cites, beyond: a.beyond)
+            }
+        }
+        return nil
+    }
+
+    /// A passage as the model reads it: one line, and a PDF page's line-end hyphens mended by the words around it.
+    nonisolated static func shown(_ p: Passage, in all: [Passage]) -> String {
+        guard p.text.contains("-\n") || p.text.contains("- ") else { return squash(p.text) }
+        return Grounding.mend(p.text, words: Grounding.vocabulary(all.map(\.text).joined(separator: " ")))
+    }
+}

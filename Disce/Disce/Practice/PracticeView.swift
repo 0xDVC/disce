@@ -963,7 +963,7 @@ private struct Soft: ViewModifier {
 
 /// A band of light passing over waiting text, so a few seconds of waiting reads as work going on, not a freeze.
 /// It stops the moment the text goes; with Reduce Motion the text stays still.
-private struct Shimmer: ViewModifier {
+struct Shimmer: ViewModifier {
     @State private var t: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduce
 
@@ -984,7 +984,7 @@ private struct Shimmer: ViewModifier {
     }
 }
 
-private struct Rising: ViewModifier {
+struct Rising: ViewModifier {
     @State private var elapsed = 0.0
     @Environment(\.accessibilityReduceMotion) private var reduce
 
