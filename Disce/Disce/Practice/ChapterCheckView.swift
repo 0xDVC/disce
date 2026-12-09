@@ -66,14 +66,15 @@ struct Takeover<Content: View>: View {
 
     var body: some View {
         ZStack {
-            Rectangle().fill(.regularMaterial).opacity(stage >= 1 ? 1 : 0)
-            background.opacity(stage >= 2 ? 1 : 0)
+            // The frost and paper reach under the sidebar; the content stays beside it.
+            Rectangle().fill(.regularMaterial).opacity(stage >= 1 ? 1 : 0).ignoresSafeArea()
+            background.opacity(stage >= 2 ? 1 : 0).ignoresSafeArea()
             content(stage >= 4)
                 .scaleEffect(reduce ? 1 : (stage >= 3 ? 1 : leaving ? LEAVE.lift : QUESTION.fromScale))
                 .blur(radius: reduce || stage >= 3 ? 0 : QUESTION.fromBlur)
                 .opacity(stage >= 3 ? 1 : 0)
         }
-        .ignoresSafeArea()
+        .ignoresSafeArea(edges: .vertical)
         .preferredColorScheme(dark ? .dark : .light)
         .task { await arrive() }
         // However it goes (Later, Done, or a place chosen in Contents), the page is never left behind.

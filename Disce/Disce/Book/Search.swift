@@ -169,7 +169,10 @@ nonisolated func printedPageLabels(_ pdf: PDFDocument) -> [String?] {
         if let first = lines.first, let last = lines.last { edges[i] = first + "\n" + last }
     }
     guard let offset = printedPageOffset(edges), offset > 0 else { return own }
-    return (0..<n).map { $0 + 1 - offset >= 1 ? String($0 + 1 - offset) : nil }
+    return (0..<n).map { (i: Int) -> String? in
+        let printed = i + 1 - offset
+        return printed >= 1 ? String(printed) : nil
+    }
 }
 
 /// How many pages come before printed page 1, from the first and last lines of sampled pages (keyed by page index):

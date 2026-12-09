@@ -276,8 +276,8 @@ final class ReaderModel {
         }
     }
 
-    func next() { if let pdfView { pdfView.goToNextPage(nil) } else { call("next") } }
-    func previous() { if let pdfView { pdfView.goToPreviousPage(nil) } else { call("prev") } }
+    func next() { if let pdf = pdfView as? PagedPDFView { pdf.turn(1) } else { call("next") } }
+    func previous() { if let pdf = pdfView as? PagedPDFView { pdf.turn(-1) } else { call("prev") } }
 
     /// A link inside the book: another file of the spine, maybe a spot in it.
     func follow(_ url: URL) {
@@ -421,7 +421,9 @@ final class ReaderModel {
             lost.formUnion((m["lost"] as? [String] ?? []).compactMap(UUID.init))
             if !fixes.isEmpty { saveMarks(redraw: false); saveBookmarks() }
         case "deselect":
+            // A click on the page, away from any words or card, puts away whatever was open on it.
             selection = nil
+            openMark = nil
             footnote = nil
             if figure != nil { closeFigure() }
         default:
@@ -825,7 +827,11 @@ final class ReaderModel {
     @ObservationIgnored private var opened = false
     /// The next page report comes from a jump (contents, search, a link, Back), not from reading on.
     /// True at first, so opening a book never counts as finishing a section.
-    @ObservationIgnored private var jumped = true
+    @ObservationIgnored private var jumped = true {
+        // A jump ends the spell of reading where he was: the pages between here and there weren't read, and
+        // practice asks only about what was. The next page report starts a new spell at the place jumped to.
+        didSet { if jumped, !oldValue, windowActive, !closed, let s = clock.stop(.now) { logSpell(s) } }
+    }
 
     private var here: Position { Position(spine: spine, offset: pdf == nil ? offset : 0) }
 
@@ -1074,7 +1080,7 @@ final class ReaderModel {
         }
         selection = nil
         guard let page = v.page(for: p, nearest: false), let hit = page.annotation(at: v.convert(p, to: page)),
-              let id = pdfMarks.first(where: { $0.value.contains { $0 === hit } })?.key else { return }
+              let id = pdfMarks.first(where: { $0.value.contains { $0 === hit } })?.key else { openMark = nil; return }
         // The card hangs from the line clicked, which matters when a highlight runs over two pages.
         markRect = pdfRect(hit)
         openMark = MarkRef(id: id)

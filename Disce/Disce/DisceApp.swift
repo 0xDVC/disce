@@ -23,9 +23,21 @@ struct DisceApp: App {
         WindowGroup("Book", for: String.self) { $id in
             if let id, let record = Library.shared.record(id) {
                 ReaderWindow(record: record)
+            } else {
+                Gone()
             }
         }
         .defaultSize(width: 1180, height: 800)
+    }
+}
+
+/// A window macOS restored for a book no longer in the library: it closes, and the library opens in its place.
+private struct Gone: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Color.clear.onAppear { openWindow(id: "library"); dismiss() }
     }
 }
 
@@ -48,9 +60,11 @@ struct ReaderWindow: View {
             } else if let failure {
                 ContentUnavailableView("Can\u{2019}t Open Book", systemImage: "exclamationmark.triangle", description: Text(failure))
             } else {
-                ProgressView()
+                // Blank paper while the book is read, so the page arrives into the window rather than after a spinner.
+                ReaderSettings.saved.theme.background
             }
         }
+        .animation(.easeOut(duration: 0.25), value: model != nil)
         .frame(minWidth: 640, minHeight: 480)
         .task {
             do {

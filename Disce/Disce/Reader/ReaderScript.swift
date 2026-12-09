@@ -20,12 +20,19 @@ const step = () => window.innerWidth + GAP;
 function sheet() {
   const font = S.serif ? 'ui-serif, "New York", Georgia, serif' : '-apple-system, BlinkMacSystemFont, system-ui, sans-serif';
   const cols = S.layout === 'two' && window.innerWidth >= 700 ? 2 : 1;
-  css.textContent = `
+  css.textContent = `@namespace epub "http://www.idpf.org/2007/ops";
   html{background:${S.bg}!important;color:${S.fg}!important;font-size:${S.size}px!important;-webkit-text-size-adjust:none}
   body{margin:0!important;color:${S.fg}!important;background:transparent!important;font-size:${S.size}px!important;line-height:${S.lh}!important;
     font-family:${font}!important;text-align:justify;-webkit-hyphens:auto;hyphens:auto;widows:2;orphans:2;-webkit-font-smoothing:antialiased}
   body :is(p,li,dd,dt,blockquote,td,th,span,div,em,i,b,strong,samp,cite,small,sup,sub,h1,h2,h3,h4,h5,h6,figcaption){font-family:inherit!important;color:inherit!important}
   body p{line-height:inherit!important}
+  /* Headings set ragged and whole, broken evenly: justified, a short line of big words opens rivers. A book that
+     centres its headings still does; this only stands in for the body's justify. */
+  :where(h1,h2,h3,h4,h5,h6){text-align:start}
+  body :is(h1,h2,h3,h4,h5,h6){-webkit-hyphens:manual!important;hyphens:manual!important;text-wrap:balance}
+  /* A footnote kept beside its marker opens in place, as in Books, so the page doesn't read it a second time. */
+  aside:is([epub|type~="footnote"],[epub|type~="endnote"],[epub|type~="rearnote"],[epub\\:type~="footnote"],
+    [epub\\:type~="endnote"],[role~="doc-footnote"],[role~="doc-endnote"]){display:none!important}
   body a,body a *{color:inherit!important;text-decoration:none}
   body :is(sup,.en-ref,[role~="doc-noteref"]) a,body a[role~="doc-noteref"],body sup a *{color:${S.link}!important}
   img,svg,video{max-width:100%!important;height:auto;max-height:${paged() ? 'calc(100vh - 2em)' : '80vh'}!important;object-fit:contain;break-inside:avoid}
@@ -53,6 +60,13 @@ function texts() {
 function nodeAt(o) {
   let t = 0; const a = texts();
   for (const n of a) { if (t + n.length > o) return [n, o - t]; t += n.length; }
+  const l = a[a.length - 1]; return l ? [l, l.length] : null;
+}
+/* Where words end: at the end of the text they end in, never the start of the next. A paragraph's end is also the
+   start of whatever follows it, and a figure there would otherwise be taken into the highlight and painted. */
+function nodeEnd(o) {
+  let t = 0; const a = texts();
+  for (const n of a) { if (n.length && t + n.length >= o) return [n, o - t]; t += n.length; }
   const l = a[a.length - 1]; return l ? [l, l.length] : null;
 }
 function offsetOf(node, off) {
@@ -237,7 +251,7 @@ function anchor(list, full) {
 /* Highlights: drawn over the text with named highlight registries, one per meaning. */
 const reg = {};
 if (window.Highlight && CSS.highlights) for (const c of ['key', 'question', 'example', 'disagree']) { reg[c] = new Highlight(); CSS.highlights.set('hl-' + c, reg[c]); }
-function rangeFor(a, b) { const p = nodeAt(a), q = nodeAt(b); if (!p || !q) return null; const r = document.createRange(); r.setStart(p[0], p[1]); r.setEnd(q[0], q[1]); return r; }
+function rangeFor(a, b) { const p = nodeAt(a), q = nodeEnd(b); if (!p || !q) return null; const r = document.createRange(); r.setStart(p[0], p[1]); r.setEnd(q[0], q[1]); return r; }
 function setHighlights(list) {
   hlRanges = []; Object.values(reg).forEach(h => h.clear());
   anchor(list, fullText());

@@ -10,6 +10,26 @@ private func card(_ id: String, _ spine: Int = 0) -> Card {
 }
 
 struct PracticeTests {
+    @Test("practice asks only about places a spell of real reading passed over, not ones skimmed or skipped to")
+    func readingGate() {
+        let p = { (s: Int, o: Int) in Position(spine: s, offset: o) }
+        // Read 5,000 characters of file 2 in five minutes; flicked through 40,000 characters of file 3 in ten seconds.
+        let epub = Reading([.init(from: p(2, 1_000), to: p(2, 6_000), seconds: 300),
+                            .init(from: p(3, 0), to: p(3, 40_000), seconds: 10)], pdf: false)
+        #expect(epub.has(p(2, 3_000)))
+        #expect(epub.has(p(2, 8_000)))        // on the last page of the spell, which starts at 6,000
+        #expect(!epub.has(p(2, 500)))          // before he started
+        #expect(!epub.has(p(2, 9_000)))        // past where he stopped
+        #expect(!epub.has(p(3, 20_000)))       // skimmed
+        #expect(!epub.has(p(7, 0)))            // never reached
+        // PDF pages 10 to 12 over a minute and a half; pages 20 to 60 in twenty seconds.
+        let pdf = Reading([.init(from: p(10, 0), to: p(12, 0), seconds: 90),
+                           .init(from: p(20, 0), to: p(60, 0), seconds: 20)], pdf: true)
+        #expect(pdf.has(p(12, 400)))
+        #expect(!pdf.has(p(13, 0)))
+        #expect(!pdf.has(p(40, 0)))
+    }
+
     @Test func `new cards come from nearest his place: just read, then further back, then ahead`() {
         func at(_ id: String, _ spine: Int, _ offset: Int) -> Card {
             Card(id: id, book: "b", source: .concept, context: "", cue: "", prompt: "", answer: "", lead: nil, note: nil,

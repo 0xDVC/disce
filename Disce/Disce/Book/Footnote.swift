@@ -37,6 +37,8 @@ nonisolated extension EPUBBook {
         if !marker.isEmpty, text.hasPrefix(marker) { text = text.dropFirst(marker.count).drop { ".):] ".contains($0) } }
         while let last = text.last, "\u{21A9}\u{FE0E} ".contains(last) { text = text.dropLast() }
         guard !text.isEmpty, text.count <= 3000 else { return nil }
-        return Footnote(marker: marker, text: String(text), spine: spine.firstIndex(of: path), id: id)
+        // A note in an aside beside its marker is hidden on the page (the reader's sheet), so there's nowhere to go.
+        let inPlace = path == source && chain.contains { $0.name == "aside" && isNote($0) }
+        return Footnote(marker: marker, text: String(text), spine: inPlace ? nil : spine.firstIndex(of: path), id: id)
     }
 }
