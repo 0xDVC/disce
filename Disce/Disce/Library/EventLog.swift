@@ -93,13 +93,16 @@ final class EventLog {
         let rating: Rating
         let seconds: Double
         var help: Help = .none
+        /// For a rung 3 card: the new case he was asked to apply the idea to.
+        var asked: String? = nil
     }
 
     /// Every practice answer in every book, oldest first: the evidence card memories are rebuilt from.
     func answers() -> [Answer] {
         var stmt: OpaquePointer?
         sqlite3_prepare_v2(db, """
-            SELECT at, book, ref, json_extract(data, '$.rating'), coalesce(seconds, 0), json_extract(data, '$.help') FROM event
+            SELECT at, book, ref, json_extract(data, '$.rating'), coalesce(seconds, 0), json_extract(data, '$.help'),
+                   json_extract(data, '$.case') FROM event
             WHERE kind = 'answered' ORDER BY at, id
             """, -1, &stmt, nil)
         defer { sqlite3_finalize(stmt) }
@@ -109,7 +112,8 @@ final class EventLog {
             out.append(Answer(at: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0)),
                               book: String(cString: sqlite3_column_text(stmt, 1)), card: String(cString: ref),
                               rating: r, seconds: sqlite3_column_double(stmt, 4),
-                              help: sqlite3_column_text(stmt, 5).flatMap { Help(rawValue: String(cString: $0)) } ?? .none))
+                              help: sqlite3_column_text(stmt, 5).flatMap { Help(rawValue: String(cString: $0)) } ?? .none,
+                              asked: sqlite3_column_text(stmt, 6).map { String(cString: $0) }))
         }
         return out
     }

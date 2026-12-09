@@ -26,6 +26,9 @@ struct PracticeSpace: View {
     @State private var asking: Task<Void, Never>?
     /// Cold answers already in the book's terms this session: every third, from the first, gets pushed back on.
     @State private var rightCold = 0
+    /// At rung 2 and up, a concept is asked through a case the book doesn't give, found when the card comes up.
+    @State private var novel: String?
+    @State private var finding = false
     /// The book's term he's typing for the underlined phrase, in the bridge.
     @State private var term = ""
     @FocusState private var typing: Bool
@@ -49,7 +52,8 @@ struct PracticeSpace: View {
                     if !practice.loaded {
                         ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else if let card = practice.queue.first {
-                        CardView(card: card, prompt: practice.prompt(card),
+                        CardView(card: card, cue: novel ?? card.cue, finding: finding,
+                                 prompt: novel != nil ? "Your answer" : practice.prompt(card),
                                  answer: $answer, shown: shown, graded: graded, reading: reading != nil,
                                  first: first, turns: turns, asking: asking != nil, offers: offers, term: $term,
                                  typing: $typing, check: check, ask: ask, name: name,
@@ -83,6 +87,23 @@ struct PracticeSpace: View {
         }
         .task { await practice.reload() }
         .onChange(of: minutes) { Task { await practice.reload() } }
+        .task(id: practice.loaded ? practice.queue.first.map { "\($0.id)#\(practice.done)" } : nil) { await findCase() }
+    }
+
+    /// Once a concept is in the book's terms, the cold question has done its work: the card asks him to use the idea
+    /// on a new case, in a world he knows, a different one each time. Without the model it stays the cold question.
+    private func findCase() async {
+        novel = nil
+        finding = false
+        guard let card = practice.queue.first, card.source == .concept, practice.rung(card) >= 2 else { return }
+        let before = practice.answers.filter { $0.card == card.id }.compactMap(\.asked)
+        let worlds = Worlds.ranked(EventLog.shared.worlds())
+        finding = true
+        let q = await Gateway.shared.newCase(concept: card.concept ?? card.cue, passage: card.answer,
+                                             world: worlds[before.count % worlds.count], before: before)
+        guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
+        withAnimation(.easeOut(duration: 0.2)) { novel = q; finding = false }
+        Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }
     }
 
     /// Where he is in the session, quiet in the band the window's title would use.
@@ -168,7 +189,7 @@ struct PracticeSpace: View {
     /// show the book's words; anything short of them gets the tutor's next question instead. Without the model it
     /// shows the book's words and he rates himself, as before.
     private func check() {
-        guard !shown, reading == nil, asking == nil, let card = practice.queue.first else { return }
+        guard !shown, !finding, reading == nil, asking == nil, let card = practice.queue.first else { return }
         if turns.last?.move == .bridge { return name(give: false) }
         let written = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !written.isEmpty else { if turns.isEmpty { reveal() }; return }
@@ -194,7 +215,7 @@ struct PracticeSpace: View {
     private func label(_ card: Card) {
         let all = ([first] + turns.map(\.reply)).filter { !$0.isEmpty }.joined(separator: "\n")
         reading = Task {
-            let g = await Gateway.shared.label(all, concept: card.concept ?? card.lead ?? card.cue, passage: card.answer)
+            let g = await Gateway.shared.label(all, concept: card.concept ?? card.lead ?? card.cue, passage: card.answer, asked: novel)
             guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
             reading = nil
             // The cold answer is the evidence: it alone is rated and places the concept.
@@ -219,7 +240,7 @@ struct PracticeSpace: View {
     /// From his reasoning in the familiar world to the book's terms: his own phrases, one at a time, each for him to
     /// name. Nothing in his reply that maps to a term, and his reply is read like any other answer.
     private func bridge(_ card: Card, reply: String) {
-        let world = turns.last?.world, question = turns.last?.say ?? card.cue
+        let world = turns.last?.world, question = turns.last?.say ?? novel ?? card.cue
         asking = Task {
             let b = await Gateway.shared.bridge(concept: card.concept ?? card.lead ?? card.cue, question: question,
                                                 passage: card.answer, reply: reply, world: world)
@@ -262,7 +283,7 @@ struct PracticeSpace: View {
         let world = move == .simpler ? Worlds.ranked(EventLog.shared.worlds()).first { !used.contains($0) } : nil
         let said = [first] + turns.map(\.reply)
         asking = Task {
-            let t = await Gateway.shared.tutor(move, concept: card.concept ?? card.lead ?? card.cue, question: card.cue,
+            let t = await Gateway.shared.tutor(move, concept: card.concept ?? card.lead ?? card.cue, question: novel ?? card.cue,
                                                passage: card.answer, said: said, missing: missing, world: world)
             guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
             asking = nil
@@ -292,8 +313,9 @@ struct PracticeSpace: View {
         asking = nil
         withAnimation {
             practice.answer(r, seconds: min(Date.now.timeIntervalSince(started), 120), graded: graded,
-                            tutored: turns, reached: turns.isEmpty ? nil : reached)
+                            tutored: turns, reached: turns.isEmpty ? nil : reached, asked: novel)
         }
+        novel = nil
         graded = nil
         first = ""
         turns = []
@@ -633,6 +655,9 @@ private struct Count: View {
 
 private struct CardView: View {
     let card: Card
+    /// The question: the card's own, or a new case for it.
+    let cue: String
+    var finding = false
     /// What to do with the cue: it sits in the field, where he does it, and goes when he starts.
     let prompt: String
     @Binding var answer: String
@@ -664,15 +689,23 @@ private struct CardView: View {
                     .font(.system(size: 12)).foregroundStyle(.tertiary)
                     .lineLimit(1)
                 // Once the book's words are up, the question steps back: the eye goes down the card, not back to the top.
-                Text(card.cue)
+                if finding {
+                    Text("Finding a new case\u{2026}")
+                        .font(.system(size: 12)).foregroundStyle(.tertiary).modifier(Shimmer())
+                        .padding(.top, 12)
+                }
+                Text(cue)
                     .font(.system(size: 22, design: .serif))
                     .tracking(-0.2)
                     .lineSpacing(3)
                     .foregroundStyle(shown || !turns.isEmpty ? .secondary : .primary)
                     .padding(.top, 10)
                     .fixedSize(horizontal: false, vertical: true)
+                    // The card's own question never shows before the new case replaces it.
+                    .opacity(finding ? 0 : 1)
 
-                if turns.isEmpty {
+                if finding {
+                } else if turns.isEmpty {
                     // Once the book's words are up, an empty field has nothing left to say.
                     if !shown || !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         field(prompt, lines: shown ? 1...8 : 2...8).padding(.top, 24)

@@ -70,8 +70,9 @@ struct PracticeTests {
     }
 }
 
-private func said(_ card: String, _ r: Rating, day d: Double, help: Help = .none, book: String = "b") -> EventLog.Answer {
-    EventLog.Answer(at: t0.addingTimeInterval(d * day), book: book, card: card, rating: r, seconds: 0, help: help)
+private func said(_ card: String, _ r: Rating, day d: Double, help: Help = .none, book: String = "b",
+                  asked: String? = nil) -> EventLog.Answer {
+    EventLog.Answer(at: t0.addingTimeInterval(d * day), book: book, card: card, rating: r, seconds: 0, help: help, asked: asked)
 }
 
 struct RungTests {
@@ -105,6 +106,19 @@ struct RungTests {
         let next = Ladder([said("a", .missed, day: 0), said("a", .gotIt, day: 1), said("a", .gotIt, day: 1.01),
                            said("a", .gotIt, day: 2)], calendar: utc)
         #expect(level(next, "a") == 2)
+    }
+
+    @Test func `rung 3 is earned only by a new case in the book's terms, unhelped, on a later day`() {
+        let terms = said("a", .gotIt, day: 0)
+        // The book's own question in its terms again, however late, stays at 2.
+        #expect(level(Ladder([terms, said("a", .gotIt, day: 3)], calendar: utc), "a") == 2)
+        // A new case the same day, or with help, or only the idea: still 2.
+        #expect(level(Ladder([terms, said("a", .gotIt, day: 0.1, asked: "q")], calendar: utc), "a") == 2)
+        #expect(level(Ladder([terms, said("a", .gotIt, day: 3, help: .hint, asked: "q")], calendar: utc), "a") == 2)
+        #expect(level(Ladder([terms, said("a", .partly, day: 3, asked: "q")], calendar: utc), "a") == 2)
+        // A later day, unhelped, in the terms: 3. A first answer is never placed above 2.
+        #expect(level(Ladder([terms, said("a", .gotIt, day: 3, asked: "q")], calendar: utc), "a") == 3)
+        #expect(level(Ladder([said("a", .gotIt, day: 0, asked: "q")], calendar: utc), "a") == 2)
     }
 
     @Test func `a faded memory shows one rung lower`() {

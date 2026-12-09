@@ -91,9 +91,10 @@ final class Practice {
     /// Rates the card showing, by his cold answer. A miss comes back three cards later in the same session, unless
     /// the tutor already worked it with him: then it comes back tomorrow, after a night, not while it's still in front
     /// of him.
-    func answer(_ r: Rating, seconds: Double, graded: Graded? = nil, tutored: [Turn] = [], reached: Showed? = nil) {
+    func answer(_ r: Rating, seconds: Double, graded: Graded? = nil, tutored: [Turn] = [], reached: Showed? = nil,
+                asked: String? = nil) {
         guard let c = queue.first else { return }
-        record(c, r, seconds: seconds, help: shownInSession.contains(c.id) ? .shown : .none, graded: graded)
+        record(c, r, seconds: seconds, help: shownInSession.contains(c.id) ? .shown : .none, graded: graded, asked: asked)
         if !tutored.isEmpty {
             var data: [String: Any] = ["moves": tutored.map { t -> [String: Any] in
                 var m: [String: Any] = ["move": t.move.rawValue, "say": t.say, "reply": t.reply]
@@ -118,9 +119,10 @@ final class Practice {
     }
 
     /// Logs one rating for a card and updates its memory: from a session, or from a chapter's check.
-    func record(_ c: Card, _ r: Rating, seconds: Double = 0, help: Help = .none, graded: Graded? = nil) {
+    func record(_ c: Card, _ r: Rating, seconds: Double = 0, help: Help = .none, graded: Graded? = nil, asked: String? = nil) {
         let now = Date.now
         var data: [String: Any] = ["rating": r.rawValue, "help": help.rawValue]
+        if let asked { data["case"] = asked }
         // What the model read in his answer, beside what he chose, and where it ran: so it's always visible what
         // left the Mac, and when he disagreed with it.
         if case .model(let v, let model, let retention)? = graded {
@@ -132,12 +134,12 @@ final class Practice {
         }
         log.add(.answered, book: c.book, at: c.position, ref: c.id, seconds: seconds.rounded(), data: data, time: now)
         memories[c.id] = FSRS.review(memories[c.id], r, at: now)
-        answers.append(EventLog.Answer(at: now, book: c.book, card: c.id, rating: r, seconds: seconds.rounded(), help: help))
+        answers.append(EventLog.Answer(at: now, book: c.book, card: c.id, rating: r, seconds: seconds.rounded(), help: help, asked: asked))
         ladder = Ladder(answers)
         answeredToday += 1
     }
 
-    /// The card's rung now: 0 new, 1 the idea, 2 the book's terms.
+    /// The card's rung now: 0 new, 1 the idea, 2 the book's terms, 3 applies them to a new case.
     func rung(_ c: Card) -> Int { ladder.level(c.id, book: c.book, memory: memories[c.id], at: .now) }
 
     /// The rung a concept has earned so far, for showing progress: one never answered is still new.
