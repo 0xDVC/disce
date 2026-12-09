@@ -61,3 +61,59 @@ struct PracticeTests {
         #expect(c.answer == h.text)
     }
 }
+
+private func said(_ card: String, _ r: Rating, day d: Double, help: Help = .none, book: String = "b") -> EventLog.Answer {
+    EventLog.Answer(at: t0.addingTimeInterval(d * day), book: book, card: card, rating: r, seconds: 0, help: help)
+}
+
+struct RungTests {
+    private let utc = { var c = Calendar(identifier: .gregorian); c.timeZone = .gmt; return c }()
+    private func level(_ l: Ladder, _ card: String, book: String = "b") -> Int {
+        l.level(card, book: book, memory: nil, at: t0)
+    }
+
+    @Test func `the first unhelped answer places a concept, straight at the terms if he has them`() {
+        let l = Ladder([said("a", .gotIt, day: 0), said("b", .partly, day: 0), said("c", .missed, day: 0)], calendar: utc)
+        #expect(level(l, "a") == 2)
+        #expect(level(l, "b") == 1)
+        #expect(level(l, "c") == 0)
+    }
+
+    @Test func `a helped answer neither places nor raises, and a miss drops one rung`() {
+        // Helped first answers don't place it: the later unhelped miss does, at 0.
+        let helped = Ladder([said("a", .gotIt, day: 0, help: .shown), said("a", .missed, day: 1)], calendar: utc)
+        #expect(level(helped, "a") == 0)
+        let raised = Ladder([said("a", .partly, day: 0), said("a", .gotIt, day: 2, help: .hint)], calendar: utc)
+        #expect(level(raised, "a") == 1)
+        let dropped = Ladder([said("a", .gotIt, day: 0), said("a", .missed, day: 3, help: .shown)], calendar: utc)
+        #expect(level(dropped, "a") == 1)
+    }
+
+    @Test func `it climbs one rung at a time, and only on a later day`() {
+        // Placed at 0; two terms answers the same day as placing raise nothing; the next day raises one rung, not two.
+        let l = Ladder([said("a", .missed, day: 0), said("a", .gotIt, day: 0.01), said("a", .gotIt, day: 0.02),
+                        said("a", .gotIt, day: 1)], calendar: utc)
+        #expect(level(l, "a") == 1)
+        let next = Ladder([said("a", .missed, day: 0), said("a", .gotIt, day: 1), said("a", .gotIt, day: 1.01),
+                           said("a", .gotIt, day: 2)], calendar: utc)
+        #expect(level(next, "a") == 2)
+    }
+
+    @Test func `a faded memory shows one rung lower`() {
+        let l = Ladder([said("a", .gotIt, day: 0)], calendar: utc)
+        let m = FSRS.review(nil, .gotIt, at: t0)   // about 3 days of stability
+        #expect(l.level("a", book: "b", memory: m, at: t0.addingTimeInterval(day)) == 2)
+        #expect(l.level("a", book: "b", memory: m, at: t0.addingTimeInterval(20 * day)) == 1)
+    }
+
+    @Test func `a book whose first five land at the terms starts the rest there, until he struggles`() {
+        let first = (1...5).map { said("c\($0)", $0 == 3 ? .partly : .gotIt, day: 0) }
+        let l = Ladder(first, calendar: utc)
+        #expect(level(l, "new") == 2)
+        #expect(level(l, "new", book: "other") == 0)
+        #expect(level(Ladder(first + [said("c6", .missed, day: 1)], calendar: utc), "new") == 0)
+        // Two of the first five short of the terms: the rest start new.
+        let mixed = (1...5).map { said("c\($0)", $0 <= 2 ? .partly : .gotIt, day: 0) }
+        #expect(level(Ladder(mixed, calendar: utc), "new") == 0)
+    }
+}

@@ -5,16 +5,39 @@ import PDFKit
 extension Notification.Name {
     /// Asks an open book's window to go to a place: object is \u{201C}book id\u{201D}, userInfo has \u{201C}spine\u{201D} and \u{201C}offset\u{201D}.
     static let disceGo = Notification.Name("disceGo")
+    /// Asks an open book's window to take over with practice: object is the book id.
+    static let discePractice = Notification.Name("discePractice")
 }
 
-/// Today's practice across the whole library. Cards come from the books; each card's memory is rebuilt from the
-/// answers in the event log every time, so nothing about scheduling is stored that the log can't reproduce.
+/// Today's practice. Cards come from the books; each card's memory is rebuilt from the answers in the event log every
+/// time, so nothing about scheduling is stored that the log can't reproduce. A session in a book's window practises
+/// that book; the memories and the daily budget still count the whole library.
 @Observable
 final class Practice {
     static let shared = Practice()
+    /// A book whose window should open straight into practice.
+    static var pending: String?
+
+    /// Practice takes over a book's window: the book named, or the one read last. Opens it if it's closed.
+    static func begin(_ book: String? = nil, open: (String) -> Void) {
+        let library = Library.shared
+        guard let id = book ?? library.books.max(by: { ($0.opened ?? $0.added) < ($1.opened ?? $1.added) })?.id else { return }
+        pending = id
+        NotificationCenter.default.post(name: .discePractice, object: id)
+        open(id)
+    }
+
+    /// The book this session practises; nil for the whole library.
+    let book: String?
+    init(book: String? = nil) { self.book = book }
 
     private(set) var cards: [Card] = []
     private(set) var memories: [String: Memory] = [:]
+    /// Each concept's rung, rebuilt from the same answers as the memories.
+    private(set) var ladder = Ladder()
+    private(set) var answers: [EventLog.Answer] = []
+    /// Cards whose book words were shown earlier in this session: when one comes back, it was helped.
+    private var shownInSession: Set<String> = []
     /// The session: the card showing first. A missed card goes back in a few cards later.
     private(set) var queue: [Card] = []
     private(set) var done = 0
@@ -35,7 +58,7 @@ final class Practice {
 
     /// When the next card in the library falls due, once today's are done.
     var nextDue: Date? {
-        cards.compactMap { memories[$0.id].map(FSRS.due) }.filter { $0 > .now }.min()
+        cards.filter { book == nil || $0.book == book }.compactMap { memories[$0.id].map(FSRS.due) }.filter { $0 > .now }.min()
     }
 
     /// Reads the cards from every book again and plans today's session.
@@ -43,12 +66,14 @@ final class Practice {
         let jobs = library.books.map { ($0, library.fileURL($0)) }
         let marks = library.root.appending(path: "Marks")
         cards = await Task.detached(priority: .userInitiated) { Self.cards(jobs, marks: marks) }.value
-        let answers = log.answers()
+        answers = log.answers()
+        ladder = Ladder(answers)
+        shownInSession = []
         memories = [:]
         for a in answers { memories[a.card] = FSRS.review(memories[a.card], a.rating, at: a.at) }
         let today = Calendar.current.startOfDay(for: .now)
         let first = Dictionary(grouping: answers, by: \.card).compactMapValues { $0.first?.at }
-        queue = Planner.plan(cards, memories: memories, recent: answers.map(\.rating),
+        queue = Planner.plan(cards.filter { book == nil || $0.book == book }, memories: memories, recent: answers.map(\.rating),
                              newToday: first.values.filter { $0 >= today }.count, minutes: minutes,
                              spentToday: answers.filter { $0.at >= today }.reduce(0) { $0 + $1.seconds }, now: .now)
         total = queue.count
@@ -60,7 +85,8 @@ final class Practice {
     /// Rates the card showing. A miss comes back three cards later in the same session.
     func answer(_ r: Rating, seconds: Double) {
         guard let c = queue.first else { return }
-        record(c, r, seconds: seconds)
+        record(c, r, seconds: seconds, help: shownInSession.contains(c.id) ? .shown : .none)
+        shownInSession.insert(c.id)
         queue.removeFirst()
         done += 1
         if r == .missed {
@@ -70,10 +96,26 @@ final class Practice {
     }
 
     /// Logs one rating for a card and updates its memory: from a session, or from a chapter's check.
-    func record(_ c: Card, _ r: Rating, seconds: Double = 0) {
-        log.add(.answered, book: c.book, at: c.position, ref: c.id, seconds: seconds.rounded(), data: ["rating": r.rawValue])
-        memories[c.id] = FSRS.review(memories[c.id], r, at: .now)
+    func record(_ c: Card, _ r: Rating, seconds: Double = 0, help: Help = .none) {
+        let now = Date.now
+        log.add(.answered, book: c.book, at: c.position, ref: c.id, seconds: seconds.rounded(),
+                data: ["rating": r.rawValue, "help": help.rawValue], time: now)
+        memories[c.id] = FSRS.review(memories[c.id], r, at: now)
+        answers.append(EventLog.Answer(at: now, book: c.book, card: c.id, rating: r, seconds: seconds.rounded(), help: help))
+        ladder = Ladder(answers)
         answeredToday += 1
+    }
+
+    /// The card's rung now: 0 new, 1 the idea, 2 the book's terms.
+    func rung(_ c: Card) -> Int { ladder.level(c.id, book: c.book, memory: memories[c.id], at: .now) }
+
+    /// The rung a concept has earned so far, for showing progress: one never answered is still new.
+    func earned(_ c: Card) -> Int { memories[c.id] == nil ? 0 : rung(c) }
+
+    /// What to do with a card: once he has the book's terms, an author's idea asks for them and for where it stops working.
+    func prompt(_ c: Card) -> String {
+        guard c.source == .box || c.source == .highlight(.key), rung(c) >= 2 else { return c.prompt }
+        return "Say it in the book\u{2019}s terms, then where it stops working."
     }
 
     /// Days until a card would come back after each rating: shown on the rating buttons' help.

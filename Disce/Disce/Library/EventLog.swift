@@ -16,7 +16,7 @@ final class EventLog {
         case highlighted, recolored, noted, unhighlighted
         case bookmarked, unbookmarked
         case searched, lookedUp
-        /// A practice card answered: `ref` is the card, `data` its rating, `seconds` the time it took.
+        /// A practice card answered: `ref` is the card, `data` its rating and the help seen before it, `seconds` the time it took.
         case answered
         /// A chapter recalled in his own words at its end: `data` has the entry, the words, and how many of its ideas he had.
         case recalled
@@ -89,13 +89,14 @@ final class EventLog {
         let card: String
         let rating: Rating
         let seconds: Double
+        var help: Help = .none
     }
 
     /// Every practice answer in every book, oldest first: the evidence card memories are rebuilt from.
     func answers() -> [Answer] {
         var stmt: OpaquePointer?
         sqlite3_prepare_v2(db, """
-            SELECT at, book, ref, json_extract(data, '$.rating'), coalesce(seconds, 0) FROM event
+            SELECT at, book, ref, json_extract(data, '$.rating'), coalesce(seconds, 0), json_extract(data, '$.help') FROM event
             WHERE kind = 'answered' ORDER BY at, id
             """, -1, &stmt, nil)
         defer { sqlite3_finalize(stmt) }
@@ -104,7 +105,22 @@ final class EventLog {
             guard let ref = sqlite3_column_text(stmt, 2), let r = Rating(rawValue: Int(sqlite3_column_int64(stmt, 3))) else { continue }
             out.append(Answer(at: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0)),
                               book: String(cString: sqlite3_column_text(stmt, 1)), card: String(cString: ref),
-                              rating: r, seconds: sqlite3_column_double(stmt, 4)))
+                              rating: r, seconds: sqlite3_column_double(stmt, 4),
+                              help: sqlite3_column_text(stmt, 5).flatMap { Help(rawValue: String(cString: $0)) } ?? .none))
+        }
+        return out
+    }
+
+    /// Seconds read on each day since a moment, keyed by the day's start.
+    func readingByDay(since: Date) -> [Date: Double] {
+        var stmt: OpaquePointer?
+        sqlite3_prepare_v2(db, "SELECT at, seconds FROM event WHERE kind = 'read' AND at >= ? AND seconds IS NOT NULL", -1, &stmt, nil)
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_double(stmt, 1, since.timeIntervalSince1970)
+        var out: [Date: Double] = [:]
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let d = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0)))
+            out[d, default: 0] += sqlite3_column_double(stmt, 1)
         }
         return out
     }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /* ─────────────────────────────────────────────────────────
- * TAKEOVER STORYBOARD (a chapter's end, or Practice ▸ This Chapter)
+ * TAKEOVER STORYBOARD (a chapter's end, Check This Chapter, or Practice)
  *
  * Read top-to-bottom. Each value is ms after the chapter ends.
  *
@@ -47,6 +47,68 @@ private enum LEAVE {
     static let animation = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.22)
 }
 
+/// The practice space's arrival over the book and its departure, shared by every takeover. The content gets whether
+/// its controls have risen yet; `leaving` clears it all, and `gone` runs once the page is back.
+struct Takeover<Content: View>: View {
+    let background: Color
+    let dark: Bool
+    let leaving: Bool
+    var arrived: () -> Void = {}
+    let gone: () -> Void
+    @ViewBuilder let content: (_ risen: Bool) -> Content
+
+    @State private var stage = 0
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.regularMaterial).opacity(stage >= 1 ? 1 : 0)
+            background.opacity(stage >= 2 ? 1 : 0)
+            content(stage >= 4)
+                .scaleEffect(reduce ? 1 : (stage >= 3 ? 1 : leaving ? LEAVE.lift : QUESTION.fromScale))
+                .blur(radius: reduce || stage >= 3 ? 0 : QUESTION.fromBlur)
+                .opacity(stage >= 3 ? 1 : 0)
+        }
+        .ignoresSafeArea()
+        .preferredColorScheme(dark ? .dark : .light)
+        .task { await arrive() }
+        .onChange(of: leaving) {
+            guard leaving else { return }
+            Sound.leave.play()
+            withAnimation(LEAVE.animation) { stage = 0 }
+            Task { try? await Task.sleep(for: .milliseconds(TIMING.leave)); gone() }
+        }
+    }
+
+    private func arrive() async {
+        Sound.arrive.play()
+        let stages: [(Int, Int, Animation)] = [
+            (1, TIMING.frost, FROST.animation), (2, TIMING.paper, PAPER.animation),
+            (3, TIMING.question, QUESTION.spring), (4, TIMING.field, FIELD.spring),
+        ]
+        var at = 0
+        for (s, when, animation) in stages {
+            try? await Task.sleep(for: .milliseconds(when - at))
+            at = when
+            withAnimation(animation) { stage = s }
+        }
+        arrived()
+    }
+}
+
+extension View {
+    /// The takeover's field and buttons rise into place once the question has arrived.
+    func rises(_ risen: Bool) -> some View { modifier(Rise(risen: risen)) }
+}
+
+private struct Rise: ViewModifier {
+    let risen: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    func body(content: Content) -> some View {
+        content.offset(y: risen || reduce ? 0 : FIELD.rise).opacity(risen ? 1 : 0)
+    }
+}
+
 /// The practice space that takes over the book: first \u{201C}What do you understand?\u{201D} in his own words, with the book
 /// gone; then the chapter's key ideas in the author's words, ticked off by whether he had them.
 struct ChapterCheckView: View {
@@ -55,22 +117,21 @@ struct ChapterCheckView: View {
 
     private enum Step { case recall, compare }
 
-    @State private var stage = 0
     @State private var leaving = false
+    /// What leaving records: his words when he finished, nil when he put it off.
+    @State private var result: String?
     @State private var step = Step.recall
     @State private var words = ""
     @State private var got: Set<String> = []
     @FocusState private var typing: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
-        ZStack {
-            Rectangle().fill(.regularMaterial).opacity(stage >= 1 ? 1 : 0)
-            model.settings.theme.background.opacity(stage >= 2 ? 1 : 0)
+        Takeover(background: model.settings.theme.background, dark: model.settings.theme == .night, leaving: leaving,
+                 arrived: { typing = true }, gone: { model.closeCheck(words: result, got: got) }) { risen in
             GeometryReader { g in
                 VStack(spacing: 0) {
                     ScrollView {
-                        Group { step == .recall ? AnyView(recall) : AnyView(compare) }
+                        Group { step == .recall ? AnyView(recall(risen)) : AnyView(compare) }
                             .frame(maxWidth: 560, alignment: .leading)
                             .padding(.horizontal, 48)
                             .padding(.top, max(72, g.size.height * 0.16))
@@ -88,22 +149,15 @@ struct ChapterCheckView: View {
                     controls
                         .padding(.top, 6)
                         .padding(.bottom, 28)
-                        .offset(y: stage >= 4 || reduce ? 0 : FIELD.rise)
-                        .opacity(stage >= 4 ? 1 : 0)
+                        .rises(risen)
                 }
             }
-            .scaleEffect(reduce ? 1 : (stage >= 3 ? 1 : leaving ? LEAVE.lift : QUESTION.fromScale))
-            .blur(radius: reduce || stage >= 3 ? 0 : QUESTION.fromBlur)
-            .opacity(stage >= 3 ? 1 : 0)
         }
-        .ignoresSafeArea()
-        .preferredColorScheme(model.settings.theme == .night ? .dark : .light)
-        .task { await arrive() }
     }
 
     // MARK: Steps
 
-    private var recall: some View {
+    private func recall(_ risen: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("End of \(check.title)")
                 .font(.system(size: 12)).foregroundStyle(.tertiary)
@@ -132,8 +186,7 @@ struct ChapterCheckView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 28)
-            .offset(y: stage >= 4 || reduce ? 0 : FIELD.rise)
-            .opacity(stage >= 4 ? 1 : 0)
+            .rises(risen)
         }
     }
 
@@ -172,47 +225,29 @@ struct ChapterCheckView: View {
     }
 
     private var controls: some View {
+        GlassEffectContainer(spacing: 10) {
         HStack(spacing: 10) {
             Button { leave(finished: false) } label: { Text("Later").frame(minWidth: 72) }
+                .buttonStyle(.glass)
                 .keyboardShortcut(.cancelAction)
             Button {
                 if step == .recall, !check.ideas.isEmpty || !words.isEmpty { step = .compare; typing = false } else { leave(finished: true) }
             } label: {
-                Text(step == .recall && !(check.ideas.isEmpty && words.isEmpty) ? "Compare with the Book" : "Done").frame(minWidth: 72)
+                Text(step == .recall && !(check.ideas.isEmpty && words.isEmpty) ? "Compare with the Book" : "Done").frame(minWidth: 72).foregroundStyle(.background)
             }
             .keyboardShortcut(.return, modifiers: .command)
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.glassProminent).tint(.primary)
+        }
         }
         .controlSize(.large)
         .buttonBorderShape(.capsule)
     }
 
-    // MARK: Motion
-
-    private func arrive() async {
-        let stages: [(Int, Int, Animation)] = [
-            (1, TIMING.frost, FROST.animation), (2, TIMING.paper, PAPER.animation),
-            (3, TIMING.question, QUESTION.spring), (4, TIMING.field, FIELD.spring),
-        ]
-        var at = 0
-        for (s, when, animation) in stages {
-            try? await Task.sleep(for: .milliseconds(when - at))
-            at = when
-            withAnimation(animation) { stage = s }
-        }
-        typing = true
-    }
-
     private func leave(finished: Bool) {
         guard !leaving else { return }
-        leaving = true
         typing = false
-        withAnimation(LEAVE.animation) { stage = 0 }
-        let words = finished ? words.trimmingCharacters(in: .whitespacesAndNewlines) : nil
-        Task {
-            try? await Task.sleep(for: .milliseconds(TIMING.leave))
-            model.closeCheck(words: words, got: got)
-        }
+        result = finished ? words.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        leaving = true
     }
 }
 

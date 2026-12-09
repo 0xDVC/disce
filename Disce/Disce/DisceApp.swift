@@ -15,13 +15,8 @@ struct DisceApp: App {
             SidebarCommands()
             CommandGroup(before: .sidebar) { LayoutCommands(); SidebarPaneCommands() }
             CommandGroup(replacing: .textEditing) { FindCommands() }
+            CommandGroup(after: .windowList) { PracticeCommand() }
         }
-
-        Window("Practice", id: "practice") {
-            PracticeView()
-        }
-        .defaultSize(width: 640, height: 560)
-        .keyboardShortcut("p", modifiers: [.command, .shift])
 
         Settings { PracticeSettings() }
 
@@ -65,5 +60,19 @@ struct ReaderWindow: View {
                 failure = (error as? LocalizedError)?.errorDescription ?? "The file is damaged."
             }
         }
+    }
+}
+
+/// Window menu: Practice (⇧⌘P) takes over the book in front, or opens the book read last into it.
+struct PracticeCommand: View {
+    @FocusedValue(\.reader) private var model
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Practice") {
+            if let model { model.startPractice() } else { Practice.begin { openWindow(value: $0) } }
+        }
+        .keyboardShortcut("p", modifiers: [.command, .shift])
+        .disabled(Library.shared.books.isEmpty)
     }
 }
