@@ -54,9 +54,10 @@ struct ReaderView: View {
         // At a chapter's end the practice space takes over the whole window, sidebar and all.
         .overlay {
             if let check = model.check { ChapterCheckView(model: model, check: check).id(check.id) }
+            else if model.practicing { PracticeSpace(model: model) }
         }
         // The window buttons live in the open sidebar, so they stay while it's open and fade with it closed.
-        .boundless(pinned: columns != .detailOnly && model.check == nil, away: model.check != nil)
+        .boundless(pinned: columns != .detailOnly && model.check == nil && !model.practicing, away: model.check != nil || model.practicing)
         .preferredColorScheme(model.settings.theme == .night ? .dark : .light)
         .focusedSceneValue(\.reader, model)
         // ⌘F opens the sidebar if it was hidden, since that is where search lives.
@@ -368,7 +369,7 @@ struct BookmarkCommand: View {
         Button(model?.currentBookmark != nil ? "Remove Bookmark" : "Add Bookmark") { model?.toggleBookmark() }
             .keyboardShortcut("d").disabled(model == nil)
         Button("Check This Chapter") { model?.checkChapter() }
-            .keyboardShortcut("p", modifiers: [.command, .option]).disabled(model == nil || model?.check != nil)
+            .keyboardShortcut("p", modifiers: [.command, .option]).disabled(model == nil || model?.check != nil || model?.practicing == true)
     }
 }
 

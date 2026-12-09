@@ -205,6 +205,10 @@ final class ReaderModel {
             guard let s = n.userInfo?["spine"] as? Int, let o = n.userInfo?["offset"] as? Int else { return }
             MainActor.assumeIsolated { self?.go(place: Position(spine: s, offset: o)) }
         }
+        NotificationCenter.default.addObserver(forName: .discePractice, object: record.id, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.startPractice() }
+        }
+        if Practice.pending == record.id { Practice.pending = nil; practicing = true }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.close() }
         }
@@ -413,6 +417,7 @@ final class ReaderModel {
                           text: s.text, meaning: meaning, prefix: s.prefix, suffix: s.suffix)
         marks.append(h)
         saveMarks()
+        Sound.mark.play()
         logEvent(.highlighted, at: Position(spine: h.spine, offset: h.start), ref: h.id, ["meaning": meaning.rawValue, "text": h.text])
         selection = nil
         call("clearSelection")
@@ -497,6 +502,7 @@ final class ReaderModel {
             let b = Bookmark(spine: spine, offset: pdf == nil ? offset : 0, page: pageLabel, chapter: chapterTitle,
                              quote: pdf == nil ? placeQuote : nil, prefix: pdf == nil ? placePrefix : nil)
             bookmarks.append(b)
+            Sound.pin.play()
             logEvent(.bookmarked, at: Position(spine: b.spine, offset: b.offset), ref: b.id)
             bookmarks.sort { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
         }
@@ -751,9 +757,28 @@ final class ReaderModel {
         check = ChapterCheck(entry: contents[r.start].id, title: contents[r.start].title, ideas: ideas)
     }
 
+    /// The day's practice, over this book's own window, the way a chapter's check takes it over.
+    private(set) var practicing = false
+
+    func startPractice() {
+        guard check == nil, !practicing else { return }
+        Practice.pending = nil
+        selection = nil
+        openMark = nil
+        practicing = true
+    }
+
+    func closePractice() { practicing = false }
+
+    /// The numbered chapter a place falls in, for grouping its ideas.
+    func chapterTitle(at p: Position) -> String {
+        contents.last { $0.number != nil && !$0.detected && $0.spine <= p.spine }?.title
+            ?? contents.last { !$0.detected && $0.spine <= p.spine }?.title ?? record.title
+    }
+
     /// Practice ▸ This Chapter: the check for the chapter being read, any time.
     func checkChapter() {
-        guard check == nil, let i = contents.firstIndex(where: { $0.id == currentEntry }), let r = chapter(at: i) else { return }
+        guard check == nil, !practicing, let i = contents.firstIndex(where: { $0.id == currentEntry }), let r = chapter(at: i) else { return }
         openCheck(r, auto: false)
     }
 
@@ -763,7 +788,8 @@ final class ReaderModel {
         guard let c = check else { return }
         if let words {
             logEvent(.recalled, ["entry": c.entry, "title": c.title, "text": words, "ideas": c.ideas.count, "got": got.count])
-            for card in c.ideas { Practice.shared.record(card, got.contains(card.id) ? .gotIt : .missed) }
+            // He ticks whether his own words had each idea, not whether he had the book's terms.
+            for card in c.ideas { Practice.shared.record(card, got.contains(card.id) ? .partly : .missed) }
         }
         check = nil
     }
