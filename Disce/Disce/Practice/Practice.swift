@@ -83,9 +83,9 @@ final class Practice {
     }
 
     /// Rates the card showing. A miss comes back three cards later in the same session.
-    func answer(_ r: Rating, seconds: Double) {
+    func answer(_ r: Rating, seconds: Double, graded: Graded? = nil) {
         guard let c = queue.first else { return }
-        record(c, r, seconds: seconds, help: shownInSession.contains(c.id) ? .shown : .none)
+        record(c, r, seconds: seconds, help: shownInSession.contains(c.id) ? .shown : .none, graded: graded)
         shownInSession.insert(c.id)
         queue.removeFirst()
         done += 1
@@ -96,10 +96,19 @@ final class Practice {
     }
 
     /// Logs one rating for a card and updates its memory: from a session, or from a chapter's check.
-    func record(_ c: Card, _ r: Rating, seconds: Double = 0, help: Help = .none) {
+    func record(_ c: Card, _ r: Rating, seconds: Double = 0, help: Help = .none, graded: Graded? = nil) {
         let now = Date.now
-        log.add(.answered, book: c.book, at: c.position, ref: c.id, seconds: seconds.rounded(),
-                data: ["rating": r.rawValue, "help": help.rawValue], time: now)
+        var data: [String: Any] = ["rating": r.rawValue, "help": help.rawValue]
+        // What the model read in his answer, beside what he chose, and where it ran: so it's always visible what
+        // left the Mac, and when he disagreed with it.
+        if case .model(let v, let model, let retention)? = graded {
+            data["label"] = v.showed.rawValue
+            data["quote"] = v.quote
+            data["missing"] = v.missing
+            data["model"] = model
+            data["retention"] = retention
+        }
+        log.add(.answered, book: c.book, at: c.position, ref: c.id, seconds: seconds.rounded(), data: data, time: now)
         memories[c.id] = FSRS.review(memories[c.id], r, at: now)
         answers.append(EventLog.Answer(at: now, book: c.book, card: c.id, rating: r, seconds: seconds.rounded(), help: help))
         ladder = Ladder(answers)
