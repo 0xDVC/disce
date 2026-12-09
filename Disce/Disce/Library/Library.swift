@@ -24,6 +24,8 @@ nonisolated struct BookRecord: Codable, Identifiable, Hashable {
     var added: Date
     var opened: Date?
     var position: Position?
+    /// How far through the book his place is, 0 to 1: where the library says what he has read.
+    var progress: Double?
 }
 
 enum ImportError: LocalizedError, Equatable {
@@ -94,9 +96,11 @@ final class Library {
     /// A book's saved search index. It lives as long as the book is in the library.
     func indexURL(_ r: BookRecord) -> URL { root.appending(path: "Index").appending(path: "\(r.id).sqlite") }
 
-    func setPosition(_ id: String, _ position: Position) {
-        guard let i = books.firstIndex(where: { $0.id == id }), books[i].position != position else { return }
+    func setPosition(_ id: String, _ position: Position, progress: Double? = nil) {
+        guard let i = books.firstIndex(where: { $0.id == id }),
+              books[i].position != position || (progress != nil && books[i].progress != progress) else { return }
         books[i].position = position
+        if let progress { books[i].progress = min(1, max(0, progress)) }
         save()
     }
 

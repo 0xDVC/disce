@@ -298,6 +298,20 @@ final class ReaderModel {
         }
     }
 
+    /// How far through the book this page is. Each file of an EPUB counts for its size, so a long chapter weighs more
+    /// than a title page; within one, the page he's on of its pages. The last page of the book is 100%.
+    private var progress: Double? {
+        guard let w = spineWeights, spine < w.count else { return nil }
+        let total = w.reduce(0, +)
+        guard total > 0 else { return nil }
+        let before = w[..<spine].reduce(0, +)
+        return (before + w[spine] * Double(page + 1) / Double(max(1, pages))) / total
+    }
+
+    @ObservationIgnored private lazy var spineWeights: [Double]? = epub.map { b in
+        b.spine.map { Double(b.archive.entries[$0]?.size ?? 0) }
+    }
+
     func pdfPageChanged() {
         guard let pdfView, let pdf, let p = pdfView.currentPage else { return }
         if pdf.index(for: p) != page { pdfMoved() }
@@ -309,7 +323,7 @@ final class ReaderModel {
         updateCurrentEntry(nil)
         noteSectionEnd(from: before)
         moved()
-        library.setPosition(record.id, Position(spine: page, offset: 0))
+        library.setPosition(record.id, Position(spine: page, offset: 0), progress: Double(page + 1) / Double(max(1, pdf.pageCount)))
     }
 
     // MARK: - Messages from the page
@@ -344,7 +358,7 @@ final class ReaderModel {
             updateCurrentEntry(m["entry"] as? Int)
             noteSectionEnd(from: before)
             moved()
-            library.setPosition(record.id, Position(spine: spine, offset: offset))
+            library.setPosition(record.id, Position(spine: spine, offset: offset), progress: progress)
             revealPending()
         case "edge":
             let dir = m["dir"] as? Int ?? 1
