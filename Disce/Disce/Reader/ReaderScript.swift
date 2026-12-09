@@ -266,6 +266,47 @@ T.start = o => {
 T.settings = s => { S = s; reflow(80); };
 T.goTo = (t, entry) => { pin = entry ?? null; go(t); report(); };
 T.highlights = list => setHighlights(list);
+/* Motion for a highlight, drawn with plain boxes under the text while its real highlight steps aside, then handed
+   back to the highlight registry. One box per line: the client rects of a range split at every text node. */
+const TINT = {key: 'rgba(255,204,0,.42)', question: 'rgba(10,132,255,.24)', example: 'rgba(52,199,89,.28)', disagree: 'rgba(255,55,95,.24)'};
+const EASE = 'cubic-bezier(.23,1,.32,1)';
+function lines(r) {
+  const out = [];
+  for (const q of r.getClientRects()) {
+    if (q.width < 1) continue;
+    const l = out.find(o => Math.abs(o.top - q.top) < q.height / 2);
+    if (l) { const right = Math.max(l.left + l.width, q.right); l.left = Math.min(l.left, q.left); l.width = right - l.left; l.height = Math.max(l.height, q.height); }
+    else out.push({left: q.left, top: q.top, width: q.width, height: q.height});
+  }
+  return out.sort((a, b) => a.top - b.top);
+}
+function strip(l, tint, extra) {
+  const d = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
+  d.style.cssText = `position:fixed;pointer-events:none;z-index:-1;background:${tint};
+    left:${l.left}px;top:${l.top}px;width:${l.width}px;height:${l.height}px;${extra}`;
+  root.appendChild(d);
+  return d;
+}
+function stepAside(id, ms, draw) {
+  const h = hlRanges.find(x => x[0] === id); if (!h) return;
+  const r = h[1], color = Object.keys(reg).find(c => reg[c].has(r)); if (!color) return;
+  reg[color].delete(r);
+  const boxes = draw(lines(r), color);
+  setTimeout(() => { reg[color].add(r); requestAnimationFrame(() => boxes.forEach(b => b.remove())); }, ms);
+}
+/* A new highlight is laid down like a pen stroke: each line wipes in from its start, a beat after the one above. */
+T.sweep = id => stepAside(id, 520, (ls, color) => ls.map((l, i) => {
+  // A long passage doesn't keep you waiting: from the sixth line on, the lines go together.
+  const d = strip(l, TINT[color], `clip-path:inset(0 100% 0 0);transition:clip-path 180ms ${EASE} ${Math.min(i, 5) * 55}ms`);
+  requestAnimationFrame(() => requestAnimationFrame(() => { d.style.clipPath = 'inset(0 0 0 0)'; }));
+  return d;
+}));
+/* A new meaning: the old colour gives way to the new one on the same words. */
+T.recolor = (id, old) => stepAside(id, 200, (ls, color) => ls.flatMap(l => {
+  const a = strip(l, TINT[old], `transition:opacity 160ms ease`), b = strip(l, TINT[color], `opacity:0;transition:opacity 160ms ease`);
+  requestAnimationFrame(() => requestAnimationFrame(() => { a.style.opacity = 0; b.style.opacity = 1; }));
+  return [a, b];
+}));
 /* Search: the nth match of the pattern in this file's text, marked and brought on screen. */
 let finder = null;
 if (window.Highlight && CSS.highlights) { finder = new Highlight(); CSS.highlights.set('hl-find', finder); }

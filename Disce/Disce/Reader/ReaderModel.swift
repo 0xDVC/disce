@@ -474,6 +474,8 @@ final class ReaderModel {
                           text: s.text, meaning: meaning, prefix: s.prefix, suffix: s.suffix)
         marks.append(h)
         saveMarks()
+        call("sweep", h.id.uuidString)
+        fadeInPDF(h.id)
         Sound.mark.play()
         logEvent(.highlighted, at: Position(spine: h.spine, offset: h.start), ref: h.id, ["meaning": meaning.rawValue, "text": h.text])
         selection = nil
@@ -490,8 +492,12 @@ final class ReaderModel {
     func recolor(_ id: UUID, _ meaning: Meaning) {
         guard let i = marks.firstIndex(where: { $0.id == id }) else { return }
         guard marks[i].meaning != meaning else { return }
+        let old = marks[i].meaning
         marks[i].meaning = meaning
         saveMarks()
+        call("recolor", id.uuidString, old.rawValue)
+        fadeInPDF(id)
+        Sound.latch.play()
         logEvent(.recolored, at: Position(spine: marks[i].spine, offset: marks[i].start), ref: id, ["meaning": meaning.rawValue])
     }
 
@@ -923,6 +929,20 @@ final class ReaderModel {
         guard let v = pdfView, let page = a.page else { return .zero }
         let r = v.convert(a.bounds, from: page)
         return v.isFlipped ? r : CGRect(x: r.minX, y: v.bounds.height - r.maxY, width: r.width, height: r.height)
+    }
+
+    /// A PDF highlight just drawn comes up from nothing in a few steps, since PDFKit draws annotations without
+    /// animating: the EPUB page's pen stroke, as near as a PDF allows.
+    private func fadeInPDF(_ id: UUID) {
+        guard pdf != nil, let drawn = pdfMarks[id] else { return }
+        let full = drawn.map { $0.color }
+        Task { @MainActor [weak self] in
+            for k in 0...4 {
+                for (a, c) in zip(drawn, full) { a.color = c.withAlphaComponent(c.alphaComponent * Double(k) / 4) }
+                self?.pdfView?.needsDisplay = true
+                if k < 4 { try? await Task.sleep(for: .milliseconds(40)) }
+            }
+        }
     }
 
     /// Draws every highlight as a PDF highlight, one per line, in the same tints the EPUB page uses.

@@ -15,6 +15,8 @@ enum Sound {
     case mark, pin
     /// A day's memories fanning out (Card fan).
     case fan
+    /// A highlight given another meaning (Latch).
+    case latch
     /// A book coming to the front of the shelf, or a day picked (Tock).
     case tock
     /// Today's square popping into the calendar (Pip).
@@ -65,6 +67,7 @@ enum Sound {
         ]
         case .pop: [Note(hz: 680, to: 930, ms: 34, gain: 0.05, atk: 3)]
         case .tock: [Note(hz: 250, ms: 28, gain: 0.045, wave: .triangle, cut: 1700, atk: 10)]
+        case .latch: [Note(hz: 256, ms: 90, gain: 0.058, wave: .square, cut: 2400, atk: 10)]
         case .pin: [Note(hz: 329, ms: 37, gain: 0.059, wave: .triangle, cut: 1100, atk: 6)]
         }
     }

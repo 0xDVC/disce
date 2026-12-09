@@ -41,6 +41,12 @@ struct PracticeSpace: View {
                                  typing: $typing, reveal: reveal,
                                  open: { go(card) })
                             .id("\(card.id)#\(practice.done)")
+                            // A rated card lifts away softly and the next rises into its place, quick enough that
+                            // pressing 1, 2 or 3 never waits on it.
+                            .transition(.asymmetric(
+                                insertion: .opacity.combined(with: .offset(y: 8)).animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.15)),
+                                removal: .opacity.combined(with: .offset(y: -8)).combined(with: .modifier(active: Soft(radius: 2), identity: Soft(radius: 0)))
+                                    .animation(.easeOut(duration: 0.12))))
                     } else {
                         KeptView(practice: practice, model: model, go: go)
                     }
@@ -67,11 +73,20 @@ struct PracticeSpace: View {
 
     /// Where he is in the session, quiet in the band the window's title would use.
     private var title: some View {
-        (Text("Practice") + (practice.queue.isEmpty ? Text("")
-            : Text("  \(practice.done + 1) of \(practice.total)").foregroundStyle(.tertiary).monospacedDigit()))
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(.secondary)
-            .allowsHitTesting(false)
+        HStack(spacing: 4) {
+            Text("Practice").foregroundStyle(.secondary).padding(.trailing, 4)
+            if !practice.queue.isEmpty {
+                // Only the numbers roll; "of" stays put.
+                Text("\(practice.done + 1)").contentTransition(.numericText(value: Double(practice.done)))
+                Text("of")
+                Text("\(practice.total)").contentTransition(.numericText(value: Double(practice.total)))
+            }
+        }
+        .foregroundStyle(.tertiary)
+        .font(.system(size: 13, weight: .semibold)).monospacedDigit()
+        .animation(.easeOut(duration: 0.15), value: practice.done)
+        .animation(.easeOut(duration: 0.15), value: practice.total)
+        .allowsHitTesting(false)
     }
 
     /// Later and Show Answer until the words are up, then the three ratings (1, 2, 3 on the keyboard). Done at the end.
@@ -140,14 +155,14 @@ struct PracticeSpace: View {
     private func rate(_ r: Rating) {
         reading?.cancel()
         reading = nil
-        practice.answer(r, seconds: min(Date.now.timeIntervalSince(started), 120), graded: graded)
+        withAnimation { practice.answer(r, seconds: min(Date.now.timeIntervalSince(started), 120), graded: graded) }
         graded = nil
         (practice.queue.isEmpty ? Sound.done : Sound.place).play()
         answer = ""
         shown = false
         started = .now
         // Focus the next card's field once it is on screen; set in the same update, the old field takes it with it.
-        Task { try? await Task.sleep(for: .milliseconds(30)); typing = true }
+        Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }
     }
 
     private func go(_ c: Card) {
@@ -565,7 +580,7 @@ private struct CardView: View {
                 .help(v.missing)
                 .transition(.opacity)
         } else if reading {
-            Text("Reading your answer\u{2026}").font(.system(size: 12)).foregroundStyle(.tertiary)
+            Text("Reading your answer\u{2026}").font(.system(size: 12)).foregroundStyle(.tertiary).modifier(Shimmer())
         }
     }
 
@@ -611,6 +626,35 @@ nonisolated private struct Rise: TextRenderer {
 }
 
 /// Plays the rise once, as the words arrive; Reduce Motion shows them at once.
+/// A blur for a card on its way out, so it softens instead of leaving as a sharp copy of itself.
+private struct Soft: ViewModifier {
+    let radius: CGFloat
+    func body(content: Content) -> some View { content.blur(radius: radius) }
+}
+
+/// A band of light passing over waiting text, so a few seconds of waiting reads as work going on, not a freeze.
+/// It stops the moment the text goes; with Reduce Motion the text stays still.
+private struct Shimmer: ViewModifier {
+    @State private var t: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if !reduce {
+                    GeometryReader { g in
+                        LinearGradient(colors: [.clear, .primary.opacity(0.6), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: g.size.width * 0.5)
+                            .offset(x: (t * 1.5 - 0.5) * g.size.width)
+                    }
+                    .mask(content)
+                    .allowsHitTesting(false)
+                }
+            }
+            .onAppear { withAnimation(.linear(duration: 1.3).repeatForever(autoreverses: false)) { t = 1 } }
+    }
+}
+
 private struct Rising: ViewModifier {
     @State private var elapsed = 0.0
     @Environment(\.accessibilityReduceMotion) private var reduce
