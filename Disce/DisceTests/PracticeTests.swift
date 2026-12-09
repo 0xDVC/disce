@@ -10,6 +10,15 @@ private func card(_ id: String, _ spine: Int = 0) -> Card {
 }
 
 struct PracticeTests {
+    @Test func `new cards come from nearest his place: just read, then further back, then ahead`() {
+        func at(_ id: String, _ spine: Int, _ offset: Int) -> Card {
+            Card(id: id, book: "b", source: .concept, context: "", cue: "", prompt: "", answer: "", lead: nil, note: nil,
+                 spine: spine, offset: offset)
+        }
+        let cards = [at("preface", 1, 0), at("ch3-early", 9, 10), at("ch3-late", 9, 900), at("ahead", 9, 5_000), at("ch4", 12, 0)]
+        #expect(Deck.nearest(cards, to: Position(spine: 9, offset: 1_000)).map(\.id) == ["ch3-late", "ch3-early", "preface", "ahead", "ch4"])
+    }
+
     @Test func `a first answer schedules by how well it went, and later answers grow or shrink the memory`() {
         // At 90% retention FSRS's interval equals its stability: Got It starts at 3.17 days, Missed at 0.4 (so tomorrow).
         let got = FSRS.review(nil, .gotIt, at: t0)

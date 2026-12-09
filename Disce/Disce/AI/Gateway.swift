@@ -77,12 +77,14 @@ actor Gateway {
         let schema = try JSONSerialization.jsonObject(with: form.schema)
         let body: [String: Any] = [
             "model": tier.model,
-            "max_tokens": 1024,
+            "max_tokens": tier == .ahead ? 4096 : 1024,
             "system": system,
             "messages": [["role": "user", "content": text]],
             "output_config": ["format": ["type": "json_schema", "schema": schema]],
         ]
-        let (data, _) = try await send("POST", "/v1/messages", body: try JSONSerialization.data(withJSONObject: body))
+        // A job run ahead reads a whole section with the careful model; it may take minutes, and nobody is waiting.
+        let (data, _) = try await send("POST", "/v1/messages", body: try JSONSerialization.data(withJSONObject: body),
+                                       timeout: tier == .ahead ? 300 : 60)
         guard let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let content = reply["content"] as? [[String: Any]],
               let text = content.first(where: { $0["type"] as? String == "text" })?["text"] as? String,
@@ -106,11 +108,11 @@ actor Gateway {
         confirmed = true
     }
 
-    private func send(_ method: String, _ path: String, body: Data?) async throws -> (Data, HTTPURLResponse) {
+    private func send(_ method: String, _ path: String, body: Data?, timeout: TimeInterval = 60) async throws -> (Data, HTTPURLResponse) {
         let endpoint = Endpoint(method: method, host: "api.anthropic.com", path: path)
         guard Self.allowed.contains(endpoint), let key = config.key,
               let url = URL(string: "https://\(endpoint.host)\(endpoint.path)") else { throw Refusal.notAllowed(path) }
-        var request = URLRequest(url: url, timeoutInterval: 60)
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = method
         request.httpBody = body
         request.setValue(key, forHTTPHeaderField: "x-api-key")

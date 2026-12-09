@@ -65,7 +65,8 @@ final class Practice {
     func reload() async {
         let jobs = library.books.map { ($0, library.fileURL($0)) }
         let marks = library.root.appending(path: "Marks")
-        cards = await Task.detached(priority: .userInitiated) { Self.cards(jobs, marks: marks) }.value
+        let concepts = ConceptWriter.shared.folder
+        cards = await Task.detached(priority: .userInitiated) { Self.cards(jobs, marks: marks, concepts: concepts) }.value
         answers = log.answers()
         ladder = Ladder(answers)
         shownInSession = []
@@ -73,7 +74,12 @@ final class Practice {
         for a in answers { memories[a.card] = FSRS.review(memories[a.card], a.rating, at: a.at) }
         let today = Calendar.current.startOfDay(for: .now)
         let first = Dictionary(grouping: answers, by: \.card).compactMapValues { $0.first?.at }
-        queue = Planner.plan(cards.filter { book == nil || $0.book == book }, memories: memories, recent: answers.map(\.rating),
+        // Each book's new cards are taken nearest his place in it first; `cards` itself stays in reading order.
+        var pool: [Card] = []
+        for b in library.books where book == nil || b.id == book {
+            pool += Deck.nearest(cards.filter { $0.book == b.id }, to: b.position ?? Position(spine: 0, offset: 0))
+        }
+        queue = Planner.plan(pool, memories: memories, recent: answers.map(\.rating),
                              newToday: first.values.filter { $0 >= today }.count, minutes: minutes,
                              spentToday: answers.filter { $0.at >= today }.reduce(0) { $0 + $1.seconds }, now: .now)
         total = queue.count
@@ -123,7 +129,7 @@ final class Practice {
 
     /// What to do with a card: once he has the book's terms, an author's idea asks for them and for where it stops working.
     func prompt(_ c: Card) -> String {
-        guard c.source == .box || c.source == .highlight(.key), rung(c) >= 2 else { return c.prompt }
+        guard [.box, .highlight(.key), .concept].contains(c.source), rung(c) >= 2 else { return c.prompt }
         return "Say it in the book\u{2019}s terms, then where it stops working."
     }
 
@@ -136,13 +142,14 @@ final class Practice {
     /// Opens the card's book at its words; an open window goes there, a closed one opens there.
     func open(_ c: Card) {
         library.setPosition(c.book, c.position)
-        NotificationCenter.default.post(name: .disceGo, object: c.book, userInfo: ["spine": c.spine, "offset": c.offset])
+        NotificationCenter.default.post(name: .disceGo, object: c.book, userInfo: ["spine": c.spine, "offset": c.offset, "spot": c.answer])
         library.opener?(c.book)
     }
 
-    nonisolated static func cards(_ jobs: [(BookRecord, URL)], marks: URL) -> [Card] {
+    nonisolated static func cards(_ jobs: [(BookRecord, URL)], marks: URL, concepts: URL) -> [Card] {
         var out: [Card] = []
         for (r, url) in jobs {
+            let first = out.count
             let highlights = (try? Data(contentsOf: marks.appending(path: "\(r.id).json")))
                 .flatMap { try? JSONDecoder().decode([Highlight].self, from: $0) } ?? []
             guard let data = try? Data(contentsOf: url) else { continue }
@@ -166,6 +173,10 @@ final class Practice {
                     return "\(chapter) \u{00B7} page \(page)"
                 }
             }
+            // Concepts are written a chapter ahead; practice asks only about what he has reached.
+            let reached = ConceptWriter.concepts(concepts, book: r.id).filter { c in r.position.map { c.spine <= $0.spine } ?? false }
+            out += Deck.concepts(book: r.id, reached, besides: out)
+            out[first...].sort { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
         }
         return out
     }

@@ -93,11 +93,12 @@ nonisolated extension EPUBBook {
         return BookText(text: text as NSString, blocks: blocks, pages: pages)
     }
 
-    /// Every non-empty block of the book, in reading order, under the chapter its file belongs to.
-    func passages() -> [Passage] {
+    /// Every non-empty block of the book (or of the spine files in `files`), in reading order, under the chapter its
+    /// file belongs to.
+    func passages(_ files: Range<Int>? = nil) -> [Passage] {
         var out: [Passage] = []
         var lastPage: String?
-        for s in spine.indices {
+        for s in files?.clamped(to: spine.indices) ?? spine.indices {
             let t = plainText(s)
             // The entry that opens this file names it; a file with none belongs to the one before.
             let head = contents.first { !$0.detected && $0.spine == s } ?? contents.last { !$0.detected && $0.spine < s }
@@ -133,15 +134,17 @@ nonisolated extension EPUBBook {
 /// A PDF's pages as passages, one per page, under the outline entry each falls in.
 /// Running heads (\u{201C}3.7 \u{2022} TCP CONGESTION CONTROL 263\u{201D}) are left out: a first line whose letters repeat atop
 /// three or more pages is the book's furniture, not its text. A passage still starts at its offset in the page's text.
-nonisolated func pdfPassages(_ pdf: PDFDocument, title: String) -> [Passage] {
+nonisolated func pdfPassages(_ pdf: PDFDocument, title: String, pages range: Range<Int>? = nil) -> [Passage] {
     let labels = printedPageLabels(pdf)
     let contents = ReaderModel.outline(of: pdf, labels: labels)
-    let pages = (0..<pdf.pageCount).map { pdf.page(at: $0)?.string ?? "" }
+    let indices = range?.clamped(to: 0..<pdf.pageCount) ?? 0..<pdf.pageCount
+    let pages = indices.map { pdf.page(at: $0)?.string ?? "" }
     func firstLine(_ s: String) -> Substring { s.prefix { $0 != "\n" && $0 != "\r" } }
     func key(_ line: Substring) -> String { String(line.lowercased().filter(\.isLetter)) }
     var seen: [String: Int] = [:]
     for s in pages { let k = key(firstLine(s)); if !k.isEmpty { seen[k, default: 0] += 1 } }
-    return pages.enumerated().compactMap { i, s in
+    return pages.enumerated().compactMap { k, s in
+        let i = indices.lowerBound + k
         let line = firstLine(s)
         let skip = (seen[key(line)] ?? 0) >= 3 ? line.utf16.count : 0
         let text = (s as NSString).substring(from: skip)

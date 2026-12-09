@@ -80,7 +80,7 @@ extension Gateway {
         - "terms": it uses the book's own terms for this idea, correctly.
         Count only what he wrote. A related word is not the term, and a term named without its meaning is not "terms".
         "quote" is copied exactly from the PASSAGE, never from his answer: the passage's words that state the idea \
-        your label is about. "missing" names what the answer left out in a few plain words, or is empty.
+        your label is about. "missing" names the one thing the answer most lacks, in at most six plain words, or is empty.
         """
 
     /// Reads one answer against its passage. Any refusal, failure or unchecked reply becomes self-rating.

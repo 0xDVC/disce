@@ -1,0 +1,279 @@
+import Foundation
+
+/// One idea the book teaches, found by a model a chapter ahead of Neil's reading and checked by code: its name, the
+/// book's own words that state it (found in the text, so it has a place), and the first question asked about it cold.
+nonisolated struct Concept: Codable, Hashable, Sendable {
+    let name: String
+    /// The book's words, exactly as the book has them.
+    let quote: String
+    /// Asked before any hint, analogy or Ask: its answer places the concept on its rung.
+    let question: String
+    let spine: Int
+    /// Where the quote starts, counted the way the reader script counts.
+    let offset: Int
+    /// The sentences around the quote: what's shown after he answers, and what his answer is read against.
+    let passage: String
+    let section: String
+    let page: String?
+
+    func card(book: String) -> Card {
+        Card(id: "concept:\(spine):\(offset)", book: book, source: .concept,
+             context: [section, page.map { "page \($0)" }].compactMap { $0 }.joined(separator: " \u{00B7} "),
+             cue: question, prompt: "In your own words",
+             answer: passage, lead: nil, note: nil, spine: spine, offset: offset, concept: name)
+    }
+}
+
+/// A stretch of one section, small enough for one request: the unit concepts are written and saved by.
+nonisolated struct Chunk: Sendable {
+    /// \u{201C}spine:start\u{201D} of its first passage: the same text always has the same key.
+    let key: String
+    let section: String
+    let passages: [Passage]
+
+    var text: String { passages.map { squash($0.text) }.joined(separator: "\n\n") }
+
+    /// A chapter's passages cut into chunks: one per section, a long section split between paragraphs.
+    /// Lists that only point into the book (contents, index, notes) have no ideas to ask about.
+    static func cut(_ passages: [Passage], most: Int = 11_000) -> [Chunk] {
+        var out: [Chunk] = []
+        var run: [Passage] = []
+        var size = 0
+        func flush() {
+            // A heading alone, or a line or two, teaches nothing to ask about.
+            if let first = run.first, run.reduce(0, { $0 + $1.text.count }) >= 200 {
+                out.append(Chunk(key: "\(first.spine):\(first.start)", section: first.chapter, passages: run))
+            }
+            run = []
+            size = 0
+        }
+        for p in passages where !SearchIndex.isApparatus(p.chapter) {
+            let n = squash(p.text).count + 2
+            if let last = run.last, last.chapterKey != p.chapterKey || size + n > most { flush() }
+            // A single paragraph longer than a request (a PDF page can be) is cut to fit.
+            run.append(n > most ? Passage(spine: p.spine, start: p.start, text: String(p.text.prefix(most - 2)),
+                                          chapter: p.chapter, chapterKey: p.chapterKey, page: p.page) : p)
+            size += min(n, most)
+        }
+        flush()
+        return out
+    }
+}
+
+/// Writes concepts and cold questions ahead of Neil's reading with the careful model, once per chunk, and keeps them
+/// beside the book. A chunk is written once: what's saved is never asked for again, so a concept's card, and the
+/// answers logged against it, keep the same id for good.
+actor ConceptWriter {
+    @MainActor static let shared = ConceptWriter(gateway: .shared, folder: Library.shared.root.appending(path: "Concepts"))
+
+    private let gateway: Gateway
+    let folder: URL
+    /// Books being written now, so reading on doesn't start a second job beside the first.
+    private var running: Set<String> = []
+
+    init(gateway: Gateway, folder: URL) {
+        self.gateway = gateway
+        self.folder = folder
+    }
+
+    /// What a saved chunk holds: its concepts, and which model wrote them under which retention.
+    nonisolated struct Saved: Codable, Sendable {
+        let concepts: [Concept]
+        let model: String
+        let retention: String
+    }
+
+    nonisolated static func file(_ folder: URL, book: String) -> URL { folder.appending(path: "\(book).json") }
+
+    nonisolated static func load(_ folder: URL, book: String) -> [String: Saved] {
+        (try? Data(contentsOf: file(folder, book: book))).flatMap { try? JSONDecoder().decode([String: Saved].self, from: $0) } ?? [:]
+    }
+
+    /// Every concept saved for a book, in reading order.
+    nonisolated static func concepts(_ folder: URL, book: String) -> [Concept] {
+        load(folder, book: book).values.flatMap(\.concepts).sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+    }
+
+    /// Writes the chunks that aren't saved yet, in the order given. Stops at the first refusal or failed request,
+    /// since the next would fail the same way; a reply whose concepts all fail the checks is saved empty.
+    func prepare(book: String, chunks: @Sendable () -> [Chunk]) async {
+        guard !running.contains(book) else { return }
+        running.insert(book)
+        defer { running.remove(book) }
+        let todo = chunks().filter { Self.load(folder, book: book)[$0.key] == nil }
+        for chunk in todo {
+            // Ideas already found earlier in the same section, so a long section isn't asked about the same idea twice.
+            let known = Self.load(folder, book: book).filter { $0.value.concepts.first?.section == chunk.section }
+                .values.flatMap(\.concepts).map(\.name)
+            guard let concepts = try? await write(chunk, known: known) else { return }
+            var saved = Self.load(folder, book: book)
+            saved[chunk.key] = Saved(concepts: concepts, model: Gateway.Tier.ahead.model, retention: gateway.config.retention)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? JSONEncoder().encode(saved).write(to: Self.file(folder, book: book), options: .atomic)
+        }
+    }
+
+    private func write(_ chunk: Chunk, known: [String]) async throws -> [Concept] {
+        let earlier = known.isEmpty ? "" : "Already found earlier in this section, so leave these out: \(known.joined(separator: "; "))\n\n"
+        let text = "Section: \(chunk.section)\n\n\(earlier)\(chunk.text)"
+        let data = try await gateway.fill(Gateway.conceptForm, tier: .ahead, system: Gateway.conceptRules, text: text)
+        return Grounding.concepts(data, in: chunk)
+    }
+}
+
+extension Gateway {
+    nonisolated static let conceptForm = Form(name: "concepts", description: "The section's main ideas, each with a cold question.",
+                                              schema: Data("""
+        {"type": "object", "required": ["concepts"], "additionalProperties": false,
+         "properties": {"concepts": {"type": "array", "items": {
+           "type": "object", "required": ["name", "quote", "question"], "additionalProperties": false,
+           "properties": {
+             "name": {"type": "string", "description": "The idea's name in the book's own term, at most six words."},
+             "quote": {"type": "string", "description": "One sentence or clause copied exactly from the text that states the idea."},
+             "question": {"type": "string", "description": "One open question, asked before the learner has the book's words."}}}}}}
+        """.utf8))
+
+    /// The question rules come from the socratic-tutor skill: one question, open, asked cold, never giving the answer.
+    nonisolated static let conceptRules = """
+        You read one section of a book a learner is about to study, and pick the ideas in it worth understanding: \
+        the two to four ideas the author is teaching here, not passing details, examples or asides. If the section \
+        teaches nothing (front matter, a list, a summary of other chapters), return no concepts.
+        For each idea:
+        - "name": the author's own term for it, at most six words.
+        - "quote": the one sentence from the text that best states the idea, copied character for character: \
+        running prose that states the idea itself, short where the text allows. Never a caption, figure label, table, \
+        equation, or a sentence that only announces or introduces the idea. It must appear in the text exactly as written, \
+        including any hyphen where a word breaks across lines; do not fix, shorten inside, or join sentences.
+        - "question": one open question a person could answer from understanding the idea, before reading the \
+        section. Ask about how or why something works, or what would happen in a situation, in plain words. Do not \
+        put the author's term, the answer or a hint in the question, do not ask two things, and do not ask for a \
+        definition or a phrase to recall. Plain and short: at most 20 words, one clause where you can, ending with a \
+        question mark.
+        Stay with what the author says. Do not add facts from outside the text.
+        """
+}
+
+nonisolated extension Grounding {
+    /// A filled-in concepts form, keeping only the concepts code can stand behind: a name, a quote found in one
+    /// passage of the chunk (which gives it its place), and a single open question that doesn't hand over the quote.
+    static func concepts(_ data: Data, in chunk: Chunk) -> [Concept] {
+        struct Filled: Decodable {
+            struct Item: Decodable { let name: String; let quote: String; let question: String }
+            let concepts: [Item]
+        }
+        guard let filled = try? JSONDecoder().decode(Filled.self, from: data) else { return [] }
+        var out: [Concept] = []
+        let words = vocabulary(chunk.passages.map(\.text).joined(separator: "\n"))
+        for c in filled.concepts.prefix(4) {
+            let name = squash(c.name), question = squash(c.question)
+            let length = question.split(separator: " ").count
+            guard !name.isEmpty, name.split(separator: " ").count <= 8, question.hasSuffix("?"),
+                  question.filter({ $0 == "?" }).count == 1, (4...24).contains(length), clean(c.quote), c.quote.count <= 280,
+                  !echoes(question, c.quote) else { continue }
+            for p in chunk.passages {
+                guard let r = locate(c.quote, in: p.text) else { continue }
+                let offset = p.start + r.location
+                guard !out.contains(where: { $0.spine == p.spine && $0.offset == offset }) else { break }
+                out.append(Concept(name: name, quote: mend((p.text as NSString).substring(with: r), words: words), question: question,
+                                   spine: p.spine, offset: offset, passage: sentence(around: r, in: p.text, words: words),
+                                   section: chunk.section, page: p.page))
+                break
+            }
+        }
+        return out
+    }
+
+    /// Running prose, not a figure's labels or an equation caught in a PDF's text: mostly letters, no figure or
+    /// table numbers, no layout symbols.
+    static func clean(_ quote: String) -> Bool {
+        let chars = quote.filter { !$0.isWhitespace }
+        guard !chars.isEmpty, quote.firstMatch(of: /(?i)\b(figure|fig\.|table)\s+\d/) == nil,
+              !quote.contains(where: { "\u{2666}#=\u{00B1}\u{00D7}".contains($0) }) else { return false }
+        return Double(chars.filter(\.isLetter).count) / Double(chars.count) >= 0.85
+    }
+
+    /// A question that repeats four words running from its quote is handing over the answer.
+    static func echoes(_ question: String, _ quote: String) -> Bool {
+        func words(_ s: String) -> [String] { normalize(s).split { !$0.isLetter && !$0.isNumber }.map(String.init) }
+        let q = " " + words(question).joined(separator: " ") + " ", w = words(quote)
+        guard w.count >= 4 else { return false }
+        return (0...(w.count - 4)).contains { q.contains(" " + w[$0..<$0 + 4].joined(separator: " ") + " ") }
+    }
+
+    /// Where `quote` is in `text`, word for word under the same normalising as `quoted`, in `text`'s UTF-16 units.
+    static func locate(_ quote: String, in text: String) -> NSRange? {
+        let q = normalize(quote).trimmingCharacters(in: CharacterSet(charactersIn: "\"'.,;: "))
+        guard q.split(separator: " ").count >= fewestWords else { return nil }
+        // The text normalised character by character, remembering where each normalised character came from.
+        var flat = ""
+        var from: [Int] = []
+        var at = 0
+        var space = true
+        for ch in text {
+            let n = ch.utf16.count
+            defer { at += n }
+            if ch.isWhitespace || ch == "\u{00A0}" {
+                if !space { flat.append(" "); from.append(at); space = true }
+                continue
+            }
+            if ch == "\u{00AD}" { continue }
+            for c in normalize(String(ch)) { flat.append(c); from.append(at) }
+            space = false
+        }
+        guard let r = flat.range(of: q) else { return nil }
+        let a = flat.distance(from: flat.startIndex, to: r.lowerBound)
+        let b = flat.distance(from: flat.startIndex, to: r.upperBound) - 1
+        let end = from[b] + (text as NSString).rangeOfComposedCharacterSequence(at: from[b]).length
+        return NSRange(location: from[a], length: end - from[a])
+    }
+
+    /// The one sentence holding `r`: all of the book a card shows. A sentence too long to read at a glance gives
+    /// way to the quote itself.
+    static func sentence(around r: NSRange, in text: String, words: Set<String> = [], most: Int = 320) -> String {
+        let s = text as NSString
+        var start = r.location
+        while start > 0, r.location - start < most, !Self.ends(s, start - 1) { start -= 1 }
+        var end = r.location + r.length
+        while end < s.length, end - start < most, !Self.ends(s, end) { end += 1 }
+        // Cut short of its end, or by the limit going back, it isn't one sentence: the quote stands alone.
+        guard end >= s.length || Self.ends(s, end), start == 0 || Self.ends(s, start - 1) else { return mend(s.substring(with: r), words: words) }
+        // The previous sentence's closing bracket stays with it; this one's closing quote comes along.
+        while start < r.location, Self.closer(s, start) { start += 1 }
+        end = min(end + 1, s.length)
+        while end < s.length, Self.closer(s, end) { end += 1 }
+        return mend(s.substring(with: NSRange(location: start, length: end - start)), words: words)
+    }
+
+    private static func closer(_ s: NSString, _ i: Int) -> Bool {
+        Unicode.Scalar(s.character(at: i)).map { ")]\"'\u{201D}\u{2019}".unicodeScalars.contains($0) } ?? false
+    }
+
+    /// Text for showing: one line, with a PDF's line-end hyphens mended. The book's own words decide each one: the
+    /// halves join when the joined word is used elsewhere in it (\u{201C}traf- fic\u{201D} \u{2192} \u{201C}traffic\u{201D}),
+    /// and keep their hyphen when both stand alone in it and the joined word doesn't (\u{201C}multiplicative-
+    /// decrease\u{201D}). With nothing to go on, they join: most line-end hyphens only split a word.
+    static func mend(_ s: String, words: Set<String> = []) -> String {
+        squash(s).replacing(/(\p{L}+)- (\p{Ll}+)/) { m in
+            let a = String(m.1), b = String(m.2), joined = (a + b).lowercased()
+            let keep = !words.contains(joined) && words.contains(a.lowercased()) && words.contains(b.lowercased())
+            return keep ? "\(a)-\(b)" : a + b
+        }
+    }
+
+    /// The words a stretch of the book uses, lowercased, leaving out the halves of words broken across lines, so a
+    /// half like \u{201C}fic\u{201D} never counts as a word of its own.
+    static func vocabulary(_ text: String) -> Set<String> {
+        let whole = text.replacing(/\p{L}+-\s+\p{L}+/, with: " ")
+        return Set(whole.lowercased().split { !$0.isLetter }.map(String.init))
+    }
+
+    /// A sentence ends here: a full stop, question or exclamation mark followed by white space (or the end).
+    private static func ends(_ s: NSString, _ i: Int) -> Bool {
+        guard i >= 0, i < s.length, let u = Unicode.Scalar(s.character(at: i)), ".?!".unicodeScalars.contains(u) else { return false }
+        // A closing bracket or quote can follow the mark: \u{201C}activity.)\u{201D} still ends the sentence.
+        var j = i + 1
+        while j < s.length, closer(s, j) { j += 1 }
+        guard j < s.length else { return true }
+        return Unicode.Scalar(s.character(at: j)).map(CharacterSet.whitespacesAndNewlines.contains) ?? false
+    }
+}

@@ -4,9 +4,10 @@ import Foundation
 /// Layer 2 makes cards without a model: from the author's boxed principles, and from Neil's highlights,
 /// worded by the meaning he gave them.
 nonisolated struct Card: Identifiable, Hashable, Sendable {
-    enum Source: Hashable, Sendable { case box, highlight(Meaning) }
+    /// A concept is an idea a model found in the book a chapter ahead, asked as a cold question.
+    enum Source: Hashable, Sendable { case box, highlight(Meaning), concept }
 
-    /// Stable across launches: \u{201C}box:spine:offset\u{201D}, or the highlight's id.
+    /// Stable across launches: \u{201C}box:spine:offset\u{201D}, \u{201C}concept:spine:offset\u{201D}, or the highlight's id.
     let id: String
     let book: String
     let source: Source
@@ -23,8 +24,17 @@ nonisolated struct Card: Identifiable, Hashable, Sendable {
     let note: String?
     let spine: Int
     let offset: Int
+    /// The idea's name, for a concept card: what his answer is read for.
+    var concept: String? = nil
 
     var position: Position { Position(spine: spine, offset: offset) }
+
+    /// `context` in its two parts: \u{201C}Bathtubs 101\u{201D} and \u{201C}17\u{201D}.
+    var section: String { context.components(separatedBy: " \u{00B7} page ").first ?? context }
+    var page: String? {
+        let parts = context.components(separatedBy: " \u{00B7} page ")
+        return parts.count > 1 ? parts.last : nil
+    }
 }
 
 /// A boxed principle in a book's text, at its offset as the reader script counts it.
@@ -64,6 +74,25 @@ nonisolated enum Deck {
                         prompt: prompt, answer: words, lead: nil, note: note.isEmpty ? nil : note, spine: h.spine, offset: h.start)
         }
         return (fromBoxes + fromMarks).sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+    }
+
+    /// Cards nearest the reading place first: what he has just read, then further back, then what's still ahead.
+    /// New cards are taken in this order, so a session follows his reading instead of starting from the preface.
+    static func nearest(_ cards: [Card], to here: Position) -> [Card] {
+        cards.sorted { a, b in
+            func key(_ c: Card) -> (Int, Int, Int) {
+                (c.spine, c.offset) <= (here.spine, here.offset) ? (0, here.spine - c.spine, -c.offset) : (1, c.spine - here.spine, c.offset)
+            }
+            return key(a) < key(b)
+        }
+    }
+
+    /// A book's concept cards, leaving out any the author already boxed: his box is the better wording of the same idea.
+    static func concepts(book: String, _ concepts: [Concept], besides cards: [Card]) -> [Card] {
+        concepts.map { $0.card(book: book) }.filter { c in
+            !cards.contains { $0.book == book && $0.source == .box && $0.spine == c.spine
+                && (Grounding.quoted(c.answer, in: $0.answer) || Grounding.quoted($0.answer, in: c.answer)) }
+        }
     }
 
     /// The first few words, enough to cue the rest: \u{201C}A stock is the memory\u{2026}\u{201D}.
