@@ -1,8 +1,8 @@
 import Foundation
 
-/// One thing to practise: a question with the book hidden, and the book's own words as the answer.
-/// Layer 2 makes cards without a model: from the author's boxed principles, and from Neil's highlights,
-/// worded by the meaning he gave them.
+/// One thing to practise: a question about an idea, and the book's own words to check against after.
+/// No card asks him to reproduce words. A model's concept is asked as a cold question; an author's boxed principle
+/// or his own Key Idea is shown whole, and the card asks why it's true.
 nonisolated struct Card: Identifiable, Hashable, Sendable {
     /// A concept is an idea a model found in the book a chapter ahead, asked as a cold question.
     enum Source: Hashable, Sendable { case box, highlight(Meaning), concept }
@@ -13,7 +13,7 @@ nonisolated struct Card: Identifiable, Hashable, Sendable {
     let source: Source
     /// Where it sits: \u{201C}Bathtubs 101 \u{00B7} page 17\u{201D}.
     let context: String
-    /// What's shown: the first words, or the sentence with a gap.
+    /// What's shown: the question, or the whole idea to reason about.
     let cue: String
     /// What to do with it.
     let prompt: String
@@ -53,19 +53,16 @@ nonisolated enum Deck {
         let fromBoxes = boxes.map { b in
             Card(id: "box:\(b.spine):\(b.offset)", book: book, source: .box,
                  context: [b.section, b.page.map { "page \($0)" }].compactMap { $0 }.joined(separator: " \u{00B7} "),
-                 cue: opening(b.lead ?? b.text), prompt: "Finish the idea, then say why it\u{2019}s true.",
+                 cue: "\u{201C}\(b.text)\u{201D}", prompt: Self.why,
                  answer: b.text, lead: b.lead, note: nil, spine: b.spine, offset: b.offset)
         }
         let fromMarks = highlights.map { h in
             let words = h.text.trimmingCharacters(in: .whitespacesAndNewlines)
             let note = h.note.trimmingCharacters(in: .whitespacesAndNewlines)
-            var cue = "\u{201C}\(words)\u{201D}"
+            let cue = "\u{201C}\(words)\u{201D}"
             let prompt: String
             switch h.meaning {
-            case .key:
-                // A short key idea becomes a gap in its own sentence; a long one is cued by its first words.
-                if let gap = gap(h) { cue = gap; prompt = "Fill the gap, then say why it matters." }
-                else { cue = opening(words); prompt = "Finish the idea, then say why it matters." }
+            case .key: prompt = Self.why
             case .question: prompt = "You marked this as a question. Can you answer it now?"
             case .example: prompt = "What is this an example of?"
             case .disagree: prompt = "Make the case against it, then the case for it."
@@ -87,34 +84,18 @@ nonisolated enum Deck {
         }
     }
 
-    /// A book's concept cards, leaving out any the author already boxed: his box is the better wording of the same idea.
+    /// Asked of an idea shown whole: understanding it, not remembering it.
+    static let why = "Why is it true? Give a case of your own."
+
+    /// A book's concept cards with its other cards. Where a concept states an idea the author boxed, the box goes:
+    /// a question about the idea asks more of him than the idea's own words in front of him.
     static func concepts(book: String, _ concepts: [Concept], besides cards: [Card]) -> [Card] {
-        concepts.map { $0.card(book: book) }.filter { c in
-            !cards.contains { $0.book == book && $0.source == .box && $0.spine == c.spine
-                && (Grounding.quoted(c.answer, in: $0.answer) || Grounding.quoted($0.answer, in: c.answer)) }
+        let asked = concepts.map { $0.card(book: book) }
+        let kept = cards.filter { b in
+            !(b.book == book && b.source == .box && asked.contains { c in c.spine == b.spine
+                && (Grounding.quoted(c.answer, in: b.answer) || Grounding.quoted(b.answer, in: c.answer)) })
         }
-    }
-
-    /// The first few words, enough to cue the rest: \u{201C}A stock is the memory\u{2026}\u{201D}.
-    static func opening(_ text: String) -> String {
-        let words = text.split(whereSeparator: \.isWhitespace)
-        let n = min(max(3, (words.count + 2) / 3), 6)
-        guard words.count > n + 1 else { return "\u{201C}\(text)\u{201D}" }
-        return "\u{201C}" + words.prefix(n).joined(separator: " ") + "\u{2026}\u{201D}"
-    }
-
-    /// The highlighted words as a blank in the text around them, when they are short enough to recall exactly.
-    static func gap(_ h: Highlight) -> String? {
-        let n = h.text.split(whereSeparator: \.isWhitespace).count
-        guard n > 0, n <= 6, let pre = h.prefix, let suf = h.suffix,
-              pre.contains(where: \.isLetter), suf.contains(where: \.isLetter) else { return nil }
-        // Whole words only on the outside, so the gap never sits beside half a word.
-        let before = pre.split(whereSeparator: \.isWhitespace).dropFirst(pre.first?.isWhitespace == false ? 1 : 0)
-        let after = suf.split(whereSeparator: \.isWhitespace).dropLast(suf.last?.isWhitespace == false ? 1 : 0)
-        let blank = String(repeating: "_", count: max(6, min(h.text.count, 14)))
-        let lead = pre.last?.isWhitespace == true ? " " : ""
-        let tail = suf.first?.isWhitespace == true ? " " : ""
-        return "\u{2026}" + before.joined(separator: " ") + lead + blank + tail + after.joined(separator: " ") + "\u{2026}"
+        return kept + asked
     }
 }
 

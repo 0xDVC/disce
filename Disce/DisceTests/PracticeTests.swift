@@ -61,13 +61,12 @@ struct PracticeTests {
         #expect(Planner.newLimit(recent: [.missed, .missed]) == 5)
     }
 
-    @Test func `a short key idea becomes a gap in its own sentence, a long one is cued by its first words`() {
-        var h = Highlight(spine: 0, start: 0, end: 5, text: "stock", meaning: .key, prefix: "ntally, a ", suffix: " is the memory of th")
-        #expect(Deck.gap(h) == "\u{2026}a ______ is the memory of\u{2026}")
-        h.text = "A stock is the memory of the history of changing flows within the system"
+    @Test func `a key idea is shown whole and asked why, never cued by its first words or a gap`() {
+        let h = Highlight(spine: 0, start: 0, end: 72, text: "A stock is the memory of the history of changing flows within the system",
+                          meaning: .key, prefix: "ntally, ", suffix: ". In a ")
         let c = Deck.cards(book: "b", boxes: [], highlights: [h]) { _ in "" }[0]
-        #expect(c.cue == "\u{201C}A stock is the memory\u{2026}\u{201D}")
-        #expect(c.answer == h.text)
+        #expect(c.cue == "\u{201C}\(h.text)\u{201D}")
+        #expect(c.prompt == Deck.why)
     }
 }
 

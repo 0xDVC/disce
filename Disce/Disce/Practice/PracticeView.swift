@@ -15,6 +15,15 @@ struct PracticeSpace: View {
     /// The model's reading of the answer showing, once it's back; nil while it reads or when there was nothing to read.
     @State private var graded: Graded?
     @State private var reading: Task<Void, Never>?
+    /// The tutor at work on this card: his cold answer, then each move and what he wrote back.
+    @State private var first = ""
+    @State private var turns: [Turn] = []
+    /// Answers that fell short since the card came up: two, and Explain It is offered.
+    @State private var tries = 0
+    @State private var missing = ""
+    /// What his writing showed last, cold or after the tutor's moves.
+    @State private var reached: Showed?
+    @State private var asking: Task<Void, Never>?
     @FocusState private var typing: Bool
     @AppStorage(Practice.minutesKey) private var minutes = 15.0
 
@@ -38,7 +47,8 @@ struct PracticeSpace: View {
                     } else if let card = practice.queue.first {
                         CardView(card: card, prompt: practice.prompt(card),
                                  answer: $answer, shown: shown, graded: graded, reading: reading != nil,
-                                 typing: $typing, reveal: reveal,
+                                 first: first, turns: turns, asking: asking != nil, offers: offers,
+                                 typing: $typing, check: check, ask: ask,
                                  open: { go(card) })
                             .id("\(card.id)#\(practice.done)")
                             // A rated card lifts away softly and the next rises into its place, quick enough that
@@ -122,12 +132,17 @@ struct PracticeSpace: View {
                     }
                 }
             } else {
+                // Check reads what he wrote; with nothing written on a cold card it simply shows the book's words.
+                let empty = answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 HStack(spacing: 10) {
                     Button(action: leave) { Text("Later").frame(minWidth: 72) }
                         .buttonStyle(.glass)
-                    Button { reveal() } label: { Text("Show Answer").frame(minWidth: 120).foregroundStyle(.background) }
-                        .buttonStyle(.glassProminent).tint(.primary)
-                        .keyboardShortcut(.return, modifiers: .command)
+                    Button(action: check) {
+                        Text(empty && turns.isEmpty ? "Show Answer" : "Check").frame(minWidth: 120).foregroundStyle(.background)
+                    }
+                    .buttonStyle(.glassProminent).tint(.primary)
+                    .keyboardShortcut(.return, modifiers: .command)
+                    // Never greyed: a disabled tinted capsule all but vanishes. Check waits on its own.
                 }
             }
         }
@@ -136,27 +151,79 @@ struct PracticeSpace: View {
         .opacity(practice.loaded ? 1 : 0)
     }
 
+    /// The tutor's offers beside its latest question: a case from a world he knows, once; the explanation after two
+    /// tries, as the socratic-tutor skill allows.
+    private var offers: [Move] {
+        guard let last = turns.last, last.move != .explain, !shown else { return [] }
+        return (turns.contains { $0.move == .simpler } ? [] : [.simpler]) + (tries >= 2 ? [.explain] : [])
+    }
+
+    /// Reads what he has written against the book's passage. The book's terms, or an answer after an explanation,
+    /// show the book's words; anything short of them gets the tutor's next question instead. Without the model it
+    /// shows the book's words and he rates himself, as before.
+    private func check() {
+        guard !shown, reading == nil, asking == nil, let card = practice.queue.first else { return }
+        let written = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !written.isEmpty else { if turns.isEmpty { reveal() }; return }
+        if turns.isEmpty { first = written } else { turns[turns.count - 1].reply = written }
+        typing = false
+        let all = ([first] + turns.map(\.reply)).filter { !$0.isEmpty }.joined(separator: "\n")
+        reading = Task {
+            let g = await Gateway.shared.label(all, concept: card.concept ?? card.lead ?? card.cue, passage: card.answer)
+            guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
+            reading = nil
+            // The cold answer is the evidence: it alone is rated and places the concept.
+            if turns.isEmpty { withAnimation(.easeOut(duration: 0.2)) { graded = g } }
+            guard case .model(let v, _, _) = g else { return reveal() }
+            reached = v.showed
+            guard v.showed != .terms, turns.last?.move != .explain else { return reveal() }
+            tries += 1
+            missing = v.missing
+            ask(.narrower)
+        }
+    }
+
+    /// Asks the model for the tutor's next move. A reply that fails the checks gives way to the book's words.
+    private func ask(_ move: Move) {
+        guard asking == nil, let card = practice.queue.first else { return }
+        typing = false
+        let used = Set(turns.compactMap(\.world))
+        let world = move == .simpler ? Worlds.ranked(EventLog.shared.worlds()).first { !used.contains($0) } : nil
+        let said = [first] + turns.map(\.reply)
+        asking = Task {
+            let t = await Gateway.shared.tutor(move, concept: card.concept ?? card.lead ?? card.cue, question: card.cue,
+                                               passage: card.answer, said: said, missing: missing, world: world)
+            guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
+            asking = nil
+            guard let t else { return reveal() }
+            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3)) { turns.append(t) }
+            answer = ""
+            Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }
+        }
+    }
+
     private func reveal() {
         guard !shown else { return }
         Sound.flip.play()
         shown = true
         typing = false
-        // The model reads what he wrote against the book's words while he reads them himself. Nothing written,
-        // nothing sent.
-        let written = answer.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !written.isEmpty, let card = practice.queue.first else { return }
-        reading = Task {
-            let g = await Gateway.shared.label(written, concept: card.concept ?? card.lead ?? card.cue, passage: card.answer)
-            guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
-            withAnimation(.easeOut(duration: 0.2)) { graded = g; reading = nil }
-        }
     }
 
     private func rate(_ r: Rating) {
         reading?.cancel()
         reading = nil
-        withAnimation { practice.answer(r, seconds: min(Date.now.timeIntervalSince(started), 120), graded: graded) }
+        asking?.cancel()
+        asking = nil
+        withAnimation {
+            practice.answer(r, seconds: min(Date.now.timeIntervalSince(started), 120), graded: graded,
+                            tutored: turns, reached: turns.isEmpty ? nil : reached)
+        }
         graded = nil
+        first = ""
+        turns = []
+        tries = 0
+        missing = ""
+        reached = nil
         (practice.queue.isEmpty ? Sound.done : Sound.place).play()
         answer = ""
         shown = false
@@ -496,8 +563,14 @@ private struct CardView: View {
     let shown: Bool
     var graded: Graded? = nil
     var reading = false
+    /// His cold answer once the tutor has stepped in, and the exchange since.
+    var first = ""
+    var turns: [Turn] = []
+    var asking = false
+    var offers: [Move] = []
     var typing: FocusState<Bool>.Binding
-    let reveal: () -> Void
+    let check: () -> Void
+    let ask: (Move) -> Void
     let open: () -> Void
 
     private var color: Color {
@@ -516,28 +589,40 @@ private struct CardView: View {
                     .font(.system(size: 22, design: .serif))
                     .tracking(-0.2)
                     .lineSpacing(3)
-                    .foregroundStyle(shown ? .secondary : .primary)
+                    .foregroundStyle(shown || !turns.isEmpty ? .secondary : .primary)
                     .padding(.top, 10)
                     .fixedSize(horizontal: false, vertical: true)
 
-                // Once the book's words are up, an empty field has nothing left to say.
-                if !shown || !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                HStack(alignment: .top, spacing: 12) {
-                    RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
-                    TextField(prompt, text: $answer, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 15))
-                        // Room to write before answering; after, only his words, so the gap sits right under them.
-                        .lineLimit(shown ? 1...8 : 2...8)
-                        .focused(typing)
-                        .onSubmit(reveal)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 24)
+                if turns.isEmpty {
+                    // Once the book's words are up, an empty field has nothing left to say.
+                    if !shown || !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        field(prompt, lines: shown ? 1...8 : 2...8).padding(.top, 24)
+                    }
+                } else {
+                    // The exchange reads down the page: his words beside a grey bar, the tutor's questions in the
+                    // book's type, as a teacher writes in the margin of an essay.
+                    mine(first).padding(.top, 24)
+                    ForEach(Array(turns.enumerated()), id: \.offset) { i, t in
+                        said(t, now: i == turns.count - 1).padding(.top, 20)
+                            .transition(.opacity.combined(with: .offset(y: 6)))
+                        if i == turns.count - 1 && !shown && !asking {
+                            if !offers.isEmpty { offering.padding(.top, 8) }
+                            field(t.move == .explain ? "Now say it back in your own words" : "Your answer", lines: 2...8)
+                                .padding(.top, 16)
+                        } else if !t.reply.isEmpty {
+                            mine(t.reply).padding(.top, 16)
+                        }
+                    }
                 }
 
-                // What the model read in his answer, quietly under it: never praise, only what's there and what isn't.
-                if shown, reading || graded != nil { verdict.padding(.leading, 15).padding(.top, 10) }
+                // What the model is doing, and on a cold answer what it read: never praise, only what's missing.
+                if reading || asking {
+                    Text(asking ? "Thinking of a question\u{2026}" : "Reading your answer\u{2026}")
+                        .font(.system(size: 12)).foregroundStyle(.tertiary).modifier(Shimmer())
+                        .padding(.leading, 15).padding(.top, 10)
+                } else if shown, turns.isEmpty, graded != nil {
+                    verdict.padding(.leading, 15).padding(.top, 10)
+                }
 
                 if shown {
                     HStack(alignment: .top, spacing: 12) {
@@ -564,10 +649,66 @@ private struct CardView: View {
             .frame(maxWidth: 520, alignment: .leading)
             .padding(.horizontal, 40)
             .padding(.top, 56)
+            .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
+        // As the exchange grows, its newest line stays in view above the buttons.
+        .defaultScrollAnchor(.bottom, for: .sizeChanges)
         .task { typing.wrappedValue = true }
+    }
+
+    private func field(_ placeholder: String, lines: ClosedRange<Int>) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
+            TextField(placeholder, text: $answer, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(.system(size: 15))
+                .lineLimit(lines)
+                .focused(typing)
+                .onSubmit(check)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// His own words, written earlier: his voice, quieter once answered.
+    private func mine(_ words: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
+            Text(words).font(.system(size: 15)).foregroundStyle(.secondary).textSelection(.enabled)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The tutor's move: a question in the book's type; an explanation in plain type over the book's words it rests on.
+    /// Earlier questions step back, so the one he's answering leads.
+    @ViewBuilder private func said(_ t: Turn, now: Bool) -> some View {
+        if t.move == .explain {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(t.say).font(.system(size: 15)).lineSpacing(2)
+                HStack(alignment: .top, spacing: 12) {
+                    RoundedRectangle(cornerRadius: 1.5).fill(color).frame(width: 3)
+                    Text(t.quote).font(.system(size: 15, design: .serif).italic()).foregroundStyle(.secondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text(t.say)
+                .font(.system(size: 18, design: .serif)).tracking(-0.1).lineSpacing(2)
+                .foregroundStyle(now && !shown ? .primary : .secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// More help, only when he asks for it.
+    private var offering: some View {
+        HStack(spacing: 14) {
+            ForEach(offers, id: \.self) { m in
+                Button(m == .simpler ? "Simpler Case" : "Explain It") { ask(m) }
+                    .buttonStyle(.link).font(.system(size: 12))
+                    .focusEffectDisabled()
+            }
+        }
     }
 
     @ViewBuilder private var verdict: some View {
@@ -579,8 +720,6 @@ private struct CardView: View {
                 .lineLimit(1)
                 .help(v.missing)
                 .transition(.opacity)
-        } else if reading {
-            Text("Reading your answer\u{2026}").font(.system(size: 12)).foregroundStyle(.tertiary).modifier(Shimmer())
         }
     }
 
