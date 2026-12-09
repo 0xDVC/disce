@@ -12,6 +12,8 @@ struct ReaderView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
             SidebarView(model: model, pane: $pane)
+                // The system's plain toggle gives way to the view button below, which also holds the layouts.
+                .toolbar(removing: .sidebarToggle)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 260, max: 380)
         } detail: {
             PageArea(model: model)
@@ -24,6 +26,8 @@ struct ReaderView: View {
                 }
                 .animation(.easeOut(duration: 0.2), value: model.practicing)
                 .toolbar {
+                    // As in Books: one button for the sidebar, and beside it a chevron for how the book is shown.
+                    ToolbarItem(placement: .navigation) { viewButton }
                     // The toolbar holds only what reading needs right now. Library lives in the Window menu
                     // (⇧⌘L) and the sidebar's views in the View menu (⌥⌘1–2). Back appears only after a jump,
                     // as Books does it, and leaves again once you're back.
@@ -71,6 +75,34 @@ struct ReaderView: View {
         // Reading time counts only while this window is the one in front.
         .onChange(of: active, initial: true) { model.setActive(active == .key) }
         .onDisappear { model.close() }
+    }
+}
+
+extension ReaderView {
+    /// One button, as in Books: a click opens the menu of whether the sidebar shows, what it shows, and how the pages are laid out.
+    var viewButton: some View {
+        Menu {
+            Button(columns == .detailOnly ? "Show Sidebar" : "Hide Sidebar") { toggleSidebar() }
+            Divider()
+            // Two checked groups with no headings over them: the choices name themselves.
+            ForEach([SidebarPane.contents, .marks], id: \.self) { p in
+                Toggle(p == .contents ? "Contents" : "Highlights & Bookmarks",
+                       isOn: Binding(get: { pane == p }, set: { if $0 { pane = p; columns = .all } }))
+            }
+            Divider()
+            ForEach([ReaderSettings.Layout.one, .two, .scroll], id: \.self) { l in
+                Toggle(l.label, isOn: Binding(get: { model.settings.layout == l }, set: { if $0 { model.settings.layout = l } }))
+            }
+        } label: {
+            Image(systemName: "sidebar.left")
+        }
+        .menuIndicator(.visible)
+        .help("Sidebar and Layout")
+        .accessibilityLabel("Sidebar and Layout")
+    }
+
+    private func toggleSidebar() {
+        withAnimation { columns = columns == .detailOnly ? .all : .detailOnly }
     }
 }
 
