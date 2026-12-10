@@ -86,6 +86,7 @@ struct PDFPageView: NSViewRepresentable {
         view.autoScales = true
         view.displaysPageBreaks = true
         view.backgroundColor = .clear
+        view.model = model
         model.pdfView = view
         model.drawPDFMarks()
         if let p = model.record.position, let page = model.pdf?.page(at: p.spine) { view.go(to: page) }
@@ -141,7 +142,12 @@ struct PDFPageView: NSViewRepresentable {
         case .two: .twoUp
         }
         view.paged = mode != .singlePageContinuous
-        if view.displayMode != mode { view.displayMode = mode; view.autoScales = true }
+        if view.displayMode != mode {
+            view.displayMode = mode
+            // Two pages make one spread, as a printed book lies open: no gap between them and no card for each.
+            view.displaysPageBreaks = mode != .twoUp
+            view.autoScales = true
+        }
     }
 }
 
@@ -237,6 +243,65 @@ final class BookWeb: WKWebView {
     }
 
     private func run(_ js: String) { evaluateJavaScript("window.disce && disce.\(js)") }
+
+    // MARK: From one chapter into the next
+
+    /// The page as it was, held over the web view while the next chapter loads under it.
+    private var cover: NSView?
+
+    /// Turning past a chapter's last page: a picture of the page stays put while the next chapter loads, so there's
+    /// never a blank or half-laid-out page, then `slideAway` moves it off as the new page comes in.
+    func handOff(background: NSColor, then load: @escaping () -> Void) {
+        cover?.removeFromSuperview()
+        cover = nil
+        takeSnapshot(with: nil) { [weak self] image, _ in
+            guard let self else { return load() }
+            if let image, let box = superview {
+                // A window the size of the page, clipping, so the picture never slides over the margins or sidebar.
+                let clip = NSView(frame: frame)
+                clip.wantsLayer = true
+                clip.layer?.masksToBounds = true
+                let pic = NSView(frame: clip.bounds)
+                pic.wantsLayer = true
+                pic.layer?.backgroundColor = background.cgColor
+                pic.layer?.contents = image
+                pic.layer?.contentsGravity = .resize
+                clip.addSubview(pic)
+                box.addSubview(clip, positioned: .above, relativeTo: self)
+                cover = clip
+                // Should the chapter never arrive, the picture doesn't stay.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self, weak clip] in
+                    guard let clip, self?.cover === clip else { return }
+                    clip.removeFromSuperview()
+                    self?.cover = nil
+                }
+            }
+            load()
+        }
+    }
+
+    /// The new chapter is laid out and coming in from the side the reader is heading: the old page leaves the other
+    /// way on the same spring (critically damped, response 0.3 s), a page and a gap apart, as two pages of one strip.
+    func slideAway(dir: Int) {
+        guard let clip = cover, let layer = clip.subviews.first?.layer else { return }
+        let k = 2 * Double.pi / 0.3
+        let a = CASpringAnimation(keyPath: "transform.translation.x")
+        a.mass = 1
+        a.stiffness = k * k
+        a.damping = 2 * k
+        a.fromValue = 0
+        a.toValue = -CGFloat(dir) * (bounds.width + 64)
+        a.duration = a.settlingDuration
+        a.fillMode = .forwards
+        a.isRemovedOnCompletion = false
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self, weak clip] in
+            clip?.removeFromSuperview()
+            if let self, cover === clip { cover = nil }
+        }
+        layer.add(a, forKey: "away")
+        CATransaction.commit()
+    }
 }
 
 /// PDFKit's view for a PDF. In the one- and two-page layouts a trackpad swipe slides the spreads under the fingers:
@@ -247,6 +312,7 @@ final class BookWeb: WKWebView {
 /// the strip mid-spring. Keys, the mouse wheel, zoomed pages and the scroll layout are PDFKit's own.
 final class PagedPDFView: PDFView {
     var paged = false
+    weak var model: ReaderModel?
 
     private enum Axis { case none, across, down }
     private var axis = Axis.none
@@ -277,8 +343,41 @@ final class PagedPDFView: PDFView {
 
     // MARK: The strip
 
-    /// A page drawn at the size it has on screen, on white, at the screen's scale.
+    /// Pages already drawn for the strip, by index, at one size: a turn reuses the spread it just showed and the
+    /// neighbours drawn ahead, so the slide starts on the press instead of after six pages are drawn.
+    private var drawn: [Int: CGImage] = [:]
+    private var drawnSize = CGSize.zero
+
     private func image(_ page: PDFPage, _ size: CGSize, scale: CGFloat) -> CGImage? {
+        guard let i = document?.index(for: page) else { return render(page, size, scale: scale) }
+        let px = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+        if px != drawnSize { drawn = [:]; drawnSize = px }
+        if let img = drawn[i] { return img }
+        let img = render(page, size, scale: scale)
+        drawn[i] = img
+        // Only the pages around here are worth keeping.
+        if drawn.count > 16, let far = drawn.keys.max(by: { abs($0 - i) < abs($1 - i) }) { drawn[far] = nil }
+        return img
+    }
+
+    /// After a turn lands, the spreads either side are drawn ahead while the reader reads.
+    private func drawAhead() {
+        guard let doc = document, drawnSize != .zero else { return }
+        let shown = firstOfCurrent(), scale = window?.backingScaleFactor ?? 2
+        let size = CGSize(width: drawnSize.width / scale, height: drawnSize.height / scale)
+        for f in [shown + perSpread, shown - perSpread] where f >= 0 {
+            for i in f..<min(f + perSpread, doc.pageCount) where drawn[i] == nil {
+                guard let page = doc.page(at: i) else { continue }
+                // Each page keeps its own shape at the shared height.
+                let b = page.bounds(for: displayBox)
+                let w = b.height > 0 ? size.height * b.width / b.height : size.width
+                _ = image(page, CGSize(width: w, height: size.height), scale: scale)
+            }
+        }
+    }
+
+    /// A page drawn at the size it has on screen, on white, at the screen's scale.
+    private func render(_ page: PDFPage, _ size: CGSize, scale: CGFloat) -> CGImage? {
         let w = max(1, Int(size.width * scale)), h = max(1, Int(size.height * scale))
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
@@ -315,7 +414,7 @@ final class PagedPDFView: PDFView {
             for slot in 0..<perSpread where f + slot < doc.pageCount {
                 guard let page = doc.page(at: f + slot) else { continue }
                 // Each page keeps the height its slot has now, and its own shape.
-                let t = slot < template.count ? template[slot] : left.offsetBy(dx: left.width + 8, dy: 0)
+                let t = slot < template.count ? template[slot] : left.offsetBy(dx: left.width + (displaysPageBreaks ? 8 : 0), dy: 0)
                 let b = page.bounds(for: displayBox)
                 let pw = b.height > 0 ? t.height * b.width / b.height : t.width
                 var r = CGRect(x: t.midX - pw / 2, y: t.minY, width: pw, height: t.height)
@@ -325,7 +424,7 @@ final class PagedPDFView: PDFView {
                 l.frame = r
                 l.contentsScale = scale
                 l.contents = image(page, r.size, scale: scale)
-                l.shadowOpacity = 0.12
+                l.shadowOpacity = displaysPageBreaks ? 0.12 : 0
                 l.shadowRadius = 3
                 l.shadowOffset = CGSize(width: 0, height: -1)
                 container.addSublayer(l)
@@ -394,6 +493,7 @@ final class PagedPDFView: PDFView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
             guard let self, stage === s, link == nil else { return }
             removeStage()
+            DispatchQueue.main.async { [weak self] in self?.drawAhead() }
         }
     }
 
@@ -473,7 +573,9 @@ final class PagedPDFView: PDFView {
                 if let a = samples.first, let b = samples.last, b.t > a.t { v = samples.dropFirst().reduce(0) { $0 + $1.dx } / CGFloat(b.t - a.t) }
                 // Where the fingers were heading (Apple's projection, rate 0.99), measured against a quarter page.
                 let w = bounds.width, aim = x + v * 0.1, count = document?.pageCount ?? 1
-                var dir = aim < -w * 0.25 ? 1 : aim > w * 0.25 ? -1 : 0
+                // An eighth of a page is enough, and so is a flick the way they were already moving, however short.
+                let flick = abs(v) > 300 && (v < 0) == (x < 0)
+                var dir = aim < -w * 0.12 || (flick && x < 0) ? 1 : aim > w * 0.12 || (flick && x > 0) ? -1 : 0
                 let next = startFirst + dir * perSpread
                 if next < 0 || next >= count { dir = 0 }
                 turn = dir
@@ -482,6 +584,15 @@ final class PagedPDFView: PDFView {
             axis = .none
         }
         return true
+    }
+
+    /// A right click opens Disce's own menu on a highlight or a selection, and nothing anywhere else: PDFKit's zoom
+    /// and display items already live in the View menu and the sidebar button.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let model else { return nil }
+        let p = convert(event.locationInWindow, from: nil)
+        if let (id, r) = model.pdfMark(at: p) { return model.contextMenu(mark: id, at: r) }
+        return model.contextMenu(mark: nil, at: nil)
     }
 
     override func setFrameSize(_ size: NSSize) {

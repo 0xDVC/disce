@@ -523,33 +523,52 @@ struct PageArea: View {
     private func clamp(_ v: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat { max(lo, min(max(lo, hi), v)) }
 }
 
-/// The glass capsule above selected words: four meanings, then Note, Ask and More.
+/// The glass capsule above selected words: four meanings, then Note, Ask and More. Every part of it takes the click,
+/// the gaps between controls included, so a click that misses a control never falls through and drops the selection.
 struct SelectionCapsule: View {
     let model: ReaderModel
     let selection: PageSelection
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             ForEach(Meaning.allCases) { m in
                 Button { model.mark(m) } label: {
-                    Circle().fill(m.color).frame(width: 16, height: 16)
+                    Circle().fill(m.color).frame(width: 18, height: 18)
                         .overlay(Circle().strokeBorder(.black.opacity(0.08), lineWidth: 0.5))
-                        .frame(width: 26, height: 30).contentShape(Rectangle())
+                        .frame(width: 30, height: 40).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help(m.name).accessibilityLabel(m.name)
+                .buttonStyle(Pressed()).help(m.name).accessibilityLabel(m.name)
             }
-            Divider().frame(height: 18).padding(.horizontal, 4)
-            Button("Note") { model.mark(.key, openNote: true) }.buttonStyle(.plain).padding(.horizontal, 6)
+            // The colours and the words are two groups; space says so, not a rule.
+            Spacer().frame(width: 10)
+            Button { model.mark(.key, openNote: true) } label: {
+                Text("Note").padding(.horizontal, 8).frame(height: 40).contentShape(Rectangle())
+            }
+            .buttonStyle(Pressed())
             // Asking marks the words as a question: they come back in practice tomorrow.
-            Button { model.mark(.question, ask: true) } label: { Label("Ask", systemImage: "text.bubble") }
-                .buttonStyle(.plain).padding(.horizontal, 6)
+            Button { model.mark(.question, ask: true) } label: {
+                Label("Ask", systemImage: "text.bubble").padding(.horizontal, 8).frame(height: 40).contentShape(Rectangle())
+            }
+            .buttonStyle(Pressed())
             MoreMenu(model: model, text: selection.text, rect: selection.rect, remove: nil)
         }
-        .font(.system(size: 13, weight: .medium))
-        .padding(.horizontal, 10)
-        .frame(height: 38)
-        .glassEffect(.regular, in: .capsule)
+        .font(.system(size: 13.5, weight: .medium))
+        .padding(.horizontal, 6)
+        .frame(height: 40)
+        .background { Capsule().fill(.clear).contentShape(Capsule()).onTapGesture {} }
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
         .fixedSize()
+    }
+}
+
+/// Answers the press as it happens: the control gives a little under the pointer and comes back as it lifts.
+struct Pressed: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(.primary)
+            .scaleEffect(configuration.isPressed ? 0.9 : 1)
+            .animation(.spring(duration: 0.2, bounce: 0), value: configuration.isPressed)
     }
 }
 
@@ -572,7 +591,9 @@ struct MoreMenu: View {
                 Button("Remove Highlight", systemImage: "trash", role: .destructive, action: remove)
             }
         } label: {
-            Image(systemName: "ellipsis").frame(width: 26, height: 30)
+            // The whole slot takes the click, not just the three dots' pixels.
+            Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
+                .frame(width: 32, height: 40).contentShape(Rectangle())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .help("More")
@@ -669,36 +690,45 @@ struct AskCard: View {
     private var answered: Int { turns.filter { !$0.answer.isEmpty }.count }
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 22, style: .continuous) }
 
+    /// The passage stays pinned at the top and the composer at the bottom, as a conversation in Messages does; the
+    /// exchange scrolls between them and softens under each edge instead of being cut off by a line.
     var body: some View {
         VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack(alignment: .top, spacing: 10) {
-                            RoundedRectangle(cornerRadius: 1.5).fill(mark.meaning.color).frame(width: 3)
-                            Text(mark.text).font(.system(size: 14, design: .serif).italic()).foregroundStyle(.secondary)
-                                .lineLimit(2)
-                        }
-                        if turns.isEmpty { starters.padding(.top, 10) }
-                        ForEach(turns) { t in
-                            turn(t, last: t.id == turns.last?.id).padding(.top, 16).id(t.id)
-                                .transition(.opacity.combined(with: .offset(y: 6)))
-                        }
+        passage
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if turns.isEmpty { starters }
+                    ForEach(turns) { t in
+                        turn(t, last: t.id == turns.last?.id).padding(.top, t.id == turns.first?.id ? 2 : 18).id(t.id)
+                            .transition(.opacity.combined(with: .offset(y: 6)))
                     }
-                    .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .scrollIndicators(.never)
-                .frame(maxHeight: max(110, min(380, room - 120)))
-                .fixedSize(horizontal: false, vertical: true)
-                .onChange(of: turns) {
-                    withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3)) { proxy.scrollTo(turns.last?.id, anchor: .top) }
-                    // Let it settle: after a few answers, the one prompt left is what he understood.
-                    if answered == 3, !busy { settling = true }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.automatic)
+            // The words soften as they pass under the passage and the field, instead of stopping at a line.
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 10)
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 10)
                 }
             }
-            composer
+            .frame(maxHeight: max(110, min(400, room - 130)))
+            .fixedSize(horizontal: false, vertical: true)
+            .onChange(of: turns) {
+                // Each new question settles at the top, with its answer arriving under it.
+                // After this layout pass, so the scroll knows how tall the exchange has become.
+                let last = turns.last?.id
+                DispatchQueue.main.async { withAnimation(.spring(duration: 0.4, bounce: 0)) { proxy.scrollTo(last, anchor: .top) } }
+                // Let it settle: after a few answers, the one prompt left is what he understood.
+                if answered == 3, !busy { settling = true }
+            }
+        }
+        composer
         }
         .background(model.settings.theme.background.opacity(0.9), in: shape)
         .glassEffect(.regular, in: shape)
@@ -707,6 +737,16 @@ struct AskCard: View {
         .animation(.easeOut(duration: 0.18), value: settling)
         .onAppear { Task { try? await Task.sleep(for: .milliseconds(120)); typing = true } }
         .onExitCommand { model.openMark = nil }
+    }
+
+    private var passage: some View {
+        HStack(alignment: .top, spacing: 10) {
+            RoundedRectangle(cornerRadius: 1.5).fill(mark.meaning.color).frame(width: 3)
+            Text(mark.text).font(.system(size: 14, design: .serif).italic()).foregroundStyle(.secondary)
+                .lineLimit(2)
+        }
+        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Before any question: how far to go, from least help to most.
@@ -807,8 +847,8 @@ struct AskCard: View {
         return a
     }
 
-    /// A lip of brighter glass rising from the card's bottom edge: no box, no outline. The send disc is always there,
-    /// muted until there are words to send.
+    /// A field set into the card's foot, a soft fill rather than a box or a rule above it. The send disc is always
+    /// there, muted until there are words to send.
     private var composer: some View {
         let ready = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return HStack(alignment: .bottom, spacing: 10) {
@@ -831,11 +871,10 @@ struct AskCard: View {
             .help(settling ? "Keep as Note" : "Ask")
             .animation(.easeOut(duration: 0.15), value: ready)
         }
-        .padding(.leading, 18).padding(.trailing, 12).padding(.vertical, 11)
-        .background(model.settings.theme.background.opacity(0.6),
-                    in: UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 22, bottomTrailingRadius: 22,
-                                               topTrailingRadius: 18, style: .continuous))
-        .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.5)).frame(height: 0.5).padding(.horizontal, 18) }
+        .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 6)
+        // Concentric with the card: its 22pt corner less the 8pt it sits in.
+        .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(8)
     }
 
     private func send() {
@@ -937,13 +976,16 @@ struct PageLayer: View {
             // Kept barely there, as it shows on every selection. A new selection is a new capsule, not a slide.
             SelectionCapsule(model: model, selection: s)
                 .hitFrame(hits, "capsule")
+                // The glass arrives as a material: growing out of the words, coming into focus as it does.
                 .transition(.asymmetric(
-                    insertion: .scale(scale: 0.97, anchor: above ? .bottom : .top).combined(with: .opacity)
-                        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.14)),
-                    removal: .opacity.animation(.easeOut(duration: 0.1))))
+                    insertion: .scale(scale: 0.92, anchor: above ? .bottom : .top).combined(with: .opacity)
+                        .combined(with: .modifier(active: Blurred(radius: 4), identity: Blurred(radius: 0)))
+                        .animation(.spring(duration: 0.22, bounce: 0)),
+                    removal: .scale(scale: 0.97, anchor: above ? .bottom : .top).combined(with: .opacity)
+                        .animation(.easeOut(duration: 0.1))))
                 .id(PageSelectionKey(s))
                 .position(x: clamp(s.rect.midX, 150, size.width - 150),
-                          y: above ? s.rect.minY - 29 : s.rect.maxY + 29)
+                          y: above ? s.rect.minY - 30 : s.rect.maxY + 30)
         }
         if let ref = model.openMark, let h = model.mark(ref.id) {
             let r = model.markRect

@@ -450,7 +450,7 @@ private struct Arrive: ViewModifier {
     }
 }
 
-private struct Blurred: ViewModifier {
+struct Blurred: ViewModifier {
     let radius: CGFloat
     func body(content: Content) -> some View { content.blur(radius: radius) }
 }
