@@ -16,6 +16,9 @@ struct BookWebView: NSViewRepresentable {
         let hits = HitFrames()
         let layer = LayerHost(rootView: AnyView(PageLayer(model: model, hits: hits)))
         layer.hits = hits
+        // The layer lies over the page in the page's own coordinates. A PDF runs up under the title bar, and the
+        // title bar's safe area would push the layer's drawing down by its height while its hit areas stayed put.
+        layer.safeAreaRegions = []
         let box = NSView()
         for v in [web, layer] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
@@ -108,6 +111,9 @@ struct PDFPageView: NSViewRepresentable {
         let hits = HitFrames()
         let layer = LayerHost(rootView: AnyView(PageLayer(model: model, hits: hits)))
         layer.hits = hits
+        // The layer lies over the page in the page's own coordinates. A PDF runs up under the title bar, and the
+        // title bar's safe area would push the layer's drawing down by its height while its hit areas stayed put.
+        layer.safeAreaRegions = []
         // PDFKit's own view swallows the mouse while it selects, so the reader learns the selection is final
         // from the window: once the button comes up over the page, after PDFKit has finished with it. A click on
         // the capsule or a card belongs to them, not to the page under them.
@@ -120,8 +126,11 @@ struct PDFPageView: NSViewRepresentable {
             return event
         }
 
-        context.coordinator.wheel = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak view] event in
+        context.coordinator.wheel = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak view, weak layer] event in
             guard let view, event.window === view.window, view.bounds.contains(view.convert(event.locationInWindow, from: nil)) else { return event }
+            // Scrolling over a card floating on the page (Ask's conversation, a note, a figure) scrolls the card,
+            // never the pages under it.
+            if let layer, layer.hitTest(view.superview?.convert(event.locationInWindow, from: nil) ?? .zero) != nil { return event }
             return view.swipe(event) ? nil : event
         }
         context.coordinator.keys = pageKeys(model, in: view)
