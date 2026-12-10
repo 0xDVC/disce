@@ -901,14 +901,13 @@ final class ReaderModel {
         guard !jumped, let before, let now = currentEntry, now != before,
               let i = contents.firstIndex(where: { $0.id == before }), i + 1 < contents.count, contents[i + 1].id == now else { return }
         logEvent(.finishedSection, ["entry": before, "title": contents[i].title])
-        // Reading on past a chapter's last page opens its check, once per chapter, if it has ideas to check.
-        if let r = chapter(at: i), r.end == i + 1, !checked(contents[r.start].id) { openCheck(r, auto: true) }
+        // Reading on past a chapter's last page brings practice in over the book, opening on that chapter's check,
+        // once per chapter, if it has ideas to check.
+        if let r = chapter(at: i), r.end == i + 1, dueCheck()?.entry == contents[r.start].id { startPractice() }
     }
 
-    // MARK: - Chapter check
+    // MARK: - Practice
 
-    /// The practice space over the book: what you understood of a chapter, then its ideas to tick.
-    private(set) var check: ChapterCheck?
     @ObservationIgnored private lazy var boxes: [BoxedIdea] = epub?.boxes() ?? []
 
     /// The chapter (a numbered contents entry) holding contents row `i`, and the row where it ends.
@@ -927,27 +926,28 @@ final class ReaderModel {
                           highlights: marks.filter { inside($0.spine) && $0.meaning == .key }) { _ in "" }
     }
 
-    private func checked(_ entry: Int) -> Bool {
-        log.events(book: record.id).contains { e in
-            guard e.kind == EventLog.Kind.recalled.rawValue, let d = e.data?.data(using: .utf8),
-                  let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return false }
-            return o["entry"] as? Int == entry
+    /// The chapter he most recently read to its end and hasn't checked yet, if it has ideas: practice opens on it.
+    func dueCheck() -> ChapterCheck? {
+        let events = log.events(book: record.id)
+        func entry(_ e: EventLog.Event) -> Int? {
+            guard let d = e.data?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
+            return o["entry"] as? Int
         }
+        let checked = Set(events.filter { $0.kind == EventLog.Kind.recalled.rawValue }.compactMap(entry))
+        for e in events.reversed() where e.kind == EventLog.Kind.finishedSection.rawValue {
+            guard let id = entry(e), let i = contents.firstIndex(where: { $0.id == id }), let r = chapter(at: i), r.end == i + 1,
+                  !checked.contains(contents[r.start].id) else { continue }
+            let ideas = ideas(r)
+            if !ideas.isEmpty { return ChapterCheck(entry: contents[r.start].id, title: contents[r.start].title, ideas: ideas) }
+        }
+        return nil
     }
 
-    private func openCheck(_ r: (start: Int, end: Int), auto: Bool) {
-        let ideas = ideas(r)
-        guard !auto || !ideas.isEmpty else { return }
-        selection = nil
-        openMark = nil
-        check = ChapterCheck(entry: contents[r.start].id, title: contents[r.start].title, ideas: ideas)
-    }
-
-    /// The day's practice, over this book's own window, the way a chapter's check takes it over.
+    /// The day's practice, over this book's own window. It opens on a chapter's check when one is due.
     private(set) var practicing = false
 
     func startPractice() {
-        guard check == nil, !practicing else { return }
+        guard !practicing else { return }
         Practice.pending = nil
         selection = nil
         openMark = nil
@@ -965,22 +965,11 @@ final class ReaderModel {
             ?? contents.last { !$0.detected && $0.spine <= p.spine }?.title ?? record.title
     }
 
-    /// Practice ▸ This Chapter: the check for the chapter being read, any time.
-    func checkChapter() {
-        guard check == nil, !practicing, let i = contents.firstIndex(where: { $0.id == currentEntry }), let r = chapter(at: i) else { return }
-        openCheck(r, auto: false)
-    }
-
-    /// The check closed. With `words` it was finished: the recall is logged, and each idea is rated by whether he had it.
-    /// Without, it was put off, and its ideas wait in the day's practice.
-    func closeCheck(words: String?, got: Set<String>) {
-        guard let c = check else { return }
-        if let words {
-            logEvent(.recalled, ["entry": c.entry, "title": c.title, "text": words, "ideas": c.ideas.count, "got": got.count])
-            // He ticks whether his own words had each idea, not whether he had the book's terms.
-            for card in c.ideas { Practice.shared.record(card, got.contains(card.id) ? .partly : .missed) }
-        }
-        check = nil
+    /// A chapter's check, finished: the recall is logged, and each idea is rated by whether his words had it.
+    func recordCheck(_ c: ChapterCheck, words: String, got: Set<String>) {
+        logEvent(.recalled, ["entry": c.entry, "title": c.title, "text": words, "ideas": c.ideas.count, "got": got.count])
+        // He ticks whether his own words had each idea, not whether he had the book's terms.
+        for card in c.ideas { Practice.shared.record(card, got.contains(card.id) ? .partly : .missed) }
     }
 
     // MARK: - Look Up and Copy
