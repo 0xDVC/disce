@@ -10,6 +10,8 @@ nonisolated enum Move: String, Codable, Sendable {
     case simpler
     /// The explanation, resting on the book's words, for this question only.
     case explain
+    /// He has the idea in his own words: the tutor says so, and gives him the book's word for it. Nothing to answer.
+    case name
     /// After a simpler case: his own phrases, one at a time, each to be named in the book's term.
     case bridge
     /// Where the familiar case stops matching the book's idea.
@@ -21,7 +23,7 @@ nonisolated enum Move: String, Codable, Sendable {
 
     /// What an answer after this move counts as having seen.
     var help: Help {
-        switch self { case .narrower: .hint; case .simpler, .bridge, .breaks, .again: .simpler; case .explain: .explained; case .pushback: .none }
+        switch self { case .narrower: .hint; case .simpler, .bridge, .breaks, .again: .simpler; case .explain: .explained; case .name: .hint; case .pushback: .none }
     }
 }
 
@@ -95,7 +97,7 @@ nonisolated enum Worlds {
 nonisolated extension Grounding {
     /// The model's move, kept only when it is what the move should be: a single open question that doesn't hand over
     /// the book's words, or an explanation resting on a quote that really is in the passage.
-    static func turn(_ data: Data, move: Move, passage: String, world: String?) -> Turn? {
+    static func turn(_ data: Data, move: Move, passage: String, world: String?, asked: [String] = []) -> Turn? {
         struct Filled: Decodable { let say: String; let quote: String }
         guard let f = try? JSONDecoder().decode(Filled.self, from: data) else { return nil }
         let say = f.say.split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -105,10 +107,14 @@ nonisolated extension Grounding {
             // One question, about one thing: \u{201C}what passes, and what does it do?\u{201D} is two.
             guard say.hasSuffix("?"), say.filter({ $0 == "?" }).count == 1, (4...(move == .simpler ? 45 : 32)).contains(words),
                   say.firstMatch(of: /(?i)\band (what|how|why|which|where|who|when|does|do|is|are)\b/) == nil,
-                  !echoes(say, passage) else { return nil }
+                  !echoes(say, passage), !repeats(say, asked) else { return nil }
             return Turn(move: move, say: say, world: move == .simpler ? world : nil)
         case .explain:
             guard (4...70).contains(words), quoted(f.quote, in: passage) else { return nil }
+            return Turn(move: move, say: say, quote: f.quote)
+        case .name:
+            // A statement, never another question, resting on the passage's words for the idea.
+            guard (4...70).contains(words), !say.contains("?"), quoted(f.quote, in: passage) else { return nil }
             return Turn(move: move, say: say, quote: f.quote)
         case .pushback:
             // Code says \u{201C}Are you sure?\u{201D}; the model gives the one point to weigh, as a statement or one question.
@@ -234,18 +240,25 @@ extension Gateway {
         reason it out there first. Do not mention the book's subject or its terms.
         - "explain": explain the idea plainly in two or three sentences, as the book means it, for this question \
         only. Put in "quote" the words from the PASSAGE that state it, copied exactly.
+        - "name": what he wrote already shows he understands the idea; only the book's word for it is missing. In one \
+        or two sentences, tie his own words to the book's term: what he described is what the book calls that term, \
+        and what the book means by it. Use his words. Ask nothing, and do not quiz him on the term. Put in "quote" the \
+        words from the PASSAGE that name it, copied exactly. Saying plainly that his idea is the book's is not praise. At most 50 words.
         - "pushback": his answer may be right, but never say whether. Give ONE point he must weigh to keep it: a \
         plausible alternative, a case that seems to cut the other way, or a reason someone might doubt it, built on \
         his own words. One short sentence, a statement or a single question. Do not start with "Are you sure", do \
         not hint which way is right, and do not use the words correct, right, wrong or good.
         Every question asks one thing: never join two asks with "and", not even "and why?".
         Keep it short: a narrower question at most 25 words in all, a simpler case at most 35, counting any lead-in.
-        The book leads: everything you say must agree with the passage. "say" is plain text, no markdown.
+        The book leads: everything you say must agree with the passage. Ask only about what the PASSAGE says; never \
+        go beyond it into other subjects. Never ask him to name a term or a label: ask about the idea, and the book \
+        gives the word. Never ask again what one of the QUESTIONS ALREADY ASKED asked, in any wording. \
+        "say" is plain text, no markdown.
         """
 
     /// The tutor's next move on one concept, or nil when the model can't be used or its reply fails the checks.
     func tutor(_ move: Move, concept: String, question: String, passage: String, said: [String], missing: String,
-               world: String?) async -> Turn? {
+               world: String?, asked: [String] = []) async -> Turn? {
         let text = """
             Move: \(move.rawValue)\(world.map { "\nWorld: \($0)" } ?? "")
             Concept: \(concept)
@@ -257,12 +270,12 @@ extension Gateway {
             What he has written so far, oldest first:
             \(said.filter { !$0.isEmpty }.map { "- \($0)" }.joined(separator: "\n"))
 
-            What his writing most lacks: \(missing.isEmpty ? "the idea itself" : missing)
+            What his writing most lacks: \(missing.isEmpty ? "the idea itself" : missing)\(asked.isEmpty ? "" : "\n\nQUESTIONS ALREADY ASKED:\n" + asked.map { "- \($0)" }.joined(separator: "\n"))
             """
         // A reply that fails the checks gets one more try: the model words a question differently each time.
         for _ in 0..<2 {
             guard let data = try? await fill(Self.turnForm, tier: .live, system: Self.tutorRules, text: text) else { return nil }
-            if let t = Grounding.turn(data, move: move, passage: passage, world: world) { return t }
+            if let t = Grounding.turn(data, move: move, passage: passage, world: world, asked: asked) { return t }
         }
         return nil
     }

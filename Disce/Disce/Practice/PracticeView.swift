@@ -211,6 +211,10 @@ struct PracticeSpace: View {
         // \u{201C}I don't know\u{201D} is an answer: there is nothing to narrow, so the book's words come up, and nothing
         // leaves the Mac to read it.
         if turns.isEmpty, Self.unknown(written) { return reveal() }
+        // Lost partway, or asking what this has to do with anything: nothing to grade, and another narrower question
+        // won't reach him. The tutor steps back, and nothing leaves the Mac to read his reply.
+        if !turns.isEmpty, [.narrower, .pushback].contains(turns.last?.move), Tutoring.stuck(written),
+           case .ask(let m) = Tutoring.stepBack(turns) { tries += 1; return ask(m) }
         switch turns.last?.move {
         case .simpler?: return bridge(card, reply: written)
         case .breaks?:
@@ -245,21 +249,13 @@ struct PracticeSpace: View {
             if turns.isEmpty { withAnimation(.easeOut(duration: 0.2)) { graded = g } }
             guard case .model(let v, _, _) = g else { return reveal() }
             reached = v.showed
-            // Now and then a right answer gets \u{201C}Are you sure?\u{201D}, so he can show it holds, as the socratic-tutor
-            // skill asks. Only a cold answer: never one he just reached with help.
-            if v.showed == .terms, turns.isEmpty {
-                defer { rightCold += 1 }
-                if rightCold % 3 == 0 { return ask(.pushback) }
-            }
-            // After an explanation or the bridge, the book's words come up whatever he wrote: the card comes back
-            // tomorrow, when he says it unhelped.
-            guard v.showed != .terms, ![.explain, .again, .pushback].contains(turns.last?.move) else { return reveal() }
-            // The last cold answer missed too: the trend says he hasn't got this part of the book yet, and narrower
-            // questions would only have him guess. The book's words instead, to read.
-            if turns.isEmpty, v.showed == .missing, practice.missesInRow >= 1 { return reveal() }
-            tries += 1
+            let step = Tutoring.next(turns: turns, showed: v.showed, reply: turns.last?.reply ?? first,
+                                     missesInRow: practice.missesInRow, rightCold: rightCold)
+            if v.showed == .terms, turns.isEmpty { rightCold += 1 }
+            guard case .ask(let m) = step else { return reveal() }
+            if m != .pushback { tries += 1 }
             missing = v.missing
-            ask(.narrower)
+            ask(m)
         }
     }
 
@@ -310,7 +306,8 @@ struct PracticeSpace: View {
         let said = [first] + turns.map(\.reply)
         asking = Task {
             let t = await Gateway.shared.tutor(move, concept: card.concept ?? card.lead ?? card.cue, question: novel ?? card.cue,
-                                               passage: card.answer, said: said, missing: missing, world: world)
+                                               passage: card.answer, said: said, missing: missing, world: world,
+                                               asked: turns.map(\.say))
             guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
             asking = nil
             // No move that passes the checks: before the tutor's first question the book's words come up; after it,
@@ -321,6 +318,8 @@ struct PracticeSpace: View {
             }
             withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3)) { turns.append(t) }
             answer = ""
+            // Naming the term asks nothing of him: the book's words come up under it, and he rates.
+            if t.move == .name { return reveal() }
             Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }
         }
     }
@@ -835,7 +834,7 @@ private struct CardView: View {
     /// The tutor's move: a question in the book's type; an explanation in plain type over the book's words it rests on.
     /// Earlier questions step back, so the one he's answering leads.
     @ViewBuilder private func said(_ t: Turn, now: Bool) -> some View {
-        if t.move == .explain {
+        if [.explain, .name].contains(t.move) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(t.say).font(.system(size: 15)).lineSpacing(2)
                 HStack(alignment: .top, spacing: 12) {
