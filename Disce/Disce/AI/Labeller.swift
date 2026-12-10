@@ -76,13 +76,17 @@ extension Gateway {
         You read one learner's answer against one passage from the book he is studying, and record what the answer \
         shows about the concept. You do not teach, hint or praise.
         - "missing": the answer does not contain the idea.
-        - "idea": it contains the idea in his own words, without the book's terms, or with them used loosely.
+        - "idea": it contains the idea in his own words, without the book's terms, or with them used loosely. The idea \
+        means its point as the passage gives it, including why or how where the passage says, and nothing in the answer \
+        contradicts the passage. A vague gist that leaves out the why, or any claim the passage contradicts (the wrong \
+        thing named, the wrong direction, a wrong consequence), is "missing", however much else is right.
         - "terms": it uses the book's own terms for this idea, correctly.
         When a NEW CASE is given, he was asked to apply the idea to a situation the book doesn't describe: read \
         whether he applied it to that case rightly. "terms" only if he did, using the book's terms for it correctly.
         Count only what he wrote. A related word is not the term, and a term named without its meaning is not "terms".
         "quote" is copied exactly from the PASSAGE, never from his answer: the passage's words that state the idea \
-        your label is about. "missing" names the one thing the answer most lacks, in at most six plain words, or is empty.
+        your label is about. "missing" names the one part of the idea, as the PASSAGE states it, that the answer most lacks, in at most six \
+        plain words, or is empty. When the answer contradicts the passage, "missing" names that mistake instead. A missing name for an idea he has explained is not missing: that is "idea".
         """
 
     /// Reads one answer against its passage. Any refusal, failure or unchecked reply becomes self-rating.
