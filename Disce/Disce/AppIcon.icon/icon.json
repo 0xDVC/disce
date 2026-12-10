@@ -36,10 +36,21 @@
         "opacity" : 0.4
       },
       "specular" : true,
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.35
-      }
+      "translucency-specializations" : [
+        {
+          "value" : {
+            "enabled" : true,
+            "value" : 0.12
+          }
+        },
+        {
+          "appearance" : "dark",
+          "value" : {
+            "enabled" : true,
+            "value" : 0.35
+          }
+        }
+      ]
     }
   ],
   "supported-platforms" : {
