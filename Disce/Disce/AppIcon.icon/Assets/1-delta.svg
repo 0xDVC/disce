@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
     <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="104" y1="68" x2="216" y2="270">
-      <stop offset="0" stop-color="#F6B39E"/>
-      <stop offset=".45" stop-color="#E27A67"/>
-      <stop offset="1" stop-color="#7B3F63"/>
+      <stop offset="0" stop-color="#F59B80"/>
+      <stop offset=".45" stop-color="#DA5F4C"/>
+      <stop offset="1" stop-color="#6A2D58"/>
     </linearGradient>
   </defs>
   <path fill="url(#g)" fill-rule="evenodd" transform="translate(512 512) scale(3.7) translate(-160 -168.5)" d="M145 136C128 123 118 110 120 96C122 77 138 67 159 68C176 68 193 73 202 80C210 87 203 100 197 100C189 100 182 90 169 86C156 81 144 84 143 94C141 106 158 117 177 127C211 145 232 165 232 198C232 240 201 270 161 270C119 270 88 242 88 202C88 170 109 143 145 136ZM122 200C122 229 138 252 162 252C182 252 196 232 196 203C196 175 181 150 157 150C138 150 122 170 122 200Z"/>
