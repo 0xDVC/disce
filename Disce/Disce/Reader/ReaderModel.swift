@@ -125,6 +125,14 @@ final class ReaderModel {
             call("settings", settingsJSON)
         }
     }
+    /// The Mac is in Dark Mode. The page follows it, unless the theme is Night, which is always dark.
+    private(set) var systemDark = NSApp.effectiveAppearance.isDark {
+        didSet { if systemDark != oldValue { call("settings", settingsJSON) } }
+    }
+    @ObservationIgnored private var appearanceWatch: NSKeyValueObservation?
+    var dark: Bool { settings.theme == .night || systemDark }
+    /// The page's colour as it shows now.
+    var paper: Color { settings.theme.background(dark: dark) }
     var selection: PageSelection?
     var openMark: MarkRef? {
         didSet {
@@ -221,6 +229,10 @@ final class ReaderModel {
             MainActor.assumeIsolated { self?.startPractice() }
         }
         if Practice.pending == record.id { Practice.pending = nil; practicing = true }
+        appearanceWatch = NSApp.observe(\.effectiveAppearance) { [weak self] app, _ in
+            let dark = app.effectiveAppearance.isDark
+            MainActor.assumeIsolated { self?.systemDark = dark }
+        }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.close() }
         }
@@ -387,7 +399,7 @@ final class ReaderModel {
             // In the paged layouts the next chapter slides in as any page turn does; scrolling just carries on.
             if settings.layout != .scroll, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let web = web as? BookWeb {
                 entering = dir
-                web.handOff(background: NSColor(settings.theme.background), then: next)
+                web.handOff(background: NSColor(paper), then: next)
             } else { next() }
         case "entered":
             (web as? BookWeb)?.slideAway(dir: m["dir"] as? Int ?? 1)
@@ -1287,7 +1299,7 @@ final class ReaderModel {
     }
 
     private var settingsJSON: [String: Any] {
-        let c = settings.theme.css
+        let c = settings.theme.css(dark: dark)
         return ["layout": settings.layout.rawValue, "size": settings.size, "serif": settings.serif, "lh": settings.lineHeight,
                 "bg": c.bg, "fg": c.fg, "link": c.link]
     }
@@ -1437,6 +1449,10 @@ final class MenuRunner: NSObject {
     private let run: @MainActor () -> Void
     init(_ run: @escaping @MainActor () -> Void) { self.run = run }
     @objc func fire() { run() }
+}
+
+extension NSAppearance {
+    var isDark: Bool { bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
 }
 
 extension NSImage {

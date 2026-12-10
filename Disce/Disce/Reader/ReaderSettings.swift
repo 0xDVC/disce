@@ -11,14 +11,23 @@ nonisolated struct ReaderSettings: Codable, Equatable {
 
     enum Theme: String, Codable, CaseIterable {
         case paper, sepia, night
-        var background: Color { switch self { case .paper: .white; case .sepia: Color(hex: 0xF8F1E3); case .night: Color(hex: 0x121212) } }
-        var ink: Color { switch self { case .paper: Color(hex: 0x111111); case .sepia: Color(hex: 0x3B2F20); case .night: Color(hex: 0xCFCFCF) } }
-        var css: (bg: String, fg: String, link: String) {
-            switch self {
-            case .paper: ("#ffffff", "#111111", "#0a64d6")
-            case .sepia: ("#f8f1e3", "#3b2f20", "#8a5a1c")
-            case .night: ("#121212", "#cfcfcf", "#6ab0ff")
+
+        /// Paper and Sepia follow the Mac into Dark Mode, as Books' themes do, each with a dark page of its own.
+        /// Night is dark either way.
+        func colors(dark: Bool) -> (bg: UInt32, fg: UInt32, link: UInt32) {
+            switch (self, dark) {
+            case (.paper, false): (0xFFFFFF, 0x111111, 0x0A64D6)
+            case (.paper, true): (0x1E1E1E, 0xE2E2E2, 0x6AB0FF)
+            case (.sepia, false): (0xF8F1E3, 0x3B2F20, 0x8A5A1C)
+            case (.sepia, true): (0x29241D, 0xDDCFB6, 0xD6A35E)
+            case (.night, _): (0x121212, 0xCFCFCF, 0x6AB0FF)
             }
+        }
+        func background(dark: Bool) -> Color { Color(hex: colors(dark: dark).bg) }
+        func ink(dark: Bool) -> Color { Color(hex: colors(dark: dark).fg) }
+        func css(dark: Bool) -> (bg: String, fg: String, link: String) {
+            let c = colors(dark: dark), hex = { String(format: "#%06x", $0) }
+            return (hex(c.bg), hex(c.fg), hex(c.link))
         }
     }
 
@@ -49,6 +58,8 @@ nonisolated extension Color {
 /// Every change applies at once and keeps the reader's place.
 struct TypePopover: View {
     @Binding var settings: ReaderSettings
+    /// The Mac is in Dark Mode, so the swatches show Paper and Sepia's dark pages, as the page would.
+    let systemDark: Bool
 
     var body: some View {
         VStack(spacing: 16) {
@@ -120,7 +131,7 @@ struct TypePopover: View {
         HStack {
             ForEach(ReaderSettings.Theme.allCases, id: \.self) { theme in
                 Button { settings.theme = theme } label: {
-                    Circle().fill(theme.background)
+                    Circle().fill(theme.background(dark: systemDark))
                         .overlay(Circle().strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
                         .frame(width: 34, height: 34)
                         .padding(3)

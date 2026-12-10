@@ -62,17 +62,20 @@ struct ReaderView: View {
                             Text("A").font(.system(size: 11, weight: .semibold)) + Text("A").font(.system(size: 16, weight: .semibold))
                         }
                         .help("Page and Type")
-                        .popover(isPresented: $showType, arrowEdge: .bottom) { TypePopover(settings: $model.settings) }
+                        .popover(isPresented: $showType, arrowEdge: .bottom) { TypePopover(settings: $model.settings, systemDark: model.systemDark) }
                     } }
                 }
         }
-        .background(model.settings.theme.background)
+        .background(model.paper)
         // Narrowed past room for both, the page keeps the window: the sidebar folds away, as Books does. Only on the
         // way down, so opening it again in a narrow window sticks.
         .onGeometryChange(for: Bool.self) { $0.size.width < 760 } action: { if $0 { columns = .detailOnly } }
         // The window buttons live in the open sidebar, so they stay while it's open and fade with it closed.
         .boundless(pinned: columns != .detailOnly)
-        .preferredColorScheme(model.settings.theme == .night ? .dark : .light)
+        // In full screen the page takes the whole screen, as in Books: the toolbar slides down with the menu bar
+        // when the pointer reaches the top, instead of holding a strip of its own (and the line under it) above the page.
+        .windowToolbarFullScreenVisibility(.onHover)
+        .preferredColorScheme(model.dark ? .dark : .light)
         .focusedSceneValue(\.reader, model)
         // ⌘F opens the sidebar if it was hidden, since that is where search lives.
         .onChange(of: model.searchRequest) { columns = .all }
@@ -123,6 +126,8 @@ struct SidebarView: View {
     @FocusState private var findFocused: Bool
     /// The pointer is over the list: it holds still under him rather than following the page.
     @State private var pointerIn = false
+    /// Full screen, where the window buttons only slide in over the list's top when the pointer asks for them.
+    @State private var barless = false
 
     private var showingResults: Bool { model.searching && !model.query.trimmingCharacters(in: .whitespaces).isEmpty }
 
@@ -166,9 +171,10 @@ struct SidebarView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
             }
-            // No band over the list: it runs clear up to the window buttons, as the page does.
-            .scrollEdgeEffectHidden(true, for: .top)
             .contentMargins(.bottom, 44, for: .scrollContent)
+            // In full screen the title bar's band still belongs to the list, as in a window: rows start below it and
+            // fade out as they scroll up into it, so nothing is readable behind the buttons when they slide in.
+            .safeAreaPadding(.top, barless ? 52 : 0)
             // The list fades out just above the two symbols at the foot, so no text ever sits under them.
             .mask {
                 VStack(spacing: 0) {
@@ -206,6 +212,7 @@ struct SidebarView: View {
             .onHover { pointerIn = $0 }
             .safeAreaInset(edge: .top, spacing: 0) { if model.searching { field } }
         }
+        .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.top == 0 } action: { barless = $0 }
         .focusedSceneValue(\.sidebarPane, $pane)
         .onChange(of: model.searchRequest) { findFocused = true }
     }
@@ -500,7 +507,7 @@ struct PageArea: View {
             // book passes beneath them and fades out into the paper.
             let bar: CGFloat = 52
             ZStack(alignment: .topLeading) {
-                model.settings.theme.background.ignoresSafeArea()
+                model.paper.ignoresSafeArea()
                 Group {
                     if model.pdf != nil { PDFPageView(model: model, top: bar) } else { BookWebView(model: model) }
                 }
@@ -510,8 +517,8 @@ struct PageArea: View {
 
                 if model.settings.layout == .scroll {
                     // Solid under the buttons so no line shows through them, then a short fade into the page.
-                    LinearGradient(stops: [.init(color: model.settings.theme.background, location: bar / (bar + 24)),
-                                           .init(color: model.settings.theme.background.opacity(0), location: 1)],
+                    LinearGradient(stops: [.init(color: model.paper, location: bar / (bar + 24)),
+                                           .init(color: model.paper.opacity(0), location: 1)],
                                    startPoint: .top, endPoint: .bottom)
                         .frame(height: bar + 24)
                         .allowsHitTesting(false)
@@ -713,7 +720,7 @@ struct NoteCard: View {
         }
         .padding(14)
         // Heavily frosted, so the book's words never ghost through behind the note.
-        .background(model.settings.theme.background.opacity(0.9), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(model.paper.opacity(0.9), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: .black.opacity(0.12), radius: 20, y: 10)
         .onAppear { note = mark.note }
@@ -781,7 +788,7 @@ struct AskCard: View {
         }
         composer
         }
-        .background(model.settings.theme.background.opacity(0.9), in: shape)
+        .background(model.paper.opacity(0.9), in: shape)
         .glassEffect(.regular, in: shape)
         .shadow(color: .black.opacity(0.12), radius: 20, y: 10)
         .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3), value: turns)
@@ -1119,7 +1126,7 @@ struct FigureZoom: View {
         let r = open || reduceMotion ? target : figure.from
         let captionWidth = min(size.width - 96, max(target.width, 360))
         ZStack(alignment: .topLeading) {
-            Rectangle().fill(model.settings.theme.background)
+            Rectangle().fill(model.paper)
                 .opacity(open ? 1 : 0)
             Image(nsImage: figure.image)
                 .resizable().interpolation(.high)

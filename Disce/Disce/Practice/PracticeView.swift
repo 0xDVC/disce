@@ -43,10 +43,8 @@ struct PracticeSpace: View {
         _chapter = State(initialValue: model.focus == nil ? model.dueCheck() : nil)
     }
 
-    private var theme: ReaderSettings.Theme { model.settings.theme }
-
     var body: some View {
-        Takeover(background: theme.background, dark: theme == .night, leaving: leaving,
+        Takeover(background: model.paper, dark: model.dark, leaving: leaving,
                  recede: { model.receded = $0 }, arrived: { typing = true }, gone: {
                      model.closePractice()
                      if let goTo { practice.open(goTo) }
@@ -393,8 +391,8 @@ private struct KeptView: View {
                     .font(.system(size: 13)).foregroundStyle(.secondary)
                     .padding(.top, 10)
                     .fixedSize(horizontal: false, vertical: true)
-                StandingCalendar(days: halfYear(days), ink: RGB(model.settings.theme.ink),
-                                 ground: RGB(model.settings.theme.background), landed: { filled = true }) { d in
+                StandingCalendar(days: halfYear(days), ink: RGB(model.settings.theme.ink(dark: model.dark)),
+                                 ground: RGB(model.paper), landed: { filled = true }) { d in
                     Memories(date: d, cards: days[d] ?? [], book: model.record.id, go: go)
                 }
                 .padding(.top, 40)

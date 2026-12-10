@@ -91,7 +91,9 @@ final class ChromeView: NSView {
                 MainActor.assumeIsolated { self?.quiet() }
             },
             NotificationCenter.default.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: w, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.quiet() }
+                MainActor.assumeIsolated { self?.quiet(); self?.set(true) }
+                // The toolbar's window is built as full screen settles.
+                DispatchQueue.main.async { [weak self] in self?.clearFullScreenBar() }
             },
             NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: w, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.quiet() }
@@ -161,6 +163,24 @@ final class ChromeView: NSView {
         }
     }
 
+    /// Full screen keeps the toolbar in a window of its own, which slides down with the menu bar. macOS paints that
+    /// window's title bar solid white with an edge blur under it, so the bar showed as a pale band over both the
+    /// sidebar's glass and the page. Clearing both lets the glass and the page run up under the buttons. AppKit can
+    /// paint them back, so this runs again each time the bar comes down.
+    private func clearFullScreenBar() {
+        for w in NSApp.windows where String(describing: type(of: w)) == "NSToolbarFullScreenWindow" {
+            var views: [NSView] = w.contentView.map { [$0] } ?? []
+            while let v = views.popLast() {
+                if String(describing: type(of: v)) == "NSTitlebarBackgroundView" {
+                    v.layer?.backgroundColor = .clear
+                    v.subviews.filter { String(describing: type(of: $0)) == "NSScrollPocket" }.forEach { $0.isHidden = true }
+                } else {
+                    views += v.subviews
+                }
+            }
+        }
+    }
+
     func stop() {
         if let m = monitor { NSEvent.removeMonitor(m) }
         monitor = nil
@@ -183,6 +203,7 @@ final class ChromeView: NSView {
         // Dragging the sidebar wider or narrower carries its button along; note where it ends up.
         if e.type == .leftMouseDragged { DispatchQueue.main.async { [weak self] in self?.noteButton() } }
         if e.type != .scrollWheel, e.locationInWindow.y >= w.contentLayoutRect.maxY - Self.reach {
+            if w.styleMask.contains(.fullScreen) { clearFullScreenBar() }
             set(true)
         } else {
             later()
@@ -198,6 +219,8 @@ final class ChromeView: NSView {
     }
 
     private func set(_ on: Bool) {
+        // Full screen hides and shows the bar itself, sliding it down with the menu bar; fading it too would fight that.
+        let on = on || window?.styleMask.contains(.fullScreen) == true
         if on { hide?.cancel() }
         guard on != shown, let bar, !(pinned && !on) else { return }
         shown = on
