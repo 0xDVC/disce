@@ -99,13 +99,10 @@ nonisolated enum Deck {
     }
 }
 
-/// How much to practise today, decided by fixed rules: due reviews first, most forgotten first; then new cards,
-/// fewer when recent answers have been going badly and more when they have been too easy; all inside the minutes
-/// Neil sets.
+/// What to practise today, decided by fixed rules: every due review, most forgotten first; then new cards, fewer
+/// when recent answers have been going badly and more when they have been too easy. No time budget: he practises
+/// when he reads, for as long as he likes.
 nonisolated enum Planner {
-    static let reviewSeconds = 20.0
-    static let newSeconds = 45.0
-
     /// New cards allowed per day, from how the last 20 answers went: aim for 70\u{2013}85% right.
     static func newLimit(recent: [Rating]) -> Int {
         let last = recent.suffix(20)
@@ -115,20 +112,11 @@ nonisolated enum Planner {
     }
 
     /// Today's session: the cards to go through, in order.
-    static func plan(_ cards: [Card], memories: [String: Memory], recent: [Rating], newToday: Int,
-                     minutes: Double, spentToday: Double, now: Date) -> [Card] {
-        var budget = minutes * 60 - spentToday
+    static func plan(_ cards: [Card], memories: [String: Memory], recent: [Rating], newToday: Int, now: Date) -> [Card] {
         let due = cards.filter { memories[$0.id].map { FSRS.due($0) <= now } ?? false }
             .sorted { FSRS.retrievability(memories[$0.id]!, at: now) < FSRS.retrievability(memories[$1.id]!, at: now) }
-        var out: [Card] = []
-        for c in due where budget >= reviewSeconds {
-            out.append(c); budget -= reviewSeconds
-        }
         let fresh = cards.filter { memories[$0.id] == nil }
-        for c in fresh.prefix(max(0, newLimit(recent: recent) - newToday)) where budget >= newSeconds {
-            out.append(c); budget -= newSeconds
-        }
-        return out
+        return due + fresh.prefix(max(0, newLimit(recent: recent) - newToday))
     }
 }
 

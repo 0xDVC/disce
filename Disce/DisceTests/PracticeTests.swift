@@ -56,7 +56,7 @@ struct PracticeTests {
         #expect(FSRS.due(got) == t0.addingTimeInterval(3 * day))
     }
 
-    @Test func `the session puts the most forgotten reviews first, then new cards, inside the minutes`() {
+    @Test func `the session puts every due review first, most forgotten first, then new cards`() {
         let now = t0.addingTimeInterval(10 * day)
         let memories = [
             "fresh": Memory(stability: 30, difficulty: 5, last: now.addingTimeInterval(-day)),   // not due
@@ -64,14 +64,13 @@ struct PracticeTests {
             "faded": Memory(stability: 1, difficulty: 5, last: now.addingTimeInterval(-9 * day)),
         ]
         let cards = ["fresh", "slight", "faded", "n1", "n2", "n3", "n4", "n5", "n6"].map { card($0) }
-        let plan = { (minutes: Double, spent: Double, newToday: Int) in
-            Planner.plan(cards, memories: memories, recent: [], newToday: newToday, minutes: minutes, spentToday: spent, now: now).map(\.id)
+        let plan = { (newToday: Int) in
+            Planner.plan(cards, memories: memories, recent: [], newToday: newToday, now: now).map(\.id)
         }
-        #expect(plan(15, 0, 0) == ["faded", "slight", "n1", "n2", "n3", "n4", "n5"])
-        #expect(plan(15, 0, 4) == ["faded", "slight", "n1"])
-        // 60 seconds left: two reviews (20s each) leave 20s, not enough for a new card's 45.
-        #expect(plan(15, 14 * 60, 0) == ["faded", "slight"])
-        #expect(plan(15, 15 * 60, 0) == [])
+        #expect(plan(0) == ["faded", "slight", "n1", "n2", "n3", "n4", "n5"])
+        #expect(plan(4) == ["faded", "slight", "n1"])
+        // The day's new cards are used up, but due reviews still come: no clock cuts practice short.
+        #expect(plan(9) == ["faded", "slight"])
     }
 
     @Test func `new cards slow down when answers go badly and speed up when they are too easy`() {

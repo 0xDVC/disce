@@ -32,7 +32,6 @@ struct PracticeSpace: View {
     /// The book's term he's typing for the underlined phrase, in the bridge.
     @State private var term = ""
     @FocusState private var typing: Bool
-    @AppStorage(Practice.minutesKey) private var minutes = 15.0
 
     /// A chapter read to its end and not yet checked: practice opens on it, before the day's cards.
     @State private var chapter: ChapterCheck?
@@ -103,7 +102,6 @@ struct PracticeSpace: View {
         // Esc gives the page back from anywhere in the space, the chapter's check included.
         .background { Button("Close Practice", action: leave).keyboardShortcut(.cancelAction).opacity(0) }
         .task { await practice.reload() }
-        .onChange(of: minutes) { Task { await practice.reload() } }
         .task(id: practice.loaded ? practice.queue.first.map { "\($0.id)#\(practice.done)" } : nil) { await findCase() }
     }
 
@@ -1029,26 +1027,6 @@ struct Rising: ViewModifier {
         content
             .textRenderer(Rise(elapsed: reduce ? Rise.total : elapsed))
             .onAppear { withAnimation(.linear(duration: Rise.total)) { elapsed = Rise.total } }
-    }
-}
-
-/// Settings ▸ Practice: the daily minutes are Neil's to choose.
-struct PracticeSettings: View {
-    @AppStorage(Practice.minutesKey) private var minutes = 15.0
-    @AppStorage(Sound.key) private var sounds = true
-
-    var body: some View {
-        Form {
-            Picker("Daily practice", selection: $minutes) {
-                ForEach([5.0, 10, 15, 20, 30, 45, 60], id: \.self) { Text("\(Int($0)) minutes").tag($0) }
-            }
-            Toggle("Play sound effects", isOn: $sounds)
-        }
-        .formStyle(.grouped)
-        .scrollDisabled(true)
-        .scrollIndicators(.never)
-        .frame(width: 380)
-        .fixedSize()
     }
 }
 
