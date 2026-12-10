@@ -250,8 +250,11 @@ final class ReaderModel {
     }
 
     func go(entry id: Int) {
-        practicing = false
+        practicing = false; focus = nil
         guard let e = contents.first(where: { $0.id == id }), e.id != currentEntry || e.spine != spine else { return }
+        // The row clicked is the one selected, at once, as in Preview; the page catches up after.
+        chosen = id
+        currentEntry = id
         back = Position(spine: spine, offset: pdf == nil ? offset : page)
         backLabel = pageLabel
         jumped = true
@@ -452,9 +455,18 @@ final class ReaderModel {
         }
     }
 
+    /// The entry clicked in Contents: it stays selected while its page is showing, even when a later entry starts
+    /// on the same page (a chapter and its first section often do).
+    @ObservationIgnored private var chosen: Int?
+
     private func updateCurrentEntry(_ fromPage: Int?) {
-        if let fromPage, fromPage >= 0 { currentEntry = fromPage; return }
-        currentEntry = contents.last(where: { $0.spine <= spine })?.id
+        if let fromPage, fromPage >= 0 { chosen = nil; currentEntry = fromPage; return }
+        if let c = chosen, contents.first(where: { $0.id == c })?.spine == spine {
+            currentEntry = c
+        } else {
+            chosen = nil
+            currentEntry = contents.last(where: { $0.spine <= spine })?.id
+        }
         writeConceptsAhead()
     }
 
@@ -609,7 +621,7 @@ final class ReaderModel {
 
     /// Goes to a highlight's words and opens its card there.
     func go(mark h: Highlight) {
-        practicing = false
+        practicing = false; focus = nil
         back = Position(spine: spine, offset: offset)
         backLabel = pageLabel
         jumped = true
@@ -662,7 +674,7 @@ final class ReaderModel {
     }
 
     func go(bookmark b: Bookmark) {
-        practicing = false
+        practicing = false; focus = nil
         back = Position(spine: spine, offset: pdf == nil ? offset : page)
         backLabel = pageLabel
         jumped = true
@@ -795,7 +807,7 @@ final class ReaderModel {
     }
 
     func go(hit h: SearchHit) {
-        practicing = false
+        practicing = false; focus = nil
         markSearchStart()
         jumped = true
         currentHit = h.id
@@ -825,7 +837,7 @@ final class ReaderModel {
     }
 
     func go(jump j: PageJump) {
-        practicing = false
+        practicing = false; focus = nil
         markSearchStart()
         jumped = true
         if let pdfView, let p = pdf?.page(at: j.spine) {
@@ -851,7 +863,11 @@ final class ReaderModel {
     @ObservationIgnored private var jumped = true {
         // A jump ends the spell of reading where he was: the pages between here and there weren't read, and
         // practice asks only about what was. The next page report starts a new spell at the place jumped to.
-        didSet { if jumped, !oldValue, windowActive, !closed, let s = clock.stop(.now) { logSpell(s) } }
+        didSet {
+            if jumped, !oldValue, windowActive, !closed, let s = clock.stop(.now) { logSpell(s) }
+            // What comes after a jump is a new stretch: the pages skipped weren't read.
+            if jumped, !oldValue { stretchFrom = nil; stretchSeconds = 0 }
+        }
     }
 
     private var here: Position { Position(spine: spine, offset: pdf == nil ? offset : 0) }
@@ -866,10 +882,12 @@ final class ReaderModel {
         if let s = clock.tick(.now) { logSpell(s) }
         if clock.spell?.seconds == 0 { spellFrom = here }
         spellTo = here
+        if stretchFrom == nil { stretchFrom = here }
     }
 
     private func logSpell(_ s: ReadingClock.Spell) {
         guard s.seconds >= 1, let from = spellFrom, let to = spellTo else { return }
+        stretchSeconds += s.seconds
         log.add(.read, book: record.id, at: from, seconds: s.seconds.rounded(), data: ["to": [to.spine, to.offset]], time: s.start)
     }
 
@@ -878,7 +896,7 @@ final class ReaderModel {
         guard on != windowActive, !closed else { return }
         if on {
             // Opened means read: a window macOS restores behind others isn't logged until it comes to the front.
-            if !opened { opened = true; logEvent(.opened) }
+            if !opened { opened = true; lookBack(); logEvent(.opened) }
             windowActive = true
             moved()
         } else {
@@ -903,7 +921,58 @@ final class ReaderModel {
         logEvent(.finishedSection, ["entry": before, "title": contents[i].title])
         // Reading on past a chapter's last page brings practice in over the book, opening on that chapter's check,
         // once per chapter, if it has ideas to check.
-        if let r = chapter(at: i), r.end == i + 1, dueCheck()?.entry == contents[r.start].id { startPractice() }
+        if let r = chapter(at: i), r.end == i + 1, dueCheck()?.entry == contents[r.start].id { return startPractice() }
+        // Any other section read to its end: a one-question check on it is offered, not forced, at most every ten
+        // minutes and only after two minutes of real reading. A shorter section joins the next one's check.
+        if let from = stretchFrom, Date.now.timeIntervalSince(lastCheck) >= Self.checkGap,
+           stretchSeconds + (clock.spell?.seconds ?? 0) >= Self.checkReading {
+            offer(Practice.Stretch(from: from, to: here, pdf: pdf != nil))
+        }
+    }
+
+    // MARK: - Section checks
+
+    static let checkGap: TimeInterval = 600
+    static let checkReading: TimeInterval = 120
+    /// Where the reading since the last check began, and how long he has really read since.
+    @ObservationIgnored private var stretchFrom: Position?
+    @ObservationIgnored private var stretchSeconds: TimeInterval = 0
+    @ObservationIgnored private var lastCheck = Date.distantPast
+    /// A stretch just read that has ideas to ask about: a quiet invitation at the page's foot.
+    private(set) var invite: Practice.Stretch?
+    /// The stretch practice is open on; nil for the day's practice.
+    private(set) var focus: Practice.Stretch?
+
+    private func offer(_ s: Practice.Stretch) {
+        guard !practicing, ConceptWriter.concepts(ConceptWriter.shared.folder, book: record.id)
+            .contains(where: { s.contains(Position(spine: $0.spine, offset: $0.offset)) }) else { return }
+        withAnimation(.smooth(duration: 0.3)) { invite = s }
+    }
+
+    /// Back after a day away, partway through a section: one question on what he read last, before reading on.
+    private func lookBack() {
+        guard let last = log.reads(book: record.id).last,
+              let at = log.events(book: record.id).last(where: { $0.kind == EventLog.Kind.read.rawValue })?.at,
+              Date.now.timeIntervalSince(at) >= 86_400 else { return }
+        offer(Practice.Stretch(from: last.from, to: last.to, pdf: pdf != nil, latest: true))
+    }
+
+    /// Later: the stretch stays his, and waits for the chapter's end or the next day.
+    func declineCheck() {
+        lastCheck = .now
+        withAnimation(.smooth(duration: 0.25)) { invite = nil }
+    }
+
+    func acceptCheck() {
+        guard let s = invite else { return }
+        // The spell so far goes in the log first, so practice counts the stretch as read.
+        if let spell = clock.stop(.now) { logSpell(spell) }
+        lastCheck = .now
+        stretchFrom = nil
+        stretchSeconds = 0
+        invite = nil
+        focus = s
+        startPractice()
     }
 
     // MARK: - Practice
@@ -948,13 +1017,14 @@ final class ReaderModel {
 
     func startPractice() {
         guard !practicing else { return }
+        invite = nil
         Practice.pending = nil
         selection = nil
         openMark = nil
         practicing = true
     }
 
-    func closePractice() { practicing = false }
+    func closePractice() { practicing = false; focus = nil }
 
     /// The page falls back behind a takeover as it frosts over, and comes forward again as it clears.
     var receded = false

@@ -72,6 +72,8 @@ struct BookWebView: NSViewRepresentable {
 /// so selecting words and clicking highlights work the same way in both.
 struct PDFPageView: NSViewRepresentable {
     let model: ReaderModel
+    /// The title bar's height: a scrolling PDF starts below it and passes under it.
+    var top: CGFloat = 0
 
     final class Coordinator { var monitor: Any?; var wheel: Any?; var keys: Any? }
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -142,6 +144,11 @@ struct PDFPageView: NSViewRepresentable {
         case .two: .twoUp
         }
         view.paged = mode != .singlePageContinuous
+        // The page sits under the title bar's buttons, not behind them; scrolled, it passes beneath them.
+        if let scroll = view.documentView?.enclosingScrollView, scroll.contentInsets.top != top {
+            scroll.automaticallyAdjustsContentInsets = false
+            scroll.contentInsets = NSEdgeInsets(top: top, left: 0, bottom: mode == .singlePageContinuous ? 0 : 24, right: 0)
+        }
         if view.displayMode != mode {
             view.displayMode = mode
             // Two pages make one spread, as a printed book lies open: no gap between them and no card for each.

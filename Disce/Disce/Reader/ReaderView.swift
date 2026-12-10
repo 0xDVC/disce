@@ -121,6 +121,8 @@ struct SidebarView: View {
     @Bindable var model: ReaderModel
     @Binding var pane: SidebarPane
     @FocusState private var findFocused: Bool
+    /// The pointer is over the list: it holds still under him rather than following the page.
+    @State private var pointerIn = false
 
     private var showingResults: Bool { model.searching && !model.query.trimmingCharacters(in: .whitespaces).isEmpty }
 
@@ -193,6 +195,15 @@ struct SidebarView: View {
                 if pane == .contents, let c = model.currentEntry { proxy.scrollTo(c, anchor: .center) } else { proxy.scrollTo("top", anchor: .top) }
             }
             .onChange(of: model.currentHit) { if let h = model.currentHit { proxy.scrollTo("hit\(h)") } }
+            // Reading on into the next section brings its row into view, as Preview does: only as far as needed,
+            // only if it's off screen, and at once, never while the pointer is over the list.
+            .onChange(of: model.currentEntry) {
+                guard pane == .contents, !showingResults, !pointerIn, let c = model.currentEntry else { return }
+                var t = Transaction()
+                t.disablesAnimations = true
+                withTransaction(t) { proxy.scrollTo(c) }
+            }
+            .onHover { pointerIn = $0 }
             .safeAreaInset(edge: .top, spacing: 0) { if model.searching { field } }
         }
         .focusedSceneValue(\.sidebarPane, $pane)
@@ -296,8 +307,9 @@ private struct PaneButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: on ? .semibold : .regular))
-                .foregroundStyle(on ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
+                // Easy to find at a glance: grey like the page numbers, not faded into the glass.
+                .font(.system(size: 14, weight: on ? .semibold : .medium))
+                .foregroundStyle(on ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                 .frame(width: 28, height: 28)
                 .background(Circle().fill(.primary.opacity(on ? 0.1 : hover ? 0.06 : 0)))
                 .contentShape(Circle())
@@ -372,10 +384,15 @@ struct ContentsRow: View {
             if let n = entry.number {
                 Text(n).monospacedDigit().frame(width: 22, alignment: .leading)
             }
-            Text(entry.title)
+            // As in Preview: one line per section, cut off at the end, the whole title on hover. Widening the
+            // sidebar shows more. Line breaks and runs of spaces from the book's own contents become one space.
+            let title = entry.title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            Text(title)
                 .foregroundStyle(entry.depth > 0 && !heading && !current ? AnyShapeStyle(.primary.opacity(0.8)) : AnyShapeStyle(.primary))
+                .lineLimit(1)
+                .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
+                .help(title)
             if let p = entry.page {
                 Text(p)
                     .font(.system(size: 12, weight: heading ? .medium : .regular))
@@ -394,6 +411,8 @@ struct ContentsRow: View {
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(.primary.opacity(current ? 0.1 : hover ? 0.045 : 0))
+                // A selection moves in one step, as every Mac list's does; it never slides or fades between rows.
+                .animation(nil, value: current)
         )
         .contentShape(Rectangle())
         .onHover { hover = $0 }
@@ -477,22 +496,58 @@ struct PageArea: View {
         GeometryReader { geo in
             let paged = model.settings.layout != .scroll && model.pdf == nil
             let side = paged ? max(40, geo.size.width * 0.085) : 0
+            // The page runs up under the title bar: a page of text starts just below its buttons, and a scrolling
+            // book passes beneath them and fades out into the paper.
+            let bar: CGFloat = 52
             ZStack(alignment: .topLeading) {
                 model.settings.theme.background.ignoresSafeArea()
                 Group {
-                    if model.pdf != nil { PDFPageView(model: model) } else { BookWebView(model: model) }
+                    if model.pdf != nil { PDFPageView(model: model, top: bar) } else { BookWebView(model: model) }
                 }
                 .padding(.horizontal, side)
-                .padding(.top, paged ? 12 : 0)
-                .padding(.bottom, paged ? 36 : 0)
+                .padding(.top, paged ? max(0, bar - 4) : 0)
+                .padding(.bottom, paged ? 30 : 0)
+
+                if model.settings.layout == .scroll {
+                    // Solid under the buttons so no line shows through them, then a short fade into the page.
+                    LinearGradient(stops: [.init(color: model.settings.theme.background, location: bar / (bar + 24)),
+                                           .init(color: model.settings.theme.background.opacity(0), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: bar + 24)
+                        .allowsHitTesting(false)
+                }
 
                 if paged {
                     turnZone(-1).frame(width: side, height: geo.size.height)
                     turnZone(1).frame(width: side, height: geo.size.height).offset(x: geo.size.width - side)
                 }
-                if let label = model.pageLabel, paged {
+                if let label = model.pageLabel, paged, model.invite == nil {
                     Text(label).font(.system(size: 11)).monospacedDigit().foregroundStyle(.tertiary)
                         .frame(width: geo.size.width).offset(y: geo.size.height - 24)
+                }
+                // After a section: an offer, never a takeover. It sits at the page's foot until taken or put off.
+                if model.invite != nil && model.removed == nil {
+                    GlassEffectContainer(spacing: 6) {
+                        HStack(spacing: 6) {
+                            Button { model.acceptCheck() } label: {
+                                Label(model.invite?.latest == true ? "Recall where you left off" : "Check what you just read",
+                                      systemImage: "text.bubble")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .padding(.horizontal, 6).frame(height: 28)
+                            }
+                            .buttonStyle(.glass)
+                            Button { model.declineCheck() } label: {
+                                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).frame(width: 28, height: 28)
+                            }
+                            .buttonStyle(.glass).buttonBorderShape(.circle)
+                            .help("Later")
+                            .accessibilityLabel("Later")
+                        }
+                    }
+                    .controlSize(.large)
+                    // It stands where the page number does, so it never covers the words.
+                    .position(x: geo.size.width / 2, y: geo.size.height - 26)
+                    .transition(.opacity.combined(with: .offset(y: 10)).combined(with: .scale(scale: 0.96)))
                 }
                 if model.removed != nil {
                     HStack(spacing: 10) {
@@ -506,7 +561,9 @@ struct PageArea: View {
                 }
             }
         }
+        .ignoresSafeArea(edges: .top)
         .animation(.smooth(duration: 0.2), value: model.removed?.id)
+        .animation(.smooth(duration: 0.3), value: model.invite)
         .animation(.smooth(duration: 0.22), value: model.openMark)
     }
 
