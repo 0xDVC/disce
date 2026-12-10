@@ -509,7 +509,7 @@ struct PageArea: View {
                     turnZone(-1).frame(width: side, height: geo.size.height)
                     turnZone(1).frame(width: side, height: geo.size.height).offset(x: geo.size.width - side)
                 }
-                if let label = model.pageLabel, paged, model.invite == nil {
+                if let label = model.pageLabel, paged, model.invite == nil, model.justMarked == nil {
                     Text(label).font(.system(size: 11)).monospacedDigit().foregroundStyle(.tertiary)
                         .frame(width: geo.size.width).offset(y: geo.size.height - 24)
                 }
@@ -547,10 +547,23 @@ struct PageArea: View {
                     .position(x: geo.size.width / 2, y: geo.size.height - 40)
                     .transition(.opacity.combined(with: .offset(y: 8)))
                 }
+                if let m = model.justMarked, model.removed == nil, model.invite == nil {
+                    // What the new highlight told the tutor, in the same place as Highlight Removed.
+                    HStack(spacing: 8) {
+                        MeaningDot(meaning: m, size: 16)
+                        Text(m.name).font(.system(size: 13, weight: .medium))
+                    }
+                    .padding(.horizontal, 14).frame(height: 34)
+                    .glassEffect(.regular, in: .capsule)
+                    .position(x: geo.size.width / 2, y: geo.size.height - 40)
+                    .transition(.opacity.combined(with: .offset(y: 8)))
+                    .id(m)
+                }
             }
         }
         .ignoresSafeArea(edges: .top)
         .animation(.smooth(duration: 0.2), value: model.removed?.id)
+        .animation(.smooth(duration: 0.2), value: model.justMarked)
         .animation(.smooth(duration: 0.3), value: model.invite)
         .animation(.smooth(duration: 0.22), value: model.openMark)
     }
@@ -567,16 +580,29 @@ struct PageArea: View {
 struct SelectionCapsule: View {
     let model: ReaderModel
     let selection: PageSelection
+    /// The colour under the pointer: its name shows above it at once, with no tooltip wait.
+    @State private var hovered: Meaning?
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Meaning.allCases) { m in
                 Button { model.mark(m) } label: {
-                    Circle().fill(m.color).frame(width: 18, height: 18)
-                        .overlay(Circle().strokeBorder(.black.opacity(0.08), lineWidth: 0.5))
+                    MeaningDot(meaning: m, size: 20)
                         .frame(width: 30, height: 40).contentShape(Rectangle())
                 }
-                .buttonStyle(Pressed()).help(m.name).accessibilityLabel(m.name)
+                .buttonStyle(Pressed()).accessibilityLabel(m.name)
+                .onHover { hovered = $0 ? m : (hovered == m ? nil : hovered) }
+                .overlay(alignment: .top) {
+                    if hovered == m {
+                        Text(m.name).font(.system(size: 12, weight: .semibold)).fixedSize()
+                            .padding(.horizontal, 9).frame(height: 24)
+                            .glassEffect(.regular, in: .capsule)
+                            .offset(y: -32)
+                            .allowsHitTesting(false)
+                            // Arrives quickly; moving along the colours, the next name is simply there.
+                            .transition(.opacity.animation(.easeOut(duration: 0.1)))
+                    }
+                }
             }
             // The colours and the words are two groups; space says so, not a rule.
             Spacer().frame(width: 10)
@@ -598,6 +624,22 @@ struct SelectionCapsule: View {
         .glassEffect(.regular.interactive(), in: .capsule)
         .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
         .fixedSize()
+    }
+}
+
+/// A meaning's colour with its symbol in it, so the four read apart by shape as well as colour.
+struct MeaningDot: View {
+    let meaning: Meaning
+    let size: CGFloat
+
+    var body: some View {
+        Circle().fill(meaning.color).frame(width: size, height: size)
+            .overlay(Circle().strokeBorder(.black.opacity(0.08), lineWidth: 0.5))
+            .overlay {
+                Image(systemName: meaning.symbol)
+                    .font(.system(size: size * 0.46, weight: .bold))
+                    .foregroundStyle(.black.opacity(0.55))
+            }
     }
 }
 
@@ -667,7 +709,7 @@ struct NoteCard: View {
                 ForEach(Meaning.allCases) { m in
                     // The ring slides to the meaning picked, as the colour changes on the page beside it.
                     Button { withAnimation(.spring(duration: 0.25, bounce: 0)) { model.recolor(mark.id, m) } } label: {
-                        Circle().fill(m.color).frame(width: 14, height: 14)
+                        MeaningDot(meaning: m, size: 16)
                             .overlay {
                                 if m == mark.meaning {
                                     Circle().strokeBorder(.primary, lineWidth: 1.5).padding(-3)

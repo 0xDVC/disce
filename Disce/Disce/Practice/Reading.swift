@@ -23,14 +23,17 @@ nonisolated struct Reading: Sendable {
 
     init(_ spells: [Spell], pdf: Bool) {
         self.pdf = pdf
-        self.spells = spells.filter { s in
-            guard s.from.spine <= s.to.spine else { return false }
-            if pdf { return s.seconds >= Self.pdfSecondsPerPage * Double(s.to.spine - s.from.spine + 1) }
-            if s.from.spine == s.to.spine {
-                return Double(max(0, s.to.offset - s.from.offset) + Self.page) / max(s.seconds, 1) <= Self.fastest
-            }
-            return s.seconds >= Self.secondsPerFile * Double(s.to.spine - s.from.spine + 1)
+        self.spells = spells.filter { Self.read($0, pdf: pdf) }
+    }
+
+    /// Whether a spell was reading, at a pace a person reads, rather than turning pages.
+    static func read(_ s: Spell, pdf: Bool) -> Bool {
+        guard s.from.spine <= s.to.spine else { return false }
+        if pdf { return s.seconds >= pdfSecondsPerPage * Double(s.to.spine - s.from.spine + 1) }
+        if s.from.spine == s.to.spine {
+            return Double(max(0, s.to.offset - s.from.offset) + page) / max(s.seconds, 1) <= fastest
         }
+        return s.seconds >= secondsPerFile * Double(s.to.spine - s.from.spine + 1)
     }
 
     /// Whether a spell of real reading passed over this place.
