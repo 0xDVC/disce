@@ -137,6 +137,8 @@ final class ReaderModel {
     }
     /// The open card shows Ask instead of the note. Any way the card closes ends it.
     var asking = false
+    /// The way the reader turned out of the last chapter, while the next one loads to slide in from that side.
+    @ObservationIgnored private var entering: Int?
     /// Each passage's questions this session and the book's answers, kept while the book is open.
     private(set) var talks: [UUID: [AskTurn]] = [:]
     /// The passage whose answer is on its way.
@@ -352,6 +354,10 @@ final class ReaderModel {
                                         "target": js(loadTarget)]
             if let loadEntry { start["entry"] = loadEntry }
             call("start", start)
+            if let d = entering {
+                entering = nil
+                call("enter", d)
+            }
             if let f = pendingFind { pendingFind = nil; call("find", f.0, f.1) }
             if let s = pendingSpot { pendingSpot = nil; call("spot", s.0, s.1) }
         case "place":
@@ -373,7 +379,22 @@ final class ReaderModel {
             revealPending()
         case "edge":
             let dir = m["dir"] as? Int ?? 1
-            if dir > 0 { load(spine + 1, .start) } else { load(spine - 1, .end) }
+            guard let epub, epub.spine.indices.contains(spine + dir) else { call("settle"); return }
+            let next = { [self] in if dir > 0 { load(spine + 1, .start) } else { load(spine - 1, .end) } }
+            // In the paged layouts the next chapter slides in as any page turn does; scrolling just carries on.
+            if settings.layout != .scroll, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let web = web as? BookWeb {
+                entering = dir
+                web.handOff(background: NSColor(settings.theme.background), then: next)
+            } else { next() }
+        case "entered":
+            (web as? BookWeb)?.slideAway(dir: m["dir"] as? Int ?? 1)
+        case "context":
+            let id = (m["id"] as? String).flatMap(UUID.init(uuidString:))
+            guard let web, let menu = contextMenu(mark: id, at: id == nil ? selection?.rect : rect(m["rect"])) else { return }
+            let p = NSPoint(x: m["x"] as? Double ?? 0, y: m["y"] as? Double ?? 0)
+            DispatchQueue.main.async {
+                menu.popUp(positioning: nil, at: web.isFlipped ? p : NSPoint(x: p.x, y: web.bounds.height - p.y), in: web)
+            }
         case "select":
             guard let text = m["text"] as? String, let start = m["start"] as? Int, let end = m["end"] as? Int else { return }
             openMark = nil
@@ -1079,11 +1100,59 @@ final class ReaderModel {
             return
         }
         selection = nil
-        guard let page = v.page(for: p, nearest: false), let hit = page.annotation(at: v.convert(p, to: page)),
-              let id = pdfMarks.first(where: { $0.value.contains { $0 === hit } })?.key else { openMark = nil; return }
+        guard let (id, r) = pdfMark(at: p) else { openMark = nil; return }
         // The card hangs from the line clicked, which matters when a highlight runs over two pages.
-        markRect = pdfRect(hit)
+        markRect = r
         openMark = MarkRef(id: id)
+    }
+
+    /// The highlight under a point in the PDF view, and the line of it there.
+    func pdfMark(at p: NSPoint) -> (UUID, CGRect)? {
+        guard let v = pdfView, let page = v.page(for: p, nearest: false), let hit = page.annotation(at: v.convert(p, to: page)),
+              let id = pdfMarks.first(where: { $0.value.contains { $0 === hit } })?.key else { return nil }
+        return (id, pdfRect(hit))
+    }
+
+    /// The right-click menu: a highlight's (its meaning, note, Ask, Look Up, Copy, Remove) or the selected words'
+    /// (the four meanings, Note, Ask, Look Up, Copy). Anywhere else there is none: the rest is in the View menu.
+    func contextMenu(mark id: UUID?, at r: CGRect?) -> NSMenu? {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        func item(_ title: String, _ symbol: String? = nil, on: Bool = false, _ run: @escaping @MainActor () -> Void) {
+            menu.addItem(MenuAction(title, symbol: symbol, on: on, run))
+        }
+        func meanings(_ pick: @escaping @MainActor (Meaning) -> Void, current: Meaning?) {
+            for m in Meaning.allCases {
+                let i = MenuAction(m.name, on: m == current) { pick(m) }
+                i.image = .dot(NSColor(m.color))
+                menu.addItem(i)
+            }
+        }
+        let text: String
+        if let id, let h = mark(id) {
+            text = h.text
+            let at = r ?? markRect
+            meanings({ [self] m in recolor(id, m) }, current: h.meaning)
+            menu.addItem(.separator())
+            item(h.note.isEmpty ? "Add Note" : "Edit Note", "note.text") { [self] in markRect = at; asking = false; openMark = MarkRef(id: id) }
+            item("Ask", "text.bubble") { [self] in markRect = at; asking = true; openMark = MarkRef(id: id) }
+        } else if let s = selection {
+            text = s.text
+            meanings({ [self] m in mark(m) }, current: nil)
+            menu.addItem(.separator())
+            item("Add Note", "note.text") { [self] in mark(.key, openNote: true) }
+            item("Ask", "text.bubble") { [self] in mark(.question, ask: true) }
+        } else { return nil }
+        menu.addItem(.separator())
+        let rect = r ?? .zero
+        item("Look Up \u{201C}\(text.prefix(24))\(text.count > 24 ? "\u{2026}" : "")\u{201D}", "character.book.closed") { [self] in lookUp(text, at: rect) }
+        item("Copy", "doc.on.doc") { [self] in copy(text, cite: false) }
+        item("Copy with Citation", "quote.opening") { [self] in copy(text, cite: true) }
+        if let id, mark(id) != nil {
+            menu.addItem(.separator())
+            item("Remove Highlight", "trash") { [self] in remove(id) }
+        }
+        return menu
     }
 
     /// A selection widened to whole words, as a drag that starts or ends inside a word means the whole word.
@@ -1292,4 +1361,32 @@ nonisolated func relocate(_ text: String, prefix: String?, suffix: String?, near
         if s > score { score = s; best = r }
     }
     return best
+}
+
+/// A menu item that runs a closure. The item keeps its runner, which is the item's target.
+func MenuAction(_ title: String, symbol: String? = nil, on: Bool = false, _ run: @escaping @MainActor () -> Void) -> NSMenuItem {
+    let runner = MenuRunner(run)
+    let item = NSMenuItem(title: title, action: #selector(MenuRunner.fire), keyEquivalent: "")
+    item.target = runner
+    item.representedObject = runner
+    if let symbol { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
+    item.state = on ? .on : .off
+    return item
+}
+
+final class MenuRunner: NSObject {
+    private let run: @MainActor () -> Void
+    init(_ run: @escaping @MainActor () -> Void) { self.run = run }
+    @objc func fire() { run() }
+}
+
+extension NSImage {
+    /// A meaning's colour as a small disc, for menus.
+    static func dot(_ color: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 12, height: 12), flipped: false) { r in
+            color.setFill()
+            NSBezierPath(ovalIn: r.insetBy(dx: 0.5, dy: 0.5)).fill()
+            return true
+        }
+    }
 }

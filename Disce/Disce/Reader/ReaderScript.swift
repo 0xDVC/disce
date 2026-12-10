@@ -13,7 +13,7 @@ const GAP = 64;
 let S = {layout: 'two', size: 17, serif: true, lh: 1.45, bg: '#fff', fg: '#111', link: '#0a64d6'};
 let page = 0, pages = 1, started = false, lastOffset = 0, pin = null;
 let anchorOffs = [], breaks = [], hlRanges = [];
-let anim = 0, sx = 0, raw = 0;
+let anim = 0, sx = 0, raw = 0, vel = 0;
 const paged = () => S.layout !== 'scroll';
 const step = () => window.innerWidth + GAP;
 
@@ -371,8 +371,26 @@ T.spot = (o, text) => {
 };
 T.reveal = id => { const h = hlRanges.find(x => x[0] === id); if (h) post({type: 'tapHighlight', id, rect: box(h[1])}); };
 T.clearSelection = () => getSelection().removeAllRanges();
-T.next = () => { pin = null; if (paged() && page < pages - 1) { page++; show(true); setTimeout(report, 220); } else post({type: 'edge', dir: 1}); };
-T.prev = () => { pin = null; if (paged() && page > 0) { page--; show(true); setTimeout(report, 220); } else post({type: 'edge', dir: -1}); };
+/* A key or a click turns a page on the same spring as a swipe that let go, from wherever the page is now and at
+   its speed, so pressing again mid-slide carries straight on into the next page instead of restarting. */
+function turn(dir) {
+  pin = null;
+  if (!paged() || page + dir < 0 || page + dir >= pages) return post({type: 'edge', dir});
+  page += dir; sx += dir * step(); springHome(anim ? vel : 0);
+}
+T.next = () => turn(1);
+T.prev = () => turn(-1);
+/* The next chapter arriving after the last page of this one (or the one before, going back): it comes in from the
+   side the reader is heading, on the spring a page turn uses, while Swift slides the old page's picture away. */
+T.enter = dir => {
+  if (!paged()) return post({type: 'entered', dir});
+  slide(dir * step());
+  // Once the new page is laid out beside the old one and on screen (WebKit shows a frame a beat after it paints it),
+  // both start moving together.
+  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => { post({type: 'entered', dir}); springHome(0); }, 24)));
+};
+/* A turn past the book's first or last page: the page settles back where it was. */
+T.settle = () => { if (paged() && sx) springHome(0); };
 
 window.addEventListener('resize', () => { if (!started) return; if (paged()) reflow(150); else keep(() => {}); });
 let scrollT;
@@ -407,11 +425,12 @@ function limit(x) {
 }
 function springHome(v) {
   cancelAnimationFrame(anim);
-  const k = 2 * Math.PI / 0.3; let x = sx, vel = v, last = performance.now();
+  const k = 2 * Math.PI / 0.3; let x = sx, last = performance.now();
+  vel = v;
   const tick = now => {
     const dt = Math.min(0.032, (now - last) / 1000); last = now;
     vel += (-k * k * x - 2 * k * vel) * dt; x += vel * dt;
-    if (Math.abs(x) < 0.5 && Math.abs(vel) < 8) { anim = 0; slide(0); report(); return; }
+    if (Math.abs(x) < 0.5 && Math.abs(vel) < 8) { anim = 0; vel = 0; slide(0); report(); return; }
     slide(x); anim = requestAnimationFrame(tick);
   };
   anim = requestAnimationFrame(tick);
@@ -421,8 +440,11 @@ T.swipeMove = d => { if (!paged()) return; raw += d; slide(limit(raw)); };
 T.swipeEnd = v => {
   if (!paged()) return;
   const w = step(), aim = sx + v * 0.1;  // where the fingers were heading (Apple's projection, rate 0.99)
-  const dir = Math.abs(aim) > w * 0.25 ? (aim > 0 ? -1 : 1) : 0;
-  if (dir && (page + dir < 0 || page + dir >= pages)) { springHome(v); post({type: 'edge', dir}); return; }
+  // An eighth of a page is enough, and so is a flick the way they were already moving, however short.
+  const flick = Math.abs(v) > 300 && Math.sign(v) === Math.sign(sx);
+  const dir = Math.abs(aim) > w * 0.12 || flick ? (aim > 0 ? -1 : 1) : 0;
+  // Past the chapter's edge the next chapter takes over from where the fingers left the page.
+  if (dir && (page + dir < 0 || page + dir >= pages)) { cancelAnimationFrame(anim); anim = 0; post({type: 'edge', dir}); return; }
   if (dir) { pin = null; page += dir; sx += dir * w; }
   springHome(v);
 };
@@ -433,7 +455,7 @@ document.addEventListener('wheel', e => {
   if (!paged()) return; e.preventDefault();
   const now = Date.now(); if (now < lock) { acc = 0; return; }
   acc += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-  if (Math.abs(acc) > 40) { acc > 0 ? T.next() : T.prev(); acc = 0; lock = now + 450; }
+  if (Math.abs(acc) > 40) { acc > 0 ? T.next() : T.prev(); acc = 0; lock = now + 300; }
 }, {passive: false});
 
 /* A note marker (\u201C2\u201D, \u201C*\u201D) opens its note in place; Swift decides whether the target really is a note
@@ -497,7 +519,16 @@ function sel(fromMouse) {
   post({type: 'select', text: s.toString().trim(), start, end, rect: box(r),
         prefix: full.slice(Math.max(0, start - CTX), start), suffix: full.slice(end, end + CTX)});
 }
-document.addEventListener('mouseup', e => { if (noteLink(e.target) || (figureAt(e.target) && getSelection().isCollapsed)) return; mx = e.clientX; my = e.clientY; setTimeout(() => sel(true), 0); });
+/* A right click opens Disce's menu for the highlight or selection under it, and no menu anywhere else. */
+document.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  for (const [id, r] of hlRanges) for (const q of r.getClientRects())
+    if (e.clientX >= q.left && e.clientX <= q.right && e.clientY >= q.top && e.clientY <= q.bottom)
+      return post({type: 'context', id, rect: box(r), x: e.clientX, y: e.clientY});
+  const s = getSelection();
+  if (s.rangeCount && !s.isCollapsed && s.toString().trim()) post({type: 'context', x: e.clientX, y: e.clientY});
+});
+document.addEventListener('mouseup', e => { if (e.button !== 0 || e.ctrlKey || noteLink(e.target) || (figureAt(e.target) && getSelection().isCollapsed)) return; mx = e.clientX; my = e.clientY; setTimeout(() => sel(true), 0); });
 document.addEventListener('keyup', e => { if (e.shiftKey) sel(false); });
 
 const next = document.createElementNS('http://www.w3.org/1999/xhtml', 'button');
