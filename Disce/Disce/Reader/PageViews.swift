@@ -156,7 +156,7 @@ struct PDFPageView: NSViewRepresentable {
 /// Typing in a field, a held modifier, and the practice space keep their keys.
 func pageKeys(_ model: ReaderModel, in view: NSView) -> Any? {
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view, weak model] e in
-        guard let view, let model, let w = view.window, e.window === w, !model.practicing, model.check == nil,
+        guard let view, let model, let w = view.window, e.window === w, !model.practicing,
               e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
               !(w.firstResponder is NSText) else { return e }
         let paged = model.settings.layout != .scroll

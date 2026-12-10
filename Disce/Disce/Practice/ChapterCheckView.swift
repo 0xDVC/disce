@@ -1,7 +1,7 @@
 import SwiftUI
 
 /* ─────────────────────────────────────────────────────────
- * TAKEOVER STORYBOARD (a chapter's end, Check This Chapter, or Practice)
+ * TAKEOVER STORYBOARD (practice, at a chapter's end or from ⇧⌘P)
  *
  * Read top-to-bottom. Each value is ms after the chapter ends.
  *
@@ -119,55 +119,52 @@ private struct Rise: ViewModifier {
     }
 }
 
-/// The practice space that takes over the book: first \u{201C}What do you understand?\u{201D} in his own words, with the book
-/// gone; then the chapter's key ideas in the author's words, ticked off by whether he had them.
-struct ChapterCheckView: View {
-    let model: ReaderModel
+/// Practice's opening step after a chapter read to its end: first \u{201C}What do you understand?\u{201D} in his own
+/// words, with the book gone; then the chapter's key ideas in the author's words, ticked off by whether he had them.
+/// `done` gets his words and the ideas he had when he finished, or nil when he put it off for the cards.
+struct ChapterCheckStep: View {
     let check: ChapterCheck
+    let risen: Bool
+    @FocusState.Binding var typing: Bool
+    let done: (_ words: String?, _ got: Set<String>) -> Void
 
     private enum Step { case recall, compare }
 
-    @State private var leaving = false
-    /// What leaving records: his words when he finished, nil when he put it off.
-    @State private var result: String?
     @State private var step = Step.recall
     @State private var words = ""
     @State private var got: Set<String> = []
-    @FocusState private var typing: Bool
 
     var body: some View {
-        Takeover(background: model.settings.theme.background, dark: model.settings.theme == .night, leaving: leaving,
-                 recede: { model.receded = $0 }, arrived: { typing = true }, gone: { model.closeCheck(words: result, got: got) }) { risen in
-            GeometryReader { g in
-                VStack(spacing: 0) {
-                    ScrollView {
-                        Group { step == .recall ? AnyView(recall(risen)) : AnyView(compare) }
-                            .frame(maxWidth: 560, alignment: .leading)
-                            .padding(.horizontal, 48)
-                            .padding(.top, max(72, g.size.height * 0.16))
-                            .padding(.bottom, 32)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .scrollBounceBehavior(.basedOnSize)
-                    // The words fade into the paper above the buttons instead of running under them.
-                    .mask {
-                        VStack(spacing: 0) {
-                            Color.black
-                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 36)
-                        }
-                    }
-                    controls
-                        .padding(.top, 6)
-                        .padding(.bottom, 28)
-                        .rises(risen)
+        GeometryReader { g in
+            VStack(spacing: 0) {
+                ScrollView {
+                    Group { step == .recall ? AnyView(recall) : AnyView(compare) }
+                        .frame(maxWidth: 560, alignment: .leading)
+                        .padding(.horizontal, 48)
+                        .padding(.top, max(72, g.size.height * 0.16))
+                        .padding(.bottom, 32)
+                        .frame(maxWidth: .infinity)
+                        .animation(.easeOut(duration: 0.2), value: step)
                 }
+                .scrollBounceBehavior(.basedOnSize)
+                // The words fade into the paper above the buttons instead of running under them.
+                .mask {
+                    VStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 36)
+                    }
+                }
+                controls
+                    .padding(.top, 6)
+                    .padding(.bottom, 28)
+                    .rises(risen)
             }
         }
     }
 
     // MARK: Steps
 
-    private func recall(_ risen: Bool) -> some View {
+    private var recall: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("End of \(check.title)")
                 .font(.system(size: 12)).foregroundStyle(.tertiary)
@@ -178,23 +175,33 @@ struct ChapterCheckView: View {
                 .font(.system(size: 13)).foregroundStyle(.secondary)
                 .padding(.top, 10)
             HStack(alignment: .top, spacing: 12) {
+                // The bar runs as long as what he has written, not the room left for it.
                 RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
-                TextEditor(text: $words)
-                    .font(.system(size: 15))
-                    .lineSpacing(3)
-                    .scrollContentBackground(.hidden)
-                    .scrollDisabled(true)
-                    .focused($typing)
-                    .frame(minHeight: 150, alignment: .topLeading)
-                    .overlay(alignment: .topLeading) {
-                        if words.isEmpty {
-                            Text("The chapter, as you\u{2019}d explain it to a friend\u{2026}")
-                                .font(.system(size: 15)).foregroundStyle(.tertiary)
-                                .padding(.leading, 5).allowsHitTesting(false)
-                        }
+                ZStack(alignment: .topLeading) {
+                    // The words, unseen, give the editor its height: one line to start, growing as he writes.
+                    Text(words.isEmpty ? "The chapter, as you\u{2019}d explain it to a friend\u{2026}" : words.hasSuffix("\n") ? words + " " : words)
+                        .font(.system(size: 15)).lineSpacing(3)
+                        .padding(.leading, 5).padding(.vertical, 1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .hidden()
+                    TextEditor(text: $words)
+                        .font(.system(size: 15))
+                        .lineSpacing(3)
+                        .scrollContentBackground(.hidden)
+                        .scrollDisabled(true)
+                        .focused($typing)
+                    if words.isEmpty {
+                        Text("The chapter, as you\u{2019}d explain it to a friend\u{2026}")
+                            .font(.system(size: 15)).foregroundStyle(.tertiary)
+                            .padding(.leading, 5).allowsHitTesting(false)
                     }
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
+            // Below the words is still the field: a click anywhere there puts the caret in.
+            .frame(minHeight: 150, alignment: .topLeading)
+            .contentShape(Rectangle())
+            .onTapGesture { typing = true }
             .padding(.top, 28)
             .rises(risen)
         }
@@ -204,12 +211,10 @@ struct ChapterCheckView: View {
         VStack(alignment: .leading, spacing: 0) {
             Text("End of \(check.title)")
                 .font(.system(size: 12)).foregroundStyle(.tertiary)
-            Text(check.ideas.isEmpty ? "Nothing to check yet" : "Which of these did you have?")
+            Text("Which of these did you have?")
                 .font(.system(size: 30, design: .serif)).tracking(-0.4)
                 .padding(.top, 10)
-            Text(check.ideas.isEmpty
-                 ? "Mark the passages that matter as Key Idea while you read, and they\u{2019}ll be here next time."
-                 : "The chapter\u{2019}s key ideas, in the author\u{2019}s words. Tick the ones you said, even roughly. The rest come back tomorrow.")
+            Text("The chapter\u{2019}s key ideas, in the author\u{2019}s words. Tick the ones you said, even roughly. The rest come back tomorrow.")
                 .font(.system(size: 13)).foregroundStyle(.secondary)
                 .padding(.top, 10)
             let mine = words.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -234,16 +239,17 @@ struct ChapterCheckView: View {
         }
     }
 
+    /// Later puts the check off and goes on to the day's cards; Esc still gives the page back from anywhere.
     private var controls: some View {
         GlassEffectContainer(spacing: 10) {
         HStack(spacing: 10) {
-            Button { leave(finished: false) } label: { Text("Later").frame(minWidth: 72) }
+            Button { typing = false; done(nil, []) } label: { Text("Later").frame(minWidth: 72) }
                 .buttonStyle(.glass)
-                .keyboardShortcut(.cancelAction)
             Button {
-                if step == .recall, !check.ideas.isEmpty || !words.isEmpty { step = .compare; typing = false } else { leave(finished: true) }
+                if step == .recall { step = .compare; typing = false }
+                else { done(words.trimmingCharacters(in: .whitespacesAndNewlines), got) }
             } label: {
-                Text(step == .recall && !(check.ideas.isEmpty && words.isEmpty) ? "Compare with the Book" : "Done").frame(minWidth: 72).foregroundStyle(.background)
+                Text(step == .recall ? "Compare with the Book" : "Continue").frame(minWidth: 72).foregroundStyle(.background)
             }
             .keyboardShortcut(.return, modifiers: .command)
             .buttonStyle(.glassProminent).tint(.primary)
@@ -251,13 +257,6 @@ struct ChapterCheckView: View {
         }
         .controlSize(.large)
         .buttonBorderShape(.capsule)
-    }
-
-    private func leave(finished: Bool) {
-        guard !leaving else { return }
-        typing = false
-        result = finished ? words.trimmingCharacters(in: .whitespacesAndNewlines) : nil
-        leaving = true
     }
 }
 

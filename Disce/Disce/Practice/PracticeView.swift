@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Today's practice for this book, over the book's own window: it arrives the way a chapter's check does, one card at
-/// a time with the book gone. Recall first (typing is optional), then the book's own words, then an honest rating.
+/// Today's practice for this book, over the book's own window: a chapter just read to its end is checked first, then
+/// the day's cards, one at a time with the book gone. Recall first (typing is optional), then the book's own words, then an honest rating.
 /// When the day's cards are done, it shows what he has kept. Esc or Later gives the page back.
 struct PracticeSpace: View {
     let model: ReaderModel
@@ -34,9 +34,13 @@ struct PracticeSpace: View {
     @FocusState private var typing: Bool
     @AppStorage(Practice.minutesKey) private var minutes = 15.0
 
+    /// A chapter read to its end and not yet checked: practice opens on it, before the day's cards.
+    @State private var chapter: ChapterCheck?
+
     init(model: ReaderModel) {
         self.model = model
         _practice = State(initialValue: Practice(book: model.record.id))
+        _chapter = State(initialValue: model.dueCheck())
     }
 
     private var theme: ReaderSettings.Theme { model.settings.theme }
@@ -47,6 +51,16 @@ struct PracticeSpace: View {
                      model.closePractice()
                      if let goTo { practice.open(goTo) }
                  }) { risen in
+            if let chapter {
+                ChapterCheckStep(check: chapter, risen: risen, typing: $typing) { words, got in
+                    if let words { model.recordCheck(chapter, words: words, got: got) }
+                    Task {
+                        await practice.reload()
+                        withAnimation(.easeOut(duration: 0.2)) { self.chapter = nil }
+                    }
+                }
+                .transition(.opacity.combined(with: .offset(y: -8)))
+            } else {
             VStack(spacing: 0) {
                 Group {
                     if !practice.loaded {
@@ -82,9 +96,11 @@ struct PracticeSpace: View {
                     .rises(risen)
             }
             .overlay(alignment: .top) { title.padding(.top, 16) }
-            // Esc gives the page back from anywhere in the space.
-            .background { Button("Close Practice", action: leave).keyboardShortcut(.cancelAction).opacity(0) }
+            .transition(.opacity.combined(with: .offset(y: 8)))
+            }
         }
+        // Esc gives the page back from anywhere in the space, the chapter's check included.
+        .background { Button("Close Practice", action: leave).keyboardShortcut(.cancelAction).opacity(0) }
         .task { await practice.reload() }
         .onChange(of: minutes) { Task { await practice.reload() } }
         .task(id: practice.loaded ? practice.queue.first.map { "\($0.id)#\(practice.done)" } : nil) { await findCase() }
