@@ -46,7 +46,7 @@ function sheet() {
   html.paged{height:100vh!important;overflow:hidden!important}
   html.paged body{height:100vh!important;overflow:visible!important;box-sizing:border-box;padding:0!important;
     column-count:${cols};column-gap:${GAP}px;column-fill:auto}
-  html.scroll body{box-sizing:border-box;max-width:calc(36em + 16%);padding:72px 8% 96px!important;margin:0 auto!important}
+  html.scroll body{box-sizing:border-box;max-width:calc(36em + 16%);padding:76px 8% 48px!important;margin:0 auto!important}
   .disce-next{display:none}
   html.scroll .disce-next{display:block;margin:48px auto 0;padding:8px 16px;border:0;border-radius:999px;background:rgba(118,118,128,.12);
     color:inherit;font:500 13px -apple-system,system-ui;opacity:.7;cursor:default}`;

@@ -39,8 +39,9 @@ struct PracticeSpace: View {
 
     init(model: ReaderModel) {
         self.model = model
-        _practice = State(initialValue: Practice(book: model.record.id))
-        _chapter = State(initialValue: model.dueCheck())
+        _practice = State(initialValue: Practice(book: model.record.id, focus: model.focus))
+        // A section's one question comes on its own; the chapter's check waits for the chapter's end.
+        _chapter = State(initialValue: model.focus == nil ? model.dueCheck() : nil)
     }
 
     private var theme: ReaderSettings.Theme { model.settings.theme }
@@ -352,6 +353,8 @@ struct PracticeSpace: View {
         missing = ""
         reached = nil
         (practice.queue.isEmpty ? Sound.done : Sound.place).play()
+        // A section's check is one question: answered, the book comes straight back.
+        if practice.focus != nil, practice.queue.isEmpty { return leave() }
         answer = ""
         shown = false
         started = .now

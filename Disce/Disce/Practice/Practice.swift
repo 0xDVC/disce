@@ -29,7 +29,24 @@ final class Practice {
 
     /// The book this session practises; nil for the whole library.
     let book: String?
-    init(book: String? = nil) { self.book = book }
+    /// A stretch just read: the session is one question on it, not the day's cards.
+    let focus: Stretch?
+    init(book: String? = nil, focus: Stretch? = nil) { self.book = book; self.focus = focus }
+
+    /// A stretch of one book he has just read, from where the last check left off to his place now.
+    nonisolated struct Stretch: Equatable, Sendable {
+        let from: Position
+        let to: Position
+        let pdf: Bool
+        /// Coming back after a day: the question is on the last thing read, not the first.
+        var latest = false
+
+        func contains(_ p: Position) -> Bool {
+            guard (p.spine, p.offset) >= (from.spine, from.offset) else { return false }
+            // A PDF place is a page: everything on the page he's on counts.
+            return pdf ? p.spine <= to.spine : (p.spine, p.offset) <= (to.spine, to.offset)
+        }
+    }
 
     private(set) var cards: [Card] = []
     private(set) var memories: [String: Memory] = [:]
@@ -91,9 +108,19 @@ final class Practice {
         for b in library.books where book == nil || b.id == book {
             pool += Deck.nearest(cards.filter { $0.book == b.id }, to: b.position ?? Position(spine: 0, offset: 0))
         }
-        queue = Planner.plan(pool, memories: memories, recent: answers.map(\.rating),
-                             newToday: first.values.filter { $0 >= today }.count, minutes: minutes,
-                             spentToday: answers.filter { $0.at >= today }.reduce(0) { $0 + $1.seconds }, now: .now)
+        if let focus {
+            // One question on the stretch: an idea not yet asked first, else the one most nearly forgotten.
+            let inside = pool.filter { $0.source == .concept && focus.contains($0.position) }
+                .sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+            let fresh = inside.filter { memories[$0.id] == nil }
+            let pick = (focus.latest ? fresh.last : fresh.first)
+                ?? inside.min { FSRS.retrievability(memories[$0.id]!, at: .now) < FSRS.retrievability(memories[$1.id]!, at: .now) }
+            queue = pick.map { [$0] } ?? []
+        } else {
+            queue = Planner.plan(pool, memories: memories, recent: answers.map(\.rating),
+                                 newToday: first.values.filter { $0 >= today }.count, minutes: minutes,
+                                 spentToday: answers.filter { $0.at >= today }.reduce(0) { $0 + $1.seconds }, now: .now)
+        }
         total = queue.count
         done = 0
         answeredToday = answers.filter { $0.at >= today }.count
@@ -136,7 +163,8 @@ final class Practice {
             missesInRow = 0
             return
         }
-        if r == .missed, tutored.isEmpty {
+        // A one-question check doesn't ask again straight away: the miss waits for the chapter's end or the next day.
+        if r == .missed, tutored.isEmpty, focus == nil {
             queue.insert(c, at: min(3, queue.count))
             total += 1
         }
