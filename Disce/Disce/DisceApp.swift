@@ -18,8 +18,6 @@ struct DisceApp: App {
             CommandGroup(after: .windowList) { PracticeCommand() }
         }
 
-        Settings { PracticeSettings() }
-
         WindowGroup("Book", for: String.self) { $id in
             if let id, let record = Library.shared.record(id) {
                 ReaderWindow(record: record)

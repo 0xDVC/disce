@@ -164,7 +164,7 @@ final class EventLog {
         return out
     }
 
-    /// Seconds spent reading since a moment (such as the start of today), in one book or all of them: the daily budget's meter.
+    /// Seconds spent reading since a moment (such as the start of today), in one book or all of them: the minutes in the reading calendar.
     func readingSeconds(since: Date, book: String? = nil) -> Double {
         var stmt: OpaquePointer?
         sqlite3_prepare_v2(db, "SELECT total(seconds) FROM event WHERE kind = 'read' AND at >= ? AND (?2 IS NULL OR book = ?2)", -1, &stmt, nil)

@@ -11,7 +11,7 @@ extension Notification.Name {
 
 /// Today's practice. Cards come from the books; each card's memory is rebuilt from the answers in the event log every
 /// time, so nothing about scheduling is stored that the log can't reproduce. A session in a book's window practises
-/// that book; the memories and the daily budget still count the whole library.
+/// that book; the memories and the day's new-card count still cover the whole library.
 @Observable
 final class Practice {
     static let shared = Practice()
@@ -70,13 +70,6 @@ final class Practice {
     private let log = EventLog.shared
     private let library = Library.shared
 
-    /// Minutes a day Neil gives to practice: his decision, set in Settings.
-    static let minutesKey = "practiceMinutes"
-    var minutes: Double {
-        let m = UserDefaults.standard.double(forKey: Self.minutesKey)
-        return m > 0 ? m : 15
-    }
-
     /// When the next card in the library falls due, once today's are done.
     var nextDue: Date? {
         cards.filter { book == nil || $0.book == book }.compactMap { memories[$0.id].map(FSRS.due) }.filter { $0 > .now }.min()
@@ -118,8 +111,7 @@ final class Practice {
             queue = pick.map { [$0] } ?? []
         } else {
             queue = Planner.plan(pool, memories: memories, recent: answers.map(\.rating),
-                                 newToday: first.values.filter { $0 >= today }.count, minutes: minutes,
-                                 spentToday: answers.filter { $0.at >= today }.reduce(0) { $0 + $1.seconds }, now: .now)
+                                 newToday: first.values.filter { $0 >= today }.count, now: .now)
         }
         total = queue.count
         done = 0

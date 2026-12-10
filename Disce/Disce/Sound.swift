@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The few moments in Disce that make a sound, with Bencho's sounds (bencho.dev) played the way bencho.dev plays them:
 /// each is a handful of notes, an oscillator or filtered noise under its own envelope, rendered here instead of in
-/// Web Audio. No audio files. Quiet when the Mac's user interface sound effects are off, or Settings turns them off.
+/// Web Audio. No audio files. Quiet when the Mac's user interface sound effects are off.
 enum Sound {
     /// Practice rises over the book (Summon) and gives it back (Tuck).
     case arrive, leave
