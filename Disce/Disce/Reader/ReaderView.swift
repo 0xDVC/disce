@@ -131,51 +131,81 @@ struct SidebarView: View {
 
     private var showingResults: Bool { model.searching && !model.query.trimmingCharacters(in: .whitespaces).isEmpty }
 
+    /// What the sidebar's one selection can be. The selected row is always where the reader is: the current
+    /// section, the bookmark on this page, the match being shown. Choosing a row goes there.
+    enum Item: Hashable { case entry(Int), bookmark(UUID), mark(UUID), hit(Int), jump }
+
+    private var selection: Binding<Item?> {
+        Binding(get: {
+            if showingResults { return model.currentHit.map(Item.hit) }
+            switch pane {
+            case .contents: return model.currentEntry.map(Item.entry)
+            case .marks: return model.currentBookmark.map { Item.bookmark($0.id) }
+            }
+        }, set: { item in
+            switch item {
+            case .entry(let id)?: model.go(entry: id)
+            case .bookmark(let id)?: if let b = model.bookmarks.first(where: { $0.id == id }) { model.go(bookmark: b) }
+            case .mark(let id)?: if let h = model.marks.first(where: { $0.id == id }) { model.go(mark: h) }
+            case .hit(let id)?: if let h = model.hits.first(where: { $0.id == id }) { model.go(hit: h) }
+            case .jump?: if let j = model.pageJump { model.go(jump: j) }
+            case nil: break
+            }
+        })
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    Color.clear.frame(height: 0).id("top")
-                    if showingResults {
-                        results
-                    } else {
-                    // Clicking the highlighter crossfades the lists; the View menu's ⌥⌘1–2 switch at once.
-                    VStack(alignment: .leading, spacing: 0) {
+            // The system's own sidebar list: it draws the rows' selection, the scroll bar and the fade under the
+            // title bar from the same material as the sidebar, so they always match it, as in Preview.
+            List(selection: selection) {
+                if showingResults {
+                    results
+                } else {
                     switch pane {
                     case .contents:
                         ForEach(model.contents) { e in
                             ContentsRow(entry: e, indent: model.indents[e.id] ?? 0, current: e.id == model.currentEntry)
-                                .id(e.id)
-                                .onTapGesture { model.go(entry: e.id) }
+                                .tag(Item.entry(e.id))
+                                .id(Item.entry(e.id))
                         }
                     case .marks:
-                        if model.marks.isEmpty && model.bookmarks.isEmpty {
-                            ContentUnavailableView("No Highlights or Bookmarks", systemImage: "highlighter",
-                                                   description: Text("Select words and pick a colour, or press \u{2318}D to mark a page."))
-                                .padding(.top, 40)
-                        }
                         // Bookmarks first, in reading order: a red ribbon where a highlight has its colour bar.
-                        ForEach(model.bookmarks) { b in
-                            BookmarkRow(bookmark: b, current: b.id == model.currentBookmark?.id)
-                                .onTapGesture { model.go(bookmark: b) }
-                                .contextMenu { Button("Remove Bookmark", role: .destructive) { model.removeBookmark(b.id) } }
+                        if !model.bookmarks.isEmpty {
+                            Section {
+                                ForEach(model.bookmarks) { b in
+                                    BookmarkRow(bookmark: b)
+                                        .tag(Item.bookmark(b.id))
+                                        .contextMenu { Button("Remove Bookmark", role: .destructive) { model.removeBookmark(b.id) } }
+                                }
+                            }
                         }
-                        if !model.bookmarks.isEmpty && !model.marks.isEmpty { Color.clear.frame(height: 10) }
-                        ForEach(model.marks) { h in MarkRow(mark: h, lost: model.lost.contains(h.id)).onTapGesture { model.go(mark: h) } }
-                    }
-                    }
-                    .id(pane)
-                    .transition(.opacity)
+                        if !model.marks.isEmpty {
+                            Section {
+                                ForEach(model.marks) { h in MarkRow(mark: h, lost: model.lost.contains(h.id)).tag(Item.mark(h.id)) }
+                            }
+                        }
                     }
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
+            }
+            .listStyle(.sidebar)
+            // Clicking the highlighter crossfades the lists; the View menu's ⌥⌘1–2 switch at once.
+            .id(showingResults ? "results" : pane.rawValue)
+            .transition(.opacity)
+            .overlay {
+                if !showingResults && pane == .marks && model.marks.isEmpty && model.bookmarks.isEmpty {
+                    ContentUnavailableView("No Highlights or Bookmarks", systemImage: "highlighter",
+                                           description: Text("Select words and pick a colour, or press \u{2318}D to mark a page."))
+                } else if showingResults && model.hits.isEmpty && model.pageJump == nil
+                            && model.searched == model.query.trimmingCharacters(in: .whitespaces) {
+                    ContentUnavailableView.search(text: model.query)
+                }
             }
             .contentMargins(.bottom, 44, for: .scrollContent)
             // In full screen the title bar's band still belongs to the list, as in a window: rows start below it and
             // fade out as they scroll up into it, so nothing is readable behind the buttons when they slide in.
             .safeAreaPadding(.top, barless ? 52 : 0)
-            // The list fades out just above the two symbols at the foot, so no text ever sits under them.
+            // The list fades out just above the symbol at the foot, so no text ever sits under it.
             .mask {
                 VStack(spacing: 0) {
                     Color.black
@@ -195,19 +225,19 @@ struct SidebarView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
             }
-            .onAppear { if let c = model.currentEntry { proxy.scrollTo(c, anchor: .center) } }
-            // Each view opens at its own top (Contents at the current chapter), not at the last list's scroll position.
+            .onAppear { if let c = model.currentEntry { proxy.scrollTo(Item.entry(c), anchor: .center) } }
+            // Contents opens at the current chapter, not at the last list's scroll position.
             .onChange(of: pane) {
-                if pane == .contents, let c = model.currentEntry { proxy.scrollTo(c, anchor: .center) } else { proxy.scrollTo("top", anchor: .top) }
+                if pane == .contents, let c = model.currentEntry { proxy.scrollTo(Item.entry(c), anchor: .center) }
             }
-            .onChange(of: model.currentHit) { if let h = model.currentHit { proxy.scrollTo("hit\(h)") } }
+            .onChange(of: model.currentHit) { if let h = model.currentHit { proxy.scrollTo(Item.hit(h)) } }
             // Reading on into the next section brings its row into view, as Preview does: only as far as needed,
             // only if it's off screen, and at once, never while the pointer is over the list.
             .onChange(of: model.currentEntry) {
                 guard pane == .contents, !showingResults, !pointerIn, let c = model.currentEntry else { return }
                 var t = Transaction()
                 t.disablesAnimations = true
-                withTransaction(t) { proxy.scrollTo(c) }
+                withTransaction(t) { proxy.scrollTo(Item.entry(c)) }
             }
             .onHover { pointerIn = $0 }
             .safeAreaInset(edge: .top, spacing: 0) { if model.searching { field } }
@@ -245,62 +275,37 @@ struct SidebarView: View {
     /// Matches in reading order, under the chapter they're in; the words you typed are set in bold.
     @ViewBuilder private var results: some View {
         if let j = model.pageJump {
-            HitShell(current: false) {
-                Label("Go to Page \(j.label)", systemImage: "arrow.turn.down.right").font(.system(size: 13, weight: .medium))
-            }
-            .onTapGesture { model.go(jump: j) }
-        }
-        if model.hits.isEmpty && model.pageJump == nil && model.searched == model.query.trimmingCharacters(in: .whitespaces) {
-            ContentUnavailableView.search(text: model.query).padding(.top, 40)
+            Label("Go to Page \(j.label)", systemImage: "arrow.turn.down.right").font(.system(size: 13, weight: .medium))
+                .tag(Item.jump)
         }
         if let c = model.correction, !model.hits.isEmpty {
             Text("Showing results for \(Text(c).foregroundStyle(.primary).fontWeight(.medium))")
                 .font(.system(size: 12)).foregroundStyle(.secondary)
-                .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 6)
+                .selectionDisabled()
         }
-        // Each row knows up front whether it opens a chapter, so a row never reads a list that has since changed.
+        // One section per chapter, in reading order.
         let hits = model.hits
-        let rows = hits.indices.map { i in (hit: hits[i], first: i == 0, opens: i == 0 || hits[i - 1].chapter != hits[i].chapter) }
-        ForEach(rows, id: \.hit.id) { row in
-            let h = row.hit
-            if row.opens {
-                Text(h.chapter)
-                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .padding(.horizontal, 10).padding(.top, row.first && model.pageJump == nil ? 4 : 14).padding(.bottom, 2)
-            }
-            HitShell(current: model.currentHit == h.id) {
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    h.snippet.reduce(Text(verbatim: "")) { t, r in
-                        t + (r.bold ? Text(r.text).fontWeight(.semibold) : Text(r.text).foregroundStyle(.secondary))
+        let chapters = hits.indices.filter { $0 == 0 || hits[$0 - 1].chapter != hits[$0].chapter }
+        ForEach(chapters, id: \.self) { start in
+            let end = chapters.first { $0 > start } ?? hits.count
+            Section(hits[start].chapter) {
+                ForEach(hits[start..<end]) { h in
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        h.snippet.reduce(Text(verbatim: "")) { t, r in
+                            t + (r.bold ? Text(r.text).fontWeight(.semibold) : Text(r.text).foregroundStyle(.secondary))
+                        }
+                            .font(.system(size: 13)).lineLimit(3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if let p = h.page {
+                            Text(p).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary).padding(.leading, 10)
+                        }
                     }
-                        .font(.system(size: 13)).lineLimit(3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if let p = h.page {
-                        Text(p).font(.system(size: 12)).monospacedDigit().foregroundStyle(.primary.opacity(0.42)).padding(.leading, 10)
-                    }
+                    .padding(.vertical, 3)
+                    .tag(Item.hit(h.id))
+                    .id(Item.hit(h.id))
                 }
             }
-            .id("hit\(h.id)")
-            .onTapGesture { model.go(hit: h) }
         }
-    }
-}
-
-/// A result row: the same 10pt-radius grey selection and hover as a contents row.
-private struct HitShell<Content: View>: View {
-    let current: Bool
-    @ViewBuilder var content: Content
-    @State private var hover = false
-
-    var body: some View {
-        content
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.primary.opacity(current ? 0.1 : hover ? 0.045 : 0)))
-            .contentShape(Rectangle())
-            .onHover { hover = $0 }
-            .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -381,7 +386,6 @@ struct ContentsRow: View {
     let entry: ContentsEntry
     let indent: CGFloat
     let current: Bool
-    @State private var hover = false
 
     private var heading: Bool { entry.number != nil || (entry.hasChildren && !entry.detected) }
     private var weight: Font.Weight { heading ? .semibold : (entry.depth == 0 ? .medium : .regular) }
@@ -412,18 +416,7 @@ struct ContentsRow: View {
         .tracking(-0.08)
         .lineSpacing(1)
         .padding(.leading, indent)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7.5)
-        .frame(minHeight: 32)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(.primary.opacity(current ? 0.1 : hover ? 0.045 : 0))
-                // A selection moves in one step, as every Mac list's does; it never slides or fades between rows.
-                .animation(nil, value: current)
-        )
-        .contentShape(Rectangle())
-        .onHover { hover = $0 }
-        .accessibilityAddTraits(.isButton)
+        .padding(.vertical, 4)
         .accessibilityValue(current ? "Current" : "")
     }
 }
@@ -443,8 +436,6 @@ struct BookmarkCommand: View {
 /// A bookmark in the list: its ribbon, the chapter it's in, and its page in the same right column as Contents.
 struct BookmarkRow: View {
     let bookmark: Bookmark
-    let current: Bool
-    @State private var hover = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -461,12 +452,7 @@ struct BookmarkRow: View {
                 Text(p).font(.system(size: 12)).monospacedDigit().foregroundStyle(.primary.opacity(0.42))
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.primary.opacity(current ? 0.1 : hover ? 0.05 : 0)))
-        .contentShape(Rectangle())
-        .onHover { hover = $0 }
-        .accessibilityAddTraits(.isButton)
+        .padding(.vertical, 4)
     }
 }
 
@@ -474,7 +460,6 @@ struct MarkRow: View {
     let mark: Highlight
     /// Its words can't be found in the book any more, so it isn't drawn; it stays listed, faded, with its note.
     var lost = false
-    @State private var hover = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -486,11 +471,7 @@ struct MarkRow: View {
             }
         }
         .opacity(lost ? 0.5 : 1)
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.primary.opacity(hover ? 0.05 : 0)))
-        .contentShape(Rectangle())
-        .onHover { hover = $0 }
+        .padding(.vertical, 4)
     }
 }
 
