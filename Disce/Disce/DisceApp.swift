@@ -59,7 +59,7 @@ struct ReaderWindow: View {
                 ContentUnavailableView("Can\u{2019}t Open Book", systemImage: "exclamationmark.triangle", description: Text(failure))
             } else {
                 // Blank paper while the book is read, so the page arrives into the window rather than after a spinner.
-                ReaderSettings.saved.theme.background
+                ReaderSettings.saved.theme.background(dark: ReaderSettings.saved.theme == .night || NSApp.effectiveAppearance.isDark)
             }
         }
         .animation(.easeOut(duration: 0.25), value: model != nil)
