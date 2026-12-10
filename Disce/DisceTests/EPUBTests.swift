@@ -214,6 +214,10 @@ struct EPUBTests {
         // The window goes to the back 170 s after the last page turn; that page was still being read.
         #expect(clock.stop(t0 + 500) == ReadingClock.Spell(start: t0 + 300, seconds: 200))
         #expect(clock.stop(t0 + 600) == nil)
+        // Activity arrives stamped with when it happened, which can be older than the last tick: it adds nothing.
+        #expect(clock.tick(t0 + 700) == nil)
+        #expect(clock.tick(t0 + 690) == nil)
+        #expect(clock.stop(t0 + 760) == ReadingClock.Spell(start: t0 + 700, seconds: 60))
     }
 
     @Test func `the event log keeps each book's events in order, and sums reading time`() throws {

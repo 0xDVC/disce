@@ -22,6 +22,10 @@ nonisolated enum Meaning: String, Codable, CaseIterable, Identifiable {
         case .disagree: Color(red: 1, green: 0.22, blue: 0.37)
         }
     }
+    /// Drawn inside its colour, so the four tell themselves apart without colour alone.
+    var symbol: String {
+        switch self { case .key: "key.fill"; case .question: "questionmark"; case .example: "list.bullet"; case .disagree: "xmark" }
+    }
     /// Turns the note into a self-explanation question.
     var prompt: String {
         switch self {
@@ -520,6 +524,9 @@ final class ReaderModel {
 
     // MARK: - Highlights
 
+    /// The meaning just given to a highlight, shown at the page's foot for a moment.
+    private(set) var justMarked: Meaning?
+
     func mark(_ meaning: Meaning, openNote: Bool = false, ask: Bool = false) {
         guard let s = selection else { return }
         let first = s.spine ?? spine
@@ -534,6 +541,13 @@ final class ReaderModel {
         selection = nil
         call("clearSelection")
         pdfView?.clearSelection()
+        // The highlight says what it told the tutor, for a moment, unless a card opens on it and says so itself.
+        if !openNote && !ask {
+            justMarked = meaning
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
+                if self?.justMarked == meaning { self?.justMarked = nil }
+            }
+        }
         if openNote || ask {
             markRect = s.rect
             openMark = MarkRef(id: h.id)
@@ -868,6 +882,8 @@ final class ReaderModel {
     @ObservationIgnored private var spellFrom: Position?
     @ObservationIgnored private var spellTo: Position?
     @ObservationIgnored private var windowActive = false
+    /// Looks every few seconds for him at the Mac while the book is in front, so a long page still counts.
+    @ObservationIgnored private var presence: Timer?
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var opened = false
     /// The next page report comes from a jump (contents, search, a link, Back), not from reading on.
@@ -888,18 +904,32 @@ final class ReaderModel {
         log.add(kind, book: record.id, at: p ?? here, ref: ref?.uuidString, data: data)
     }
 
-    /// The page moved: the reading clock ticks, and a spell that ended while the reader was away is logged.
-    private func moved() {
+    /// The page moved, or he touched the Mac at `t`: the reading clock ticks, and a spell that ended while the
+    /// reader was away is logged.
+    private func moved(at t: Date = .now) {
         guard windowActive, !closed else { return }
-        if let s = clock.tick(.now) { logSpell(s) }
+        if let s = clock.tick(t) { logSpell(s) }
         if clock.spell?.seconds == 0 { spellFrom = here }
         spellTo = here
         if stretchFrom == nil { stretchFrom = here }
     }
 
+    /// The time since his last mouse, trackpad or key event anywhere on the Mac. Only the number is read.
+    private static var sinceInput: TimeInterval {
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+    }
+
+    /// Ends the spell under way here and starts the next, so what was just read is in the log and judged on its own.
+    private func settle() {
+        guard windowActive, !closed, let s = clock.stop(.now) else { return }
+        logSpell(s)
+        moved()
+    }
+
     private func logSpell(_ s: ReadingClock.Spell) {
         guard s.seconds >= 1, let from = spellFrom, let to = spellTo else { return }
-        stretchSeconds += s.seconds
+        // Only reading counts towards a check: pages turned faster than anyone reads them don't.
+        if Reading.read(.init(from: from, to: to, seconds: s.seconds), pdf: pdf != nil) { stretchSeconds += s.seconds }
         log.add(.read, book: record.id, at: from, seconds: s.seconds.rounded(), data: ["to": [to.spine, to.offset]], time: s.start)
     }
 
@@ -911,7 +941,16 @@ final class ReaderModel {
             if !opened { opened = true; lookBack(); logEvent(.opened) }
             windowActive = true
             moved()
+            presence = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    let idle = Self.sinceInput
+                    // Seen at the Mac since the last look: he was there then, whether or not the page moved.
+                    if idle < 10 { self?.moved(at: .now - idle) }
+                }
+            }
         } else {
+            presence?.invalidate()
+            presence = nil
             if let s = clock.stop(.now) { logSpell(s) }
             windowActive = false
         }
@@ -931,13 +970,15 @@ final class ReaderModel {
         guard !jumped, let before, let now = currentEntry, now != before,
               let i = contents.firstIndex(where: { $0.id == before }), i + 1 < contents.count, contents[i + 1].id == now else { return }
         logEvent(.finishedSection, ["entry": before, "title": contents[i].title])
+        // What was just read goes in the log now, so the checks below judge it with the rest.
+        settle()
         // Reading on past a chapter's last page brings practice in over the book, opening on that chapter's check,
-        // once per chapter, if it has ideas to check.
+        // once per chapter, if it has ideas to check and he really read most of them (dueCheck says).
         if let r = chapter(at: i), r.end == i + 1, dueCheck()?.entry == contents[r.start].id { return startPractice() }
         // Any other section read to its end: a one-question check on it is offered, not forced, at most every ten
         // minutes and only after two minutes of real reading. A shorter section joins the next one's check.
         if let from = stretchFrom, Date.now.timeIntervalSince(lastCheck) >= Self.checkGap,
-           stretchSeconds + (clock.spell?.seconds ?? 0) >= Self.checkReading {
+           stretchSeconds >= Self.checkReading {
             offer(Practice.Stretch(from: from, to: here, pdf: pdf != nil))
         }
     }
@@ -1007,8 +1048,14 @@ final class ReaderModel {
                           highlights: marks.filter { inside($0.spine) && $0.meaning == .key }) { _ in "" }
     }
 
-    /// The chapter he most recently read to its end and hasn't checked yet, if it has ideas: practice opens on it.
+    /// Of a chapter's ideas, at least this share must be in pages he really read before its check is asked:
+    /// a chapter paged through to its end isn't one he can recall.
+    static let checkRead = 0.75
+
+    /// The chapter he most recently read to its end and hasn't checked yet, if it has ideas and he really read most
+    /// of them: practice opens on it.
     func dueCheck() -> ChapterCheck? {
+        let read = Reading(log.reads(book: record.id), pdf: pdf != nil)
         let events = log.events(book: record.id)
         func entry(_ e: EventLog.Event) -> Int? {
             guard let d = e.data?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
@@ -1019,7 +1066,7 @@ final class ReaderModel {
             guard let id = entry(e), let i = contents.firstIndex(where: { $0.id == id }), let r = chapter(at: i), r.end == i + 1,
                   !checked.contains(contents[r.start].id) else { continue }
             let ideas = ideas(r)
-            if !ideas.isEmpty { return ChapterCheck(entry: contents[r.start].id, title: contents[r.start].title, ideas: ideas) }
+            if !ideas.isEmpty, Double(ideas.filter { read.has($0.position) }.count) >= Self.checkRead * Double(ideas.count) { return ChapterCheck(entry: contents[r.start].id, title: contents[r.start].title, ideas: ideas) }
         }
         return nil
     }
