@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Disce
 
@@ -20,13 +21,11 @@ struct TutoringTests {
         #expect(Tutoring.next(turns: turns + [turn(.name, "n", "")], showed: .idea, reply: "", missesInRow: 0, rightCold: 1) == .reveal)
     }
 
-    @Test func `two narrower questions that don't land step back to a familiar case, then to the explanation`() {
+    @Test func `a reply that gets him no closer steps back to a familiar case, then to the explanation`() {
         let one = [turn(.narrower, "q1?", "a1")]
-        #expect(Tutoring.next(turns: one, showed: .missing, reply: "a1", missesInRow: 0, rightCold: 1) == .ask(.narrower))
-        let two = one + [turn(.narrower, "q2?", "a2")]
-        #expect(Tutoring.next(turns: two, showed: .missing, reply: "a2", missesInRow: 0, rightCold: 1) == .ask(.simpler))
-        let after = [turn(.simpler, "s?", "s")] + two
-        #expect(Tutoring.next(turns: after, showed: .missing, reply: "a2", missesInRow: 0, rightCold: 1) == .ask(.explain))
+        #expect(Tutoring.next(turns: one, showed: .missing, reply: "a1", missesInRow: 0, rightCold: 1) == .ask(.simpler))
+        let after = [turn(.simpler, "s?", "s")] + one
+        #expect(Tutoring.next(turns: after, showed: .missing, reply: "a1", missesInRow: 0, rightCold: 1) == .ask(.explain))
     }
 
     @Test func `saying he's lost steps back instead of narrowing`() {
@@ -50,5 +49,144 @@ struct TutoringTests {
         let asked = ["You said your mind has limited memory and cramming too much doesn't hold. When you try to hold many facts at once while working, what happens to them?"]
         #expect(Grounding.repeats("You mention short term memory and a limited capacity. When you try to hold many facts and ideas in your head at once while working, what happens to them?", asked))
         #expect(!Grounding.repeats("What does writing a task down free your mind to do?", asked))
+    }
+
+    /// The eval's \u{201C}confused\u{201D} learner asked \u{201C}is sweating an example?\u{201D} and got another question
+    /// that ignored it. A question back is answered first; \u{201C}is that right?\u{201D} and \u{201C}what do you mean?\u{201D} are not.
+    @Test func `his question gets an answer before the next question, twice at most`() {
+        let asked = "so it pulls it back the other way? is sweating an example?"
+        #expect(Tutoring.asks(asked))
+        #expect(!Tutoring.asks("it pulls it back down, is that right?"))
+        #expect(!Tutoring.asks("what do you mean?"))
+        #expect(!Tutoring.asks("it pulls it back down"))
+        let one = [turn(.narrower, "q?", asked)]
+        #expect(Tutoring.next(turns: one, showed: .missing, reply: asked, missesInRow: 0, rightCold: 1) == .ask(.answer))
+        // With the idea, he is given the word, and the naming answers his question; nothing more is asked.
+        #expect(Tutoring.next(turns: one, showed: .idea, reply: asked, missesInRow: 0, rightCold: 1) == .ask(.name))
+        // An answer steps aside from narrowing: one narrower question, an answer that got him closer, and the next is
+        // still narrower.
+        var answered = turn(.answer, "q2?", "it goes back up")
+        answered.closer = true
+        let two = one + [answered]
+        #expect(Tutoring.next(turns: two, showed: .missing, reply: "it goes back up", missesInRow: 0, rightCold: 1) == .ask(.narrower))
+        let three = one + [turn(.answer, "q2?", "why does it?")]
+        #expect(Tutoring.next(turns: three, showed: .missing, reply: "why does it?", missesInRow: 0, rightCold: 1) == .ask(.answer))
+        let four = three + [turn(.answer, "q3?", "but what about fever?")]
+        #expect(Tutoring.next(turns: four, showed: .missing, reply: "but what about fever?", missesInRow: 0, rightCold: 1) == .reveal)
+        // Cold, too: a real question in the first answer is answered first. A guess with a question mark is not a question.
+        #expect(Tutoring.next(turns: [], showed: .missing, reply: asked, missesInRow: 0, rightCold: 1) == .ask(.answer))
+        #expect(Tutoring.next(turns: [], showed: .missing, reply: "it pulls it back?", missesInRow: 0, rightCold: 1) == .ask(.narrower))
+        #expect(Tutoring.asks("it kinda amplifies the push... wait or is that the other kind of loop, the R one?"))
+        #expect(Tutoring.asks("cut her reaction time? or wait, does reacting mean ordering or noticing?"))
+        // Casual questions with no question mark, and asking what a word in the question means.
+        #expect(Tutoring.asks("react faster? or wait, was it the perception delay she shortens... i kinda mixed those up"))
+        #expect(Tutoring.asks("it keeps the change going... wait or is that the other kind of loop, what do you mean by 'where it was'"))
+        #expect(!Tutoring.asks("she should react faster, then wait it out"))
+        #expect(Tutoring.asks("oh i think she should react faster right? like cut her perception delay down so she sees the shortfall sooner and fixes it in two days instead of three... or wait, was it the other way around, is that what you mean by how fast she reacts?"))
+        // Even so, a second cold miss in a row shows the book's words, which answer him better.
+        #expect(Tutoring.next(turns: [], showed: .missing, reply: asked, missesInRow: 1, rightCold: 1) == .reveal)
+    }
+
+    @Test func `an answer is kept only as a grounded statement and then one new question`() {
+        let passage = "A balancing feedback loop opposes whatever direction of change is imposed on the system."
+        func filled(_ say: String, _ quote: String = "opposes whatever direction of change") -> Data {
+            try! JSONEncoder().encode(["say": say, "quote": quote])
+        }
+        let t = Grounding.turn(filled("Yes: sweating opposes the rise in heat, pushing it back. What does your body do when it gets too cold?"),
+                               move: .answer, passage: passage, world: nil)
+        #expect(t?.told == "Yes: sweating opposes the rise in heat, pushing it back.")
+        #expect(t?.say == "What does your body do when it gets too cold?")
+        // No question after it, a quote not in the passage, praise, or a question he has had: refused.
+        #expect(Grounding.turn(filled("Yes, sweating opposes the rise in heat."), move: .answer, passage: passage, world: nil) == nil)
+        #expect(Grounding.turn(filled("Yes, it does. What happens when it gets cold?", "pulls it up"), move: .answer, passage: passage, world: nil) == nil)
+        #expect(Grounding.turn(filled("Good question, it does. What happens when it gets too cold?"), move: .answer, passage: passage, world: nil) == nil)
+        #expect(Grounding.turn(filled("Yes, it does. What does your body do when it gets too cold?"), move: .answer, passage: passage, world: nil,
+                               asked: ["What does your body do when it gets too cold?"]) == nil)
+    }
+
+    /// The eval's confused learners: \u{201C}long-term memory fills up\u{201D} got a narrower question about what was
+    /// missing, then the book's word, and he left still believing it. A wrong idea is put to his own test first, and
+    /// one his test doesn't shift goes up the same ladder as any other stall.
+    @Test func `a claim the passage contradicts gets a counter question, and the ladder when it holds`() {
+        let wrong = "long-term memory gets full"
+        #expect(Tutoring.next(turns: [], showed: .missing, reply: "x", missesInRow: 0, rightCold: 1, wrong: wrong) == .ask(.counter))
+        // Not after a second cold miss: he hasn't read this part, and the book's words come up.
+        #expect(Tutoring.next(turns: [], showed: .missing, reply: "x", missesInRow: 1, rightCold: 1, wrong: wrong) == .reveal)
+        // His claim shifting under his own test is progress: another counter, if any of it is left.
+        var shifting = turn(.counter, "c1?", "maybe it's the memory you use while you work")
+        shifting.closer = true
+        #expect(Tutoring.next(turns: [shifting], showed: .missing, reply: shifting.reply, missesInRow: 0, rightCold: 1, wrong: wrong) == .ask(.counter))
+        // Held unchanged: a familiar case, where his own intuition can test it, then the explanation.
+        let held = [turn(.counter, "c1?", "it still fills up")]
+        #expect(Tutoring.next(turns: held, showed: .missing, reply: "it still fills up", missesInRow: 0, rightCold: 1, wrong: wrong) == .ask(.simpler))
+        #expect(Tutoring.next(turns: [turn(.simpler, "s?", "s")] + held, showed: .missing, reply: "it still fills up",
+                              missesInRow: 0, rightCold: 1, wrong: wrong) == .ask(.explain))
+        // Once the wrong idea is gone, narrowing at what's missing goes on as usual.
+        #expect(Tutoring.next(turns: [shifting], showed: .missing, reply: shifting.reply, missesInRow: 0, rightCold: 1) == .ask(.narrower))
+        // And with the idea, the word.
+        #expect(Tutoring.next(turns: held, showed: .idea, reply: "x", missesInRow: 0, rightCold: 1) == .ask(.name))
+    }
+
+    @Test func `a question may set the scene in the book's words but not repeat the words that give the answer`() {
+        let passage = "If she makes up shortfalls in two days instead of three, things get very much worse. She has been reacting not too slowly, but too quickly."
+        let idea = "she has been reacting not too slowly, but too quickly"
+        let scene = try! JSONEncoder().encode(["say": "You said react faster. If she makes up shortfalls in two days instead of three, what happens to the swings?", "quote": ""])
+        #expect(Grounding.turn(scene, move: .counter, passage: passage, world: nil, idea: idea) != nil)
+        let gives = try! JSONEncoder().encode(["say": "Could she be reacting not too slowly, but too quickly?", "quote": ""])
+        #expect(Grounding.turn(gives, move: .counter, passage: passage, world: nil, idea: idea) == nil)
+        // A counter may state what happened in the idea's words, a few at a time, to set against his claim.
+        let shown = try! JSONEncoder().encode(["say": "You said react faster. When she cut it from three days to two, it got worse. How does your claim explain that?", "quote": ""])
+        #expect(Grounding.turn(shown, move: .counter, passage: passage, world: nil, idea: "decreasing her delay from three days to two makes it worse") != nil)
+        // Without the idea's words, the whole passage is off limits, as before.
+        #expect(Grounding.turn(scene, move: .narrower, passage: passage, world: nil) == nil)
+    }
+
+    @Test func `only an answer short of the idea can hold a wrong one`() {
+        let passage = "A balancing feedback loop opposes whatever direction of change is imposed on the system."
+        func label(_ showed: String, _ wrong: String) -> Verdict? {
+            Grounding.label(try! JSONEncoder().encode(["showed": showed, "quote": "opposes whatever direction of change", "missing": "", "wrong": wrong]), passage: passage)
+        }
+        #expect(label("missing", "it amplifies the push")?.wrong == "it amplifies the push")
+        #expect(label("idea", "it amplifies the push")?.wrong == nil)
+        #expect(label("missing", " ")?.wrong == nil)
+    }
+
+    /// Struggle that's going somewhere is left alone; struggle that has stopped going anywhere gets help. A rule that
+    /// counts questions fails both: it cuts off a learner two good steps in, and waits as long for one going round.
+    @Test func `the tutor keeps asking while he gets closer, and helps once he stops`() {
+        func q(_ closer: Bool?, _ move: Move = .narrower) -> Turn { var t = turn(move, "q?", "r"); t.closer = closer; return t }
+        func next(_ turns: [Turn], patience: Int = Tutoring.patience, wrong: String = "") -> Tutoring.Step {
+            Tutoring.next(turns: turns, showed: .missing, reply: "r", missesInRow: 0, rightCold: 1, wrong: wrong, patience: patience)
+        }
+        // Two replies that each got closer: a third question, where counting would have stepped back.
+        #expect(next([q(true), q(true)]) == .ask(.narrower))
+        // A reply that got nowhere, even after progress, goes up a rung: the familiar case.
+        #expect(next([q(true), q(false)]) == .ask(.simpler))
+        // However well it's going, four questions in a row are enough: the next kind of help.
+        #expect(next([q(true), q(true), q(true), q(true)]) == .ask(.simpler))
+        // Patience is how many stalls in a row it waits through, and progress resets the count.
+        #expect(next([q(true), q(false)], patience: 2) == .ask(.narrower))
+        #expect(next([q(false), q(false)], patience: 2) == .ask(.simpler))
+        #expect(next([q(false), q(true), q(false)], patience: 2) == .ask(.narrower))
+        #expect(next([q(false), q(false)], patience: 3) == .ask(.narrower))
+        // A wrong idea that his own test doesn't shift takes the same ladder; one that shifts gets another test.
+        #expect(next([q(false, .counter)], wrong: "faster is better") == .ask(.simpler))
+        #expect(next([q(true, .counter)], wrong: "faster is better") == .ask(.counter))
+        // A question he asked back is neither progress nor a stall: what came before it decides.
+        var asked = q(nil, .answer)
+        asked.reply = "wait, does reacting mean ordering or noticing?"
+        #expect(next([q(true), asked]) == .ask(.narrower))
+        #expect(next([q(false), asked]) == .ask(.simpler))
+    }
+
+    /// The eval's confused learners: a counter that could only be put by naming the right memory failed the checks,
+    /// and the fallback explained the idea on the first turn, before he had tried for it.
+    @Test func `a move with nothing that passes the checks gives way to a narrower question before the explanation`() {
+        #expect(Tutoring.fallback(.counter) == .narrower)
+        #expect(Tutoring.fallback(.answer) == .narrower)
+        #expect(Tutoring.fallback(.narrower) == .explain)
+        #expect(Tutoring.fallback(.simpler) == .explain)
+        #expect(Tutoring.fallback(.explain) == nil)
+        #expect(Tutoring.fallback(.name) == nil)
     }
 }

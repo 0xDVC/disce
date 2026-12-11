@@ -114,6 +114,25 @@ struct GatewayTests {
         }
     }
 
+    @Test func `a mixed case is set among the other ideas and names none of them`() async throws {
+        let among = ["flow control", "slow start"]
+        let good = "Your deploy pipeline retries failed uploads at full speed while the shared CDN is overloaded. What should each retrying client do?"
+        let ok = Fake(org: "org-zdr", reply: ["say": good, "quote": ""])
+        #expect(await Gateway(config: confirmed, transport: ok).newCase(concept: "congestion window", passage: passage,
+                                                                        world: "building software", before: [], among: among) == good)
+        let sent = String(decoding: try #require(await ok.lastBody), as: UTF8.self)
+        #expect(sent.contains("OTHER IDEAS he has learned") && sent.contains("slow start") && sent.contains("Set the situation among them"))
+        // Naming one of the ideas it is set among gives the choice away.
+        let named = "Uploads to an overloaded CDN keep failing. Would slow start or something else explain what each retrying client should do?"
+        let bad = Fake(org: "org-zdr", reply: ["say": named, "quote": ""])
+        #expect(await Gateway(config: confirmed, transport: bad).newCase(concept: "congestion window", passage: passage,
+                                                                         world: "building software", before: [], among: among) == nil)
+        // Alone, the same case only has to keep clear of its own idea.
+        let alone = Fake(org: "org-zdr", reply: ["say": named, "quote": ""])
+        #expect(await Gateway(config: confirmed, transport: alone).newCase(concept: "congestion window", passage: passage,
+                                                                           world: "building software", before: []) == named)
+    }
+
     @Test func `Ask keeps only the book's words it can find, with their page, and refuses an answer resting on none`() async throws {
         let around = [Passage(spine: 4, start: 100, text: "Some earlier paragraph about sockets.", chapter: "3", chapterKey: 3, page: "248"),
                       Passage(spine: 4, start: 140, text: passage, chapter: "3", chapterKey: 3, page: "249")]
@@ -176,6 +195,8 @@ struct GatewayTests {
         #expect(sentText.contains(passage))
         // Stateless: one message and a fixed reply schema, nothing that asks the provider to keep anything.
         #expect(Set(message.keys) == ["model", "max_tokens", "system", "messages", "output_config"])
+        // The form arrives as written, since the model fills it in that order: the grader's reason first, "closer" last.
+        #expect(try #require(await fake.lastBody).range(of: Gateway.labelForm.schema) != nil)
         #expect(await fake.sent.allSatisfy { $0.url!.host == "api.anthropic.com" })
     }
 

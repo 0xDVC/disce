@@ -90,8 +90,9 @@ struct PracticeTests {
 }
 
 private func said(_ card: String, _ r: Rating, day d: Double, help: Help = .none, book: String = "b",
-                  asked: String? = nil) -> EventLog.Answer {
-    EventLog.Answer(at: t0.addingTimeInterval(d * day), book: book, card: card, rating: r, seconds: 0, help: help, asked: asked)
+                  asked: String? = nil, label: Showed? = nil, caved: Bool = false) -> EventLog.Answer {
+    EventLog.Answer(at: t0.addingTimeInterval(d * day), book: book, card: card, rating: r, seconds: 0, help: help, asked: asked,
+                    label: label, caved: caved)
 }
 
 struct RungTests {
@@ -140,6 +141,29 @@ struct RungTests {
         #expect(level(Ladder([said("a", .gotIt, day: 0, asked: "q")], calendar: utc), "a") == 2)
     }
 
+    @Test func `the grader's reading of the cold answer moves the rung, not a rating chosen after the reveal`() {
+        // Rated up after seeing the book's words: the rung stays where his written answer was.
+        let l = Ladder([said("a", .gotIt, day: 0, label: .idea), said("b", .gotIt, day: 0, label: .missing),
+                        said("c", .partly, day: 0, label: .terms), said("d", .missed, day: 0, label: .terms),
+                        said("e", .gotIt, day: 0, label: .terms, caved: true)], calendar: utc)
+        #expect(level(l, "a") == 1)
+        #expect(level(l, "b") == 0)
+        #expect(level(l, "c") == 2)
+        // A miss he owns to counts, whatever the grader read; terms that gave way under pushback count as the idea.
+        #expect(level(l, "d") == 0)
+        #expect(level(l, "e") == 1)
+        // A cold answer the grader read as missing drops it, though he rated it Had the Idea.
+        #expect(level(Ladder([said("a", .gotIt, day: 0, label: .terms), said("a", .partly, day: 2, label: .missing)],
+                             calendar: utc), "a") == 1)
+    }
+
+    @Test func `a new case applied rightly in his own words is rung 3`() {
+        let terms = said("a", .gotIt, day: 0, label: .terms)
+        #expect(level(Ladder([terms, said("a", .partly, day: 3, asked: "q", label: .idea)], calendar: utc), "a") == 3)
+        #expect(level(Ladder([terms, said("a", .gotIt, day: 3, asked: "q", label: .missing)], calendar: utc), "a") == 1)
+        #expect(level(Ladder([terms, said("a", .gotIt, day: 3, asked: "q", label: .terms, caved: true)], calendar: utc), "a") == 2)
+    }
+
     @Test func `a faded memory shows one rung lower`() {
         let l = Ladder([said("a", .gotIt, day: 0)], calendar: utc)
         let m = FSRS.review(nil, .gotIt, at: t0)   // about 3 days of stability
@@ -156,5 +180,29 @@ struct RungTests {
         // Two of the first five short of the terms: the rest start new.
         let mixed = (1...5).map { said("c\($0)", $0 <= 2 ? .partly : .gotIt, day: 0) }
         #expect(level(Ladder(mixed, calendar: utc), "new") == 0)
+    }
+}
+
+struct AfterHelpTests {
+    private let utc = { var c = Calendar(identifier: .gregorian); c.timeZone = .gmt; return c }()
+    private func tutored(_ card: String, day d: Double, explained: Bool = false, reached: Showed? = nil) -> EventLog.Tutored {
+        EventLog.Tutored(at: t0.addingTimeInterval(d * day + 2), card: card, explained: explained, reached: reached)
+    }
+
+    @Test func `each miss is judged by the next unhelped answer on a later day, as the grader read it`() {
+        let a = AfterHelp([
+            said("a", .missed, day: 0),
+            said("a", .gotIt, day: 0.1),                            // the same day: the passage is still with him
+            said("a", .gotIt, day: 2, label: .idea),                // a later day, on his own
+            said("b", .missed, day: 0),
+            said("b", .gotIt, day: 1, help: .shown),                // helped: says nothing
+            said("b", .gotIt, day: 3, label: .missing),             // rated up, but the grader read it missing
+            said("c", .missed, day: 0),
+        ], tutored: [tutored("a", day: 0, explained: true, reached: .terms), tutored("b", day: 0, reached: .idea),
+                     tutored("c", day: 0.5, reached: .terms)], calendar: utc)
+        #expect(a.misses.map(\.card) == ["a", "b", "b", "c"])
+        #expect(a.misses.map(\.since) == [.alone, .missed, .waiting, .waiting])
+        // Explained beats what he reached; reaching the idea is reasoning; no tutoring that followed it is reading.
+        #expect(a.misses.map(\.way) == [.explained, .reasoned, .read, .read])
     }
 }

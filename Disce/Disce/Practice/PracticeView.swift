@@ -20,7 +20,8 @@ struct PracticeSpace: View {
     @State private var turns: [Turn] = []
     /// Answers that fell short since the card came up: two, and Explain It is offered.
     @State private var tries = 0
-    @State private var missing = ""
+    /// The grader's latest reading: what his writing lacks, what of it the passage contradicts, and the idea's words.
+    @State private var read: Verdict?
     /// What his writing showed last, cold or after the tutor's moves.
     @State private var reached: Showed?
     @State private var asking: Task<Void, Never>?
@@ -29,6 +30,8 @@ struct PracticeSpace: View {
     /// At rung 2 and up, a concept is asked through a case the book doesn't give, found when the card comes up.
     @State private var novel: String?
     @State private var finding = false
+    /// The other ideas a mixed case is set among: while it's up, the card doesn't say which section it's from.
+    @State private var among: [String] = []
     /// The book's term he's typing for the underlined phrase, in the bridge.
     @State private var term = ""
     @FocusState private var typing: Bool
@@ -64,8 +67,8 @@ struct PracticeSpace: View {
                     if !practice.loaded {
                         ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else if let card = practice.queue.first {
-                        CardView(card: card, cue: novel ?? card.cue, finding: finding,
-                                 prompt: novel != nil ? "Your answer" : practice.prompt(card),
+                        CardView(card: card, cue: novel ?? card.cue, finding: finding, mixed: !among.isEmpty,
+                                 prompt: novel == nil ? practice.prompt(card) : among.isEmpty ? "Your answer" : "Which idea is at work, and how?",
                                  answer: $answer, shown: shown, graded: graded, reading: reading != nil,
                                  first: first, turns: turns, asking: asking != nil, offers: offers, term: $term,
                                  typing: $typing, check: check, ask: ask, name: name,
@@ -104,18 +107,21 @@ struct PracticeSpace: View {
     }
 
     /// Once a concept is in the book's terms, the cold question has done its work: the card asks him to use the idea
-    /// on a new case, in a world he knows, a different one each time. Without the model it stays the cold question.
+    /// on a new case, in a world he knows, a different one each time. After his first, the case is set among the
+    /// ideas near it, and which idea it is about is his to see. Without the model it stays the cold question.
     private func findCase() async {
         novel = nil
+        among = []
         finding = false
         guard let card = practice.queue.first, card.source == .concept, practice.rung(card) >= 2 else { return }
         let before = practice.answers.filter { $0.card == card.id }.compactMap(\.asked)
         let worlds = Worlds.ranked(EventLog.shared.worlds())
+        let mix = practice.among(card).map { $0.concept ?? $0.cue }
         finding = true
         let q = await Gateway.shared.newCase(concept: card.concept ?? card.cue, passage: card.answer,
-                                             world: worlds[before.count % worlds.count], before: before)
+                                             world: worlds[before.count % worlds.count], before: before, among: mix)
         guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
-        withAnimation(.easeOut(duration: 0.2)) { novel = q; finding = false }
+        withAnimation(.easeOut(duration: 0.2)) { novel = q; among = q == nil ? [] : mix; finding = false }
         Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }
     }
 
@@ -148,7 +154,7 @@ struct PracticeSpace: View {
             } else if shown {
                 // The model's reading is a suggestion: its rating is the tinted one, and ⌘Return takes it.
                 // A right answer that gave way under pushback didn't hold: the suggestion steps down to the idea.
-                let caved = turns.last?.move == .pushback && reached != .terms
+                let caved = Tutoring.caved(turns, reached: reached)
                 let suggested: Rating? = if case .model(let v, _, _)? = graded { caved ? .partly : v.showed.rating } else { nil }
                 HStack(spacing: 10) {
                     ForEach(Rating.allCases, id: \.self) { r in
@@ -194,7 +200,7 @@ struct PracticeSpace: View {
     /// The tutor's offers beside its latest question: a case from a world he knows, once; the explanation after two
     /// tries, as the socratic-tutor skill allows.
     private var offers: [Move] {
-        guard let last = turns.last, [.narrower, .simpler].contains(last.move), !shown else { return [] }
+        guard let last = turns.last, [.narrower, .simpler, .answer, .counter].contains(last.move), !shown else { return [] }
         return (turns.contains { $0.move == .simpler } ? [] : [.simpler]) + (tries >= 2 ? [.explain] : [])
     }
 
@@ -213,7 +219,7 @@ struct PracticeSpace: View {
         if turns.isEmpty, Self.unknown(written) { return reveal() }
         // Lost partway, or asking what this has to do with anything: nothing to grade, and another narrower question
         // won't reach him. The tutor steps back, and nothing leaves the Mac to read his reply.
-        if !turns.isEmpty, [.narrower, .pushback].contains(turns.last?.move), Tutoring.stuck(written),
+        if !turns.isEmpty, [.narrower, .pushback, .answer, .counter].contains(turns.last?.move), Tutoring.stuck(written),
            case .ask(let m) = Tutoring.stepBack(turns) { tries += 1; return ask(m) }
         switch turns.last?.move {
         case .simpler?: return bridge(card, reply: written)
@@ -240,21 +246,25 @@ struct PracticeSpace: View {
 
     /// Reads all he has written against the passage, and decides the tutor's next step from it.
     private func label(_ card: Card) {
-        let all = ([first] + turns.map(\.reply)).filter { !$0.isEmpty }.joined(separator: "\n")
+        let said = ([first] + turns.map(\.reply)).filter { !$0.isEmpty }
         reading = Task {
-            let g = await Gateway.shared.label(all, concept: card.concept ?? card.lead ?? card.cue, passage: card.answer, asked: novel)
+            let g = await Gateway.shared.label(said.last ?? "", earlier: said.dropLast().joined(separator: "\n"),
+                                               concept: card.concept ?? card.lead ?? card.cue, passage: card.answer, asked: novel,
+                                               question: card.source == .concept ? card.cue : nil, among: among)
             guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
             reading = nil
             // The cold answer is the evidence: it alone is rated and places the concept.
             if turns.isEmpty { withAnimation(.easeOut(duration: 0.2)) { graded = g } }
             guard case .model(let v, _, _) = g else { return reveal() }
             reached = v.showed
+            // Whether this reply got him closer decides how long the tutor keeps asking before it helps more.
+            if !turns.isEmpty { turns[turns.count - 1].closer = v.closer; turns[turns.count - 1].why = v.why }
             let step = Tutoring.next(turns: turns, showed: v.showed, reply: turns.last?.reply ?? first,
-                                     missesInRow: practice.missesInRow, rightCold: rightCold)
+                                     missesInRow: practice.missesInRow, rightCold: rightCold, wrong: v.wrong ?? "")
             if v.showed == .terms, turns.isEmpty { rightCold += 1 }
             guard case .ask(let m) = step else { return reveal() }
-            if m != .pushback { tries += 1 }
-            missing = v.missing
+            if ![.pushback, .answer].contains(m) { tries += 1 }
+            read = v
             ask(m)
         }
     }
@@ -305,9 +315,14 @@ struct PracticeSpace: View {
         let world = move == .simpler ? Worlds.ranked(EventLog.shared.worlds()).first { !used.contains($0) } : nil
         let said = [first] + turns.map(\.reply)
         asking = Task {
-            let t = await Gateway.shared.tutor(move, concept: card.concept ?? card.lead ?? card.cue, question: novel ?? card.cue,
-                                               passage: card.answer, said: said, missing: missing, world: world,
-                                               asked: turns.map(\.say))
+            func tutor(_ m: Move) async -> Turn? {
+                await Gateway.shared.tutor(m, concept: card.concept ?? card.lead ?? card.cue, question: novel ?? card.cue,
+                                           passage: card.answer, said: said, missing: read?.missing ?? "", world: world,
+                                           asked: turns.map(\.say), wrong: read?.wrong ?? "", idea: read?.quote ?? "")
+            }
+            // Nothing that passes the checks: the next move to try, rather than leaving him where he was.
+            var m = move, t = await tutor(move)
+            while t == nil, let f = Tutoring.fallback(m), !Task.isCancelled { m = f; t = await tutor(f) }
             guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
             asking = nil
             // No move that passes the checks: before the tutor's first question the book's words come up; after it,
@@ -338,14 +353,15 @@ struct PracticeSpace: View {
         asking = nil
         withAnimation {
             practice.answer(r, seconds: min(Date.now.timeIntervalSince(started), 120), graded: graded,
-                            tutored: turns, reached: turns.isEmpty ? nil : reached, asked: novel)
+                            tutored: turns, reached: turns.isEmpty ? nil : reached, asked: novel, among: among)
         }
         novel = nil
+        among = []
         graded = nil
         first = ""
         turns = []
         tries = 0
-        missing = ""
+        read = nil
         reached = nil
         (practice.queue.isEmpty ? Sound.done : Sound.place).play()
         // A section's check is one question: answered, the book comes straight back.
@@ -370,7 +386,8 @@ struct PracticeSpace: View {
 }
 
 /// The end of the day's practice: what he has kept. Locket's memories: each month a calendar where the days he
-/// practised show what he recalled and open it; and this book's chapters, each showing how many of its ideas he has.
+/// practised show what he recalled and open it; this book's chapters, each showing how many of its ideas he has; and
+/// what became of the ideas he missed, by the help that followed.
 private struct KeptView: View {
     let practice: Practice
     let model: ReaderModel
@@ -379,6 +396,8 @@ private struct KeptView: View {
     private let calendar = Calendar.current
     /// The chapter tracks stay empty until today's square has landed, then fill one after another.
     @State private var filled = false
+    /// Read once from the event log when the page comes up: nothing on it changes while it's showing.
+    @State private var after: AfterHelp?
 
     var body: some View {
         let days = recalled
@@ -396,6 +415,7 @@ private struct KeptView: View {
                 }
                 .padding(.top, 40)
                 chapters.padding(.top, 36)
+                misses.padding(.top, 40)
             }
             .frame(maxWidth: 680, alignment: .leading)
             .padding(.horizontal, 48)
@@ -404,6 +424,10 @@ private struct KeptView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .onAppear {
+            let book = model.record.id
+            after = AfterHelp(practice.answers.filter { $0.book == book }, tutored: EventLog.shared.tutored(book: book))
+        }
     }
 
     private var line: String {
@@ -517,6 +541,104 @@ private struct KeptView: View {
             Capsule().fill(fill).frame(width: 12, height: 5)
             Text(name)
         }
+    }
+
+    // MARK: After a miss
+
+    /// Each idea he missed, as a mark in the order he missed it, grouped by the help that followed: whether it came
+    /// back to him on his own on a later day. Help that only carried him through the card shows as marks that don't.
+    @ViewBuilder private var misses: some View {
+        if let after, !after.misses.isEmpty {
+            let names = Dictionary(practice.cards.map { ($0.id, $0.concept ?? $0.cue) }, uniquingKeysWith: { a, _ in a })
+            let ways = AfterHelp.Way.allCases.filter { w in after.misses.contains { $0.way == w } }
+            VStack(alignment: .leading, spacing: 20) {
+                // Without a name, "You reasoned it out" doesn't say what is being counted.
+                Text("After a miss").font(.system(size: 13, weight: .semibold))
+                    .padding(.bottom, -8)
+                HStack(spacing: 14) {
+                    MissMark.key(.alone, "Back on your own")
+                    MissMark.key(.missed, "Missed again")
+                    MissMark.key(.waiting, "Not asked again yet")
+                }
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+                ForEach(Array(ways.enumerated()), id: \.element) { i, w in
+                    let ms = after.misses.filter { $0.way == w }
+                    let alone = ms.filter { $0.since == .alone }.count, asked = ms.filter { $0.since != .waiting }.count
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(w.name).font(.system(size: 13))
+                            Spacer(minLength: 12)
+                            if asked > 0 {
+                                Text("\(alone) of \(asked)").font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
+                            }
+                        }
+                        MissMarks(misses: ms, names: names, shown: filled, delay: 0.35 + Double(i) * 0.1)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityValue("\(alone) of \(asked) came back on your own"
+                                        + (ms.count > asked ? ", \(ms.count - asked) not asked again yet" : ""))
+                }
+            }
+        }
+    }
+}
+
+private extension AfterHelp.Way {
+    var name: String {
+        switch self {
+        case .reasoned: "You reasoned it out"
+        case .explained: "The tutor explained it"
+        case .read: "You read the book\u{2019}s words"
+        }
+    }
+}
+
+/// One missed idea: filled once it came back to him on his own, a ring when he missed it again, faint until asked.
+private struct MissMark: View {
+    let since: AfterHelp.Since
+    static let size = 8.0
+
+    var body: some View {
+        switch since {
+        case .alone: Circle().fill(.primary).frame(width: Self.size, height: Self.size)
+        case .missed: Circle().strokeBorder(.primary, lineWidth: 1.5).frame(width: Self.size, height: Self.size)
+        case .waiting: Circle().fill(.quaternary).frame(width: Self.size, height: Self.size)
+        }
+    }
+
+    static func key(_ since: AfterHelp.Since, _ name: String) -> some View {
+        HStack(spacing: 5) {
+            MissMark(since: since)
+            Text(name)
+        }
+    }
+}
+
+/// A row of missed ideas, oldest first. They come in one after another once the page has settled, each with a
+/// little give; hovering one names the idea.
+private struct MissMarks: View {
+    let misses: [AfterHelp.Miss]
+    let names: [String: String]
+    let shown: Bool
+    let delay: Double
+    /// As many as fit across the page; the count beside the row covers them all.
+    static let most = 44
+    @State private var on = false
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(Array(misses.suffix(Self.most).enumerated()), id: \.element.id) { i, m in
+                MissMark(since: m.since)
+                    .scaleEffect(on || reduce ? 1 : 0.4)
+                    .opacity(on ? 1 : 0)
+                    .animation(reduce ? .easeOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0.3).delay(delay + Double(i) * 0.02),
+                               value: on)
+                    .help(names[m.card].map { "\($0) \u{00B7} missed \(m.at.formatted(.dateTime.month(.abbreviated).day()))" } ?? "")
+            }
+        }
+        .frame(height: MissMark.size)
+        .onChange(of: shown, initial: true) { if shown { on = true } }
     }
 }
 
@@ -690,6 +812,8 @@ private struct CardView: View {
     /// The question: the card's own, or a new case for it.
     let cue: String
     var finding = false
+    /// A case set among other ideas: where it's from would say which idea it is, so that waits for the book's words.
+    var mixed = false
     /// What to do with the cue: it sits in the field, where he does it, and goes when he starts.
     let prompt: String
     @Binding var answer: String
@@ -717,9 +841,10 @@ private struct CardView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 // Where it's from, before answering: the section only. The page belongs with the book's words.
-                Text(chapterLabel(card.section))
+                Text(mixed && !shown ? "From this book" : chapterLabel(card.section))
                     .font(.system(size: 12)).foregroundStyle(.tertiary)
                     .lineLimit(1)
+                    .contentTransition(.opacity)
                 // Once the book's words are up, the question steps back: the eye goes down the card, not back to the top.
                 if finding {
                     Text("Finding a new case\u{2026}")
@@ -841,6 +966,15 @@ private struct CardView: View {
                     RoundedRectangle(cornerRadius: 1.5).fill(color).frame(width: 3)
                     Text(t.quote).font(.system(size: 15, design: .serif).italic()).foregroundStyle(.secondary)
                 }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } else if t.move == .answer {
+            // His question answered in plain type, then the tutor's question in the book's type.
+            VStack(alignment: .leading, spacing: 10) {
+                Text(t.told).font(.system(size: 15)).lineSpacing(2).foregroundStyle(now && !shown ? .primary : .secondary)
+                Text(t.say)
+                    .font(.system(size: 18, design: .serif)).tracking(-0.1).lineSpacing(2)
+                    .foregroundStyle(now && !shown ? .primary : .secondary)
             }
             .fixedSize(horizontal: false, vertical: true)
         } else {

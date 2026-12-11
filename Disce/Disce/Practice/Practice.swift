@@ -123,13 +123,18 @@ final class Practice {
     /// the tutor already worked it with him: then it comes back tomorrow, after a night, not while it's still in front
     /// of him.
     func answer(_ r: Rating, seconds: Double, graded: Graded? = nil, tutored: [Turn] = [], reached: Showed? = nil,
-                asked: String? = nil) {
+                asked: String? = nil, among: [String] = []) {
         guard let c = queue.first else { return }
-        record(c, r, seconds: seconds, help: shownInSession.contains(c.id) ? .shown : .none, graded: graded, asked: asked)
+        record(c, r, seconds: seconds, help: shownInSession.contains(c.id) ? .shown : .none, graded: graded,
+               caved: Tutoring.caved(tutored, reached: reached), asked: asked, among: among)
         if !tutored.isEmpty {
             var data: [String: Any] = ["moves": tutored.map { t -> [String: Any] in
                 var m: [String: Any] = ["move": t.move.rawValue, "say": t.say, "reply": t.reply]
                 if !t.quote.isEmpty { m["quote"] = t.quote }
+                if !t.told.isEmpty { m["told"] = t.told }
+                // Whether his reply got him closer: where he struggled productively, and where he stalled, and why.
+                if let c = t.closer { m["closer"] = c }
+                if let why = t.why { m["why"] = why }
                 // Each phrase, its term, his wrong tries, and whether he named it or was given it.
                 if !t.glosses.isEmpty {
                     m["glosses"] = t.glosses.map { ["phrase": $0.phrase, "term": $0.term, "tried": $0.tried, "given": $0.given] as [String: Any] }
@@ -168,24 +173,42 @@ final class Practice {
     }
 
     /// Logs one rating for a card and updates its memory: from a session, or from a chapter's check.
-    func record(_ c: Card, _ r: Rating, seconds: Double = 0, help: Help = .none, graded: Graded? = nil, asked: String? = nil) {
+    func record(_ c: Card, _ r: Rating, seconds: Double = 0, help: Help = .none, graded: Graded? = nil, caved: Bool = false,
+                asked: String? = nil, among: [String] = []) {
         let now = Date.now
         var data: [String: Any] = ["rating": r.rawValue, "help": help.rawValue]
         if let asked { data["case"] = asked }
+        if !among.isEmpty { data["among"] = among }
+        if caved { data["caved"] = true }
         // What the model read in his answer, beside what he chose, and where it ran: so it's always visible what
-        // left the Mac, and when he disagreed with it.
+        // left the Mac, and when he disagreed with it. The rung moves on the model's reading, the schedule on his.
+        var label: Showed?
         if case .model(let v, let model, let retention)? = graded {
+            label = v.showed
             data["label"] = v.showed.rawValue
             data["quote"] = v.quote
             data["missing"] = v.missing
+            if let wrong = v.wrong { data["wrong"] = wrong }
+            if let why = v.why { data["why"] = why }
             data["model"] = model
             data["retention"] = retention
         }
         log.add(.answered, book: c.book, at: c.position, ref: c.id, seconds: seconds.rounded(), data: data, time: now)
         memories[c.id] = FSRS.review(memories[c.id], r, at: now)
-        answers.append(EventLog.Answer(at: now, book: c.book, card: c.id, rating: r, seconds: seconds.rounded(), help: help, asked: asked))
+        answers.append(EventLog.Answer(at: now, book: c.book, card: c.id, rating: r, seconds: seconds.rounded(), help: help,
+                                       asked: asked, label: label, caved: caved))
         ladder = Ladder(answers)
         answeredToday += 1
+    }
+
+    /// The ideas a new case for this card is set among: up to three others from its book that he has at least in his
+    /// own words, nearest it in the book, where the ideas most alike tend to sit. None for his first case of an idea,
+    /// which comes on its own, as blocked practice comes before mixed; none with fewer than two to mix it with.
+    func among(_ c: Card) -> [Card] {
+        guard answers.contains(where: { $0.card == c.id && $0.asked != nil }) else { return [] }
+        let have = cards.filter { $0.book == c.book && $0.id != c.id && $0.source == .concept && earned($0) >= 1 }
+        let near = Array(Deck.nearest(have, to: c.position).prefix(3))
+        return near.count >= 2 ? near : []
     }
 
     /// The card's rung now: 0 new, 1 the idea, 2 the book's terms, 3 applies them to a new case.

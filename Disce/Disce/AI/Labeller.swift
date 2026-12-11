@@ -24,6 +24,13 @@ nonisolated struct Verdict: Codable, Sendable, Equatable {
     let quote: String
     /// What the answer left out, in a few words; empty when nothing is.
     let missing: String
+    /// What he claimed that the passage contradicts, in his own words; nil or empty when nothing is.
+    var wrong: String? = nil
+    /// Whether his latest reply got him closer to the idea than what he wrote before it. Nil for a first answer.
+    var closer: Bool? = nil
+    /// The grader's reason, in a sentence. Asked for because it labels more carefully when it gives one; logged so a
+    /// wrong step can be traced to the reading that caused it.
+    var why: String? = nil
 }
 
 /// How an answer was graded, so it's always visible what left the Mac.
@@ -56,7 +63,9 @@ nonisolated enum Grounding {
 
     /// The model's filled-in form, accepted only when it decodes into the fixed form and its quote is in the passage.
     static func label(_ data: Data, passage: String) -> Verdict? {
-        guard let l = try? JSONDecoder().decode(Verdict.self, from: data), quoted(l.quote, in: passage) else { return nil }
+        guard var l = try? JSONDecoder().decode(Verdict.self, from: data), quoted(l.quote, in: passage) else { return nil }
+        // Only an answer short of the idea can hold a wrong one: \u{201C}idea\u{201D} means nothing contradicts the passage.
+        if l.showed != .missing || (l.wrong ?? "").trimmingCharacters(in: .whitespaces).isEmpty { l.wrong = nil }
         return l
     }
 }
@@ -64,11 +73,14 @@ nonisolated enum Grounding {
 extension Gateway {
     nonisolated static let labelForm = Form(name: "label_answer", description: "Record what the learner's answer showed.",
                                             schema: Data("""
-        {"type": "object", "required": ["showed", "quote", "missing"], "additionalProperties": false,
+        {"type": "object", "required": ["why", "showed", "quote", "missing", "wrong", "closer"], "additionalProperties": false,
          "properties": {
+           "why": {"type": "string", "description": "One sentence: what his writing shows against the passage."},
            "showed": {"type": "string", "enum": ["missing", "idea", "terms"]},
            "quote": {"type": "string", "description": "Words copied exactly from the PASSAGE, never from the answer."},
-           "missing": {"type": "string", "description": "What the answer left out, in a few words. Empty if nothing."}}}
+           "missing": {"type": "string", "description": "What the answer left out, in a few words. Empty if nothing."},
+           "wrong": {"type": "string", "description": "A claim in the answer the passage contradicts, in his words. Empty if none."},
+           "closer": {"type": "boolean", "description": "Whether his LATEST REPLY got him closer to the idea than what he wrote before it."}}}
         """.utf8))
 
     /// The rules come from the socratic-tutor skill: label only what he wrote, never more, and never praise.
@@ -77,35 +89,63 @@ extension Gateway {
         shows about the concept. You do not teach, hint or praise.
         - "missing": the answer does not contain the idea.
         - "idea": it contains the idea in his own words, without the book's terms, or with them used loosely. The idea \
-        means its point as the passage gives it, including why or how where the passage says, and nothing in the answer \
-        contradicts the passage. A vague gist that leaves out the why, or any claim the passage contradicts (the wrong \
+        means its point as the passage gives it, including why or how where the passage says, and it answers the \
+        QUESTION he was asked: explaining the cause without the answer the passage gives to that question is not the \
+        idea yet. Nothing in the answer contradicts the passage's point. A vague gist that leaves out the why, or any claim the passage contradicts (the wrong \
         thing named, the wrong direction, a wrong consequence), is "missing", however much else is right.
         - "terms": it uses the book's own terms for this idea, correctly.
-        When a NEW CASE is given, he was asked to apply the idea to a situation the book doesn't describe: read \
-        whether he applied it to that case rightly. "terms" only if he did, using the book's terms for it correctly.
+        When a NEW CASE is given, he was asked to apply the idea to a situation the book doesn't describe, and the \
+        label is about that case: "idea" if he applied the idea to it rightly in his own words, "terms" if he did \
+        using the book's terms for it correctly. Restating the idea without applying it to the case, or applying it \
+        wrongly, is "missing". When OTHER IDEAS are listed, the case was set among them and seeing which idea is at \
+        work is part of the answer: explaining the case with one of them instead is "missing", and "wrong" names the \
+        idea he reached for.
         Count only what he wrote. A related word is not the term, and a term named without its meaning is not "terms".
         "quote" is copied exactly from the PASSAGE, never from his answer: the passage's words that state the idea \
-        your label is about. "missing" names the one part of the idea, as the PASSAGE states it, that the answer most lacks, in at most six \
-        plain words, or is empty. When the answer contradicts the passage, "missing" names that mistake instead. A missing name for an idea he has explained is not missing: that is "idea".
+        your label is about. "missing" names the one part of the idea, as the PASSAGE states it, that the answer \
+        most lacks, in at most six plain words, or is empty. A missing name for an idea he has explained is not \
+        missing: that is "idea". "wrong" is the one claim in his answer that contradicts the passage's point about \
+        this idea, in a few of his own words (the wrong thing named, the wrong direction, a wrong cause or \
+        consequence), or is empty. Leaving something out is "missing", never "wrong", and so is a claim that is \
+        true as far as it goes but vague (it keeps things steady, it helps you remember). A side detail the passage \
+        doesn't settle (how fast, how exactly, an example of his own) is not "wrong" and doesn't stop an answer \
+        being "idea".
+        The label is for all he has written. "closer" is about his LATEST REPLY alone: true if it adds a right piece \
+        of the idea he hadn't given before, or drops or corrects a wrong claim; false if it only repeats, guesses \
+        without reasoning, asks, or wanders. False when there is nothing earlier.
         """
 
     /// Reads one answer against its passage. Any refusal, failure or unchecked reply becomes self-rating.
-    func label(_ answer: String, concept: String, passage: String, asked: String? = nil) async -> Graded {
+    /// `earlier` is what he wrote before `answer`, his latest reply, in the same exchange.
+    func label(_ answer: String, earlier: String = "", concept: String, passage: String, asked: String? = nil,
+               question: String? = nil, among: [String] = []) async -> Graded {
+        let others = among.isEmpty ? "" : "\nOTHER IDEAS the case was set among: " + among.joined(separator: "; ")
         let text = """
-            Concept: \(concept)\(asked.map { "\nNEW CASE he was asked: \($0)" } ?? "")
+            Concept: \(concept)\(question.map { "\nQUESTION he was asked: \($0)" } ?? "")\(asked.map { "\nNEW CASE he was asked: \($0)" } ?? "")\(others)
 
             Passage from the book:
             \(passage)
 
-            The learner's answer, written without the book in front of him:
+            \(earlier.isEmpty ? "The learner's answer, written without the book in front of him:" : "What he wrote earlier, without the book in front of him:\n\(earlier)\n\nHis LATEST REPLY:")
             \(answer)
             """
-        do {
-            let data = try await fill(Self.labelForm, tier: .live, system: Self.labelRules, text: text)
-            guard let l = Grounding.label(data, passage: passage) else { return .selfRate("reply failed the checks") }
-            return .model(l, model: Tier.live.model, retention: config.retention)
-        } catch {
-            return .selfRate("\(error)")
+        // A reply that fails the checks, or a malformed one, gets one more try before he rates himself.
+        var failed = "reply failed the checks"
+        for _ in 0..<2 {
+            do {
+                let data = try await fill(Self.labelForm, tier: .live, system: Self.labelRules, text: text)
+                if var l = Grounding.label(data, passage: passage) {
+                    // A first answer has nothing to be closer than.
+                    if earlier.isEmpty { l.closer = nil }
+                    return .model(l, model: Tier.live.model, retention: config.retention)
+                }
+                failed = "reply failed the checks"
+            } catch Gateway.Refusal.badReply {
+                failed = "\(Gateway.Refusal.badReply)"
+            } catch {
+                return .selfRate("\(error)")
+            }
         }
+        return .selfRate(failed)
     }
 }

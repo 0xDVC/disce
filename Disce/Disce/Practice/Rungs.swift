@@ -7,8 +7,8 @@ nonisolated enum Help: String, Sendable {
     case shown
 }
 
-/// Where one concept stands: 0 new, 1 has the idea in his own words, 2 uses the book's terms, 3 applies it in the
-/// book's terms to a case the book doesn't give.
+/// Where one concept stands: 0 new, 1 has the idea in his own words, 2 uses the book's terms, 3 applies it rightly to
+/// a case the book doesn't give.
 nonisolated struct Rung: Equatable, Sendable {
     var level: Int
     /// When it was placed or last went up: the next step up needs a later day.
@@ -18,7 +18,7 @@ nonisolated struct Rung: Equatable, Sendable {
 /// Every concept's rung, and where a book's unanswered concepts start, rebuilt from the answers in the event log.
 /// Fixed rules, no model: the first unhelped answer places a concept; after that it climbs one rung at a time, only on
 /// an unhelped answer on a later day than its last step up; a miss drops it one rung. Rung 3 is never placed, only
-/// earned: an unhelped answer in the book's terms to a new case, on a later day than rung 2.
+/// earned: an unhelped answer that applies the idea rightly to a new case, on a later day than rung 2.
 nonisolated struct Ladder: Equatable, Sendable {
     static let top = 3
     /// Below this chance of recall, a concept shows one rung lower until it's answered again.
@@ -37,25 +37,24 @@ nonisolated struct Ladder: Equatable, Sendable {
         var atTwo: [String: Int] = [:]
         var off: Set<String> = []
         for a in answers {
-            // A new case answered in the book's terms shows more than the terms: that the idea transfers.
-            let label = a.rating.rawValue - 1 + (a.asked != nil && a.rating == .gotIt ? 1 : 0)
+            let shown = Self.shows(a)
             guard var r = rungs[a.card] else {
                 guard a.help == .none else { continue }
-                rungs[a.card] = Rung(level: min(label, 2), raised: a.at)
+                rungs[a.card] = Rung(level: min(shown, 2), raised: a.at)
                 if placed[a.book, default: 0] < Self.opening {
                     placed[a.book, default: 0] += 1
-                    if label >= 2 { atTwo[a.book, default: 0] += 1 }
+                    if shown >= 2 { atTwo[a.book, default: 0] += 1 }
                     if placed[a.book] == Self.opening, atTwo[a.book, default: 0] >= Self.opening - 1, !off.contains(a.book) {
                         knowsTerms.insert(a.book)
                     }
                 }
-                if a.rating == .missed { knowsTerms.remove(a.book); off.insert(a.book) }
+                if shown == 0 { knowsTerms.remove(a.book); off.insert(a.book) }
                 continue
             }
-            if a.rating == .missed {
+            if shown == 0 {
                 r.level = max(0, r.level - 1)
                 knowsTerms.remove(a.book); off.insert(a.book)
-            } else if a.help == .none, label > r.level, r.level < Self.top,
+            } else if a.help == .none, shown > r.level, r.level < Self.top,
                       calendar.startOfDay(for: a.at) > calendar.startOfDay(for: r.raised) {
                 r.level += 1
                 r.raised = a.at
@@ -64,11 +63,65 @@ nonisolated struct Ladder: Equatable, Sendable {
         }
     }
 
+    /// What one answer showed, as a rung. The grader's reading of his cold answer when there is one: a rating chosen
+    /// with the book's words in front of him reads higher than what he wrote. His own rating when there isn't, and a
+    /// miss he owns to whatever the grader read. On a new case the idea applied rightly, in his words or the book's,
+    /// is rung 3: the rung asks whether the idea transfers, not whether its vocabulary came with it. A right answer
+    /// that gave way under pushback counts one lower.
+    static func shows(_ a: EventLog.Answer) -> Int {
+        guard a.rating != .missed else { return 0 }
+        guard let label = a.label else { return a.rating.rawValue - 1 + (a.asked != nil && a.rating == .gotIt ? 1 : 0) }
+        let level = switch label { case .missing: 0; case .idea: 1; case .terms: 2 }
+        guard level > 0 else { return 0 }
+        return (a.asked != nil ? 3 : level) - (a.caved ? 1 : 0)
+    }
+
     /// The rung the tutor works from now: a faded memory shows one lower; a concept never answered starts where its
     /// book starts.
     func level(_ card: String, book: String, memory: Memory?, at t: Date) -> Int {
         guard let r = rungs[card] else { return knowsTerms.contains(book) ? 2 : 0 }
         let faded = memory.map { FSRS.retrievability($0, at: t) < Self.fade } ?? false
         return max(0, r.level - (faded ? 1 : 0))
+    }
+}
+
+/// What became of each idea he missed cold: how he was helped through it, and whether it came back to him on his own,
+/// in an unhelped answer on a later day that showed it. The check on help that only carries him through practice,
+/// as a tutor can (Bastani and colleagues, 2025: practice scores up, the exam without it down). That kind of help
+/// shows here as ideas that stop coming back alone. Code counts, from the event log; no model.
+nonisolated struct AfterHelp: Equatable, Sendable {
+    /// What followed the miss: he reasoned his way to the idea with the tutor's questions, the tutor explained it, or
+    /// the book's words came up and he read them.
+    enum Way: CaseIterable, Sendable { case reasoned, explained, read }
+    /// Since the miss: answered on his own on a later day, answered on a later day and missed again, or not asked yet.
+    enum Since: Equatable, Sendable { case alone, missed, waiting }
+    /// One miss and what followed it. An idea missed twice is two of these: each help is judged by what came after it.
+    struct Miss: Equatable, Sendable, Identifiable {
+        let card: String
+        let at: Date
+        let way: Way
+        var since: Since = .waiting
+        var id: String { "\(card)#\(at.timeIntervalSince1970)" }
+    }
+
+    private(set) var misses: [Miss] = []
+
+    init(_ answers: [EventLog.Answer], tutored: [EventLog.Tutored], calendar: Calendar = .current) {
+        var open: [String: Int] = [:]
+        for a in answers where a.help == .none {
+            let shown = Ladder.shows(a)
+            if let i = open[a.card] {
+                // The same day, the passage is still with him: only a later day says whether it stayed.
+                guard calendar.startOfDay(for: a.at) > calendar.startOfDay(for: misses[i].at) else { continue }
+                misses[i].since = shown > 0 ? .alone : .missed
+                open[a.card] = nil
+            }
+            guard shown == 0 else { continue }
+            // The tutor's work on a card is logged just after the answer it followed.
+            let t = tutored.first { $0.card == a.card && $0.at >= a.at && $0.at < a.at.addingTimeInterval(300) }
+            let way: Way = if t?.explained == true { .explained } else if t?.reached.map({ $0 != .missing }) == true { .reasoned } else { .read }
+            open[a.card] = misses.count
+            misses.append(Miss(card: a.card, at: a.at, way: way))
+        }
     }
 }

@@ -193,11 +193,11 @@ nonisolated extension Grounding {
     }
 
     /// A question that repeats four words running from its quote is handing over the answer.
-    static func echoes(_ question: String, _ quote: String) -> Bool {
+    static func echoes(_ question: String, _ quote: String, run: Int = 4) -> Bool {
         func words(_ s: String) -> [String] { normalize(s).split { !$0.isLetter && !$0.isNumber }.map(String.init) }
         let q = " " + words(question).joined(separator: " ") + " ", w = words(quote)
-        guard w.count >= 4 else { return false }
-        return (0...(w.count - 4)).contains { q.contains(" " + w[$0..<$0 + 4].joined(separator: " ") + " ") }
+        guard w.count >= run else { return false }
+        return (0...(w.count - run)).contains { q.contains(" " + w[$0..<$0 + run].joined(separator: " ") + " ") }
     }
 
     /// Where `quote` is in `text`, word for word under the same normalising as `quoted`, in `text`'s UTF-16 units.

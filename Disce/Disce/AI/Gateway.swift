@@ -74,17 +74,19 @@ actor Gateway {
     func fill(_ form: Form, tier: Tier, system: String, text: String) async throws -> Data {
         guard text.count + system.count <= Self.mostText else { throw Refusal.tooLong(text.count + system.count) }
         try await confirm()
-        let schema = try JSONSerialization.jsonObject(with: form.schema)
-        let body: [String: Any] = [
+        let head: [String: Any] = [
             "model": tier.model,
             "max_tokens": tier == .ahead ? 4096 : 1024,
             "system": system,
             "messages": [["role": "user", "content": text]],
-            "output_config": ["format": ["type": "json_schema", "schema": schema]],
         ]
+        // The form goes in byte for byte, because the model fills its fields in the order the schema gives them.
+        // Parsed into a dictionary they come out in hash order: the label form went out as closer, showed, wrong, quote,
+        // missing, so the grader decided whether he got closer before it had labelled what he showed.
+        let body = try JSONSerialization.data(withJSONObject: head).dropLast()
+            + Data(#","output_config":{"format":{"type":"json_schema","schema":"#.utf8) + form.schema + Data("}}}".utf8)
         // A job run ahead reads a whole section with the careful model; it may take minutes, and nobody is waiting.
-        let (data, _) = try await send("POST", "/v1/messages", body: try JSONSerialization.data(withJSONObject: body),
-                                       timeout: tier == .ahead ? 300 : 60)
+        let (data, _) = try await send("POST", "/v1/messages", body: body, timeout: tier == .ahead ? 300 : 60)
         guard let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let content = reply["content"] as? [[String: Any]],
               let text = content.first(where: { $0["type"] as? String == "text" })?["text"] as? String,
