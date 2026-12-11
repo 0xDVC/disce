@@ -28,6 +28,19 @@ struct TutoringTests {
         #expect(Tutoring.next(turns: after, showed: .missing, reply: "a1", missesInRow: 0, rightCold: 1) == .ask(.explain))
     }
 
+    /// The eval's \u{201C}goes round\u{201D} learner got the familiar case wrong too (\u{201C}i'd just keep it steady\u{201D}) and
+    /// was sent to the bridge, to name the book's terms for a wrong answer. His answer there decides what comes next.
+    @Test func `a familiar case answered wrongly gets the explanation, and only one answered rightly the bridge`() {
+        let after = [turn(.narrower, "q?", "it keeps it balanced"), turn(.simpler, "s?", "i'd just keep it steady")]
+        func next(_ showed: Showed, wrong: String = "") -> Tutoring.Step {
+            Tutoring.next(turns: after, showed: showed, reply: "i'd just keep it steady", missesInRow: 0, rightCold: 1, wrong: wrong)
+        }
+        #expect(next(.missing) == .ask(.explain))
+        #expect(next(.missing, wrong: "it just stays at 80") == .ask(.explain))
+        #expect(next(.idea) == .ask(.bridge))
+        #expect(next(.terms) == .reveal)
+    }
+
     @Test func `saying he's lost steps back instead of narrowing`() {
         let lost = "not sure, i know what part of teh brain that does that and how is that related to this topic?"
         #expect(Tutoring.stuck(lost))

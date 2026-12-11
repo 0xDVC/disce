@@ -222,7 +222,6 @@ struct PracticeSpace: View {
         if !turns.isEmpty, [.narrower, .pushback, .answer, .counter].contains(turns.last?.move), Tutoring.stuck(written),
            case .ask(let m) = Tutoring.stepBack(turns) { tries += 1; return ask(m) }
         switch turns.last?.move {
-        case .simpler?: return bridge(card, reply: written)
         case .breaks?:
             // Where the case breaks is his to reason out, not graded. Then the idea again, with the case gone.
             withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3)) { turns.append(Turn(move: .again, say: Self.again)) }
@@ -247,30 +246,40 @@ struct PracticeSpace: View {
     /// Reads all he has written against the passage, and decides the tutor's next step from it.
     private func label(_ card: Card) {
         let said = ([first] + turns.map(\.reply)).filter { !$0.isEmpty }
+        let concept = card.concept ?? card.lead ?? card.cue
+        // His answer to a case in a world he knows is read against that case alone: whether he reasoned it out there
+        // decides between the bridge and the explanation. It says nothing yet of what he has of the book's idea.
+        let familiar = turns.last?.move == .simpler ? turns.last?.say : nil
         reading = Task {
-            let g = await Gateway.shared.label(said.last ?? "", earlier: said.dropLast().joined(separator: "\n"),
-                                               concept: card.concept ?? card.lead ?? card.cue, passage: card.answer, asked: novel,
+            let g: Graded
+            if let familiar {
+                g = await Gateway.shared.label(said.last ?? "", concept: concept, passage: card.answer, asked: familiar)
+            } else {
+                g = await Gateway.shared.label(said.last ?? "", earlier: said.dropLast().joined(separator: "\n"),
+                                               concept: concept, passage: card.answer, asked: novel,
                                                question: card.source == .concept ? card.cue : nil, among: among)
+            }
             guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
             reading = nil
             // The cold answer is the evidence: it alone is rated and places the concept.
             if turns.isEmpty { withAnimation(.easeOut(duration: 0.2)) { graded = g } }
             guard case .model(let v, _, _) = g else { return reveal() }
-            reached = v.showed
+            if familiar == nil { reached = v.showed }
             // Whether this reply got him closer decides how long the tutor keeps asking before it helps more.
             if !turns.isEmpty { turns[turns.count - 1].closer = v.closer; turns[turns.count - 1].why = v.why }
             let step = Tutoring.next(turns: turns, showed: v.showed, reply: turns.last?.reply ?? first,
                                      missesInRow: practice.missesInRow, rightCold: rightCold, wrong: v.wrong ?? "")
             if v.showed == .terms, turns.isEmpty { rightCold += 1 }
             guard case .ask(let m) = step else { return reveal() }
-            if ![.pushback, .answer].contains(m) { tries += 1 }
             read = v
+            if m == .bridge { return bridge(card, reply: said.last ?? "") }
+            if ![.pushback, .answer].contains(m) { tries += 1 }
             ask(m)
         }
     }
 
     /// From his reasoning in the familiar world to the book's terms: his own phrases, one at a time, each for him to
-    /// name. Nothing in his reply that maps to a term, and his reply is read like any other answer.
+    /// name. Nothing in his reply that maps to a term, and the explanation comes instead, the ladder's last rung.
     private func bridge(_ card: Card, reply: String) {
         let world = turns.last?.world, question = turns.last?.say ?? novel ?? card.cue
         asking = Task {
@@ -278,7 +287,7 @@ struct PracticeSpace: View {
                                                 passage: card.answer, reply: reply, world: world)
             guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
             asking = nil
-            guard let b else { return label(card) }
+            guard let b else { return ask(.explain) }
             withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3)) { turns.append(b) }
             term = ""
             Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }

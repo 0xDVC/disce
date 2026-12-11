@@ -12,7 +12,7 @@ nonisolated enum Move: String, Codable, Sendable {
     case explain
     /// He has the idea in his own words: the tutor says so, and gives him the book's word for it. Nothing to answer.
     case name
-    /// After a simpler case: his own phrases, one at a time, each to be named in the book's term.
+    /// After a simpler case he reasoned out rightly: his own phrases, one at a time, each to be named in the book's term.
     case bridge
     /// Where the familiar case stops matching the book's idea.
     case breaks

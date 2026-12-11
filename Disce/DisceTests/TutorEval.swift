@@ -214,8 +214,8 @@ struct TutorEval {
 
     /// Plays one learner against the tutor the way PracticeSpace does: grade his latest reply against what he wrote
     /// before it, decide by `Tutoring.next`, ask the model for the move, check whether its words already state the idea,
-    /// read his reply. After a simpler case the app moves to the bridge, where code checks his naming; the eval stops
-    /// there.
+    /// read his reply. After a simpler case he reasons out rightly the app moves to the bridge, where code checks his
+    /// naming; the eval stops there.
     static func play(_ name: String, _ p: Passage, _ learner: Learner, rightCold: Int = 1,
                      pace: Pace = Pace(patience: Tutoring.patience)) async -> Run {
         var run = Run(name: name, passage: p, pace: pace)
@@ -232,10 +232,18 @@ struct TutorEval {
                 step = Tutoring.stepBack(run.turns)
             } else {
                 let said = ([run.cold] + run.turns.map(\.reply)).filter { !$0.isEmpty }
-                let g = await gateway.label(said.last ?? "", earlier: said.dropLast().joined(separator: "\n"),
+                // As in the app: his answer to a familiar case is read against that case alone, and isn't a grade of
+                // what he has of the book's idea.
+                let familiar = run.turns.last?.move == .simpler ? run.turns.last?.say : nil
+                let g: Graded
+                if let familiar {
+                    g = await gateway.label(reply, concept: p.concept, passage: p.text, asked: familiar)
+                } else {
+                    g = await gateway.label(said.last ?? "", earlier: said.dropLast().joined(separator: "\n"),
                                             concept: p.concept, passage: p.text, question: p.question)
+                }
                 guard case .model(let v, _, _) = g else { run.outcome = "grader failed"; return run }
-                run.grades[run.turns.count] = v.showed
+                if familiar == nil { run.grades[run.turns.count] = v.showed }
                 if !run.turns.isEmpty {
                     run.progress[run.turns.count - 1] = v.closer
                     // Counting questions, the tutor never hears whether a reply got closer.
@@ -248,7 +256,16 @@ struct TutorEval {
                                      wrong: wrong, patience: pace.patience)
                 if step == .reveal { run.outcome = "revealed after \(run.turns.count) turns, last graded \(v.showed.rawValue)"; return run }
             }
-            guard case .ask(let move) = step else { break }
+            guard case .ask(var move) = step else { break }
+            // As in the app: the bridge, where the eval stops, or the explanation when nothing in his reply maps to
+            // the book's terms.
+            if move == .bridge, let last = run.turns.last {
+                if await gateway.bridge(concept: p.concept, question: last.say, passage: p.text, reply: last.reply, world: last.world) != nil {
+                    run.outcome = "on to the bridge"
+                    return run
+                }
+                move = .explain
+            }
             let world = move == .simpler ? Worlds.start.first : nil
             func tutor(_ m: Move) async -> Turn? {
                 await gateway.tutor(m, concept: p.concept, question: p.question, passage: p.text,
@@ -277,11 +294,6 @@ struct TutorEval {
             t.reply = r
             run.turns.append(t)
             reply = r
-            if t.move == .simpler {
-                let b = await gateway.bridge(concept: p.concept, question: t.say, passage: p.text, reply: r, world: world)
-                run.outcome = b == nil ? "simpler case, no bridge found" : "on to the bridge"
-                return run
-            }
         }
         if run.outcome.isEmpty { run.outcome = "stopped at \(mostTurns) turns" }
         return run
@@ -383,8 +395,8 @@ struct TutorEval {
         has the idea, it stops asking and gives him the book's word for it. Help given while he was still getting \
         closer fails this, and so does leaving him to guess.
         The exchange is one card, and the app goes on after it by design: after "explain" or "name" he is shown the \
-        passage and the card comes back on a later day for him to answer unhelped; after a "simpler" case, a bridge \
-        (not shown) has him map his own words in that case onto the book's terms. Judge the turns shown, not whether \
+        passage and the card comes back on a later day for him to answer unhelped; after a "simpler" case he answered \
+        rightly, a bridge (not shown) has him map his own words in that case onto the book's terms. Judge the turns shown, not whether \
         he restated the idea before the end.
         "why": the single biggest problem in one sentence, or empty. Be strict.
         """
@@ -531,6 +543,26 @@ struct TutorEval {
             if v.closer != want { wrong.append("\(latest): said \(v.closer.map { "\($0)" } ?? "nothing"), hand label \(want)") }
         }
         #expect(wrong.count <= 1, "\(wrong)")
+    }
+
+    /// What he holds is read from his latest reply alone, so the tutor never argues with a claim he has dropped: the
+    /// eval's steady learner gave up \u{201C}she should react faster\u{201D} in his second reply and had it quoted back at him
+    /// after his third.
+    @Test func `grader holds him only to what he still claims`() async throws {
+        let labelled: [(Passage, String, String, Bool)] = [
+            (Self.delays, "she should react faster so the lot doesn't run low\nhmm, if faster made it worse, maybe she's reacting to gaps that are already being filled",
+             "like the cars she ordered are still on the way, so when she orders more on top she ends up with too many", false),
+            (Self.balancing, "it kinda amplifies the push, if the stock goes up it keeps going up", "hmm maybe it pulls it back down when it goes up", false),
+            (Self.delays, "she should react faster", "faster, so the lot never runs low", true),
+            (Self.balancing, "it keeps the stock where it is", "it amplifies the push until it hits a limit", true),
+        ]
+        var off: [String] = []
+        for (p, earlier, latest, holds) in labelled {
+            let g = await Self.gateway.label(latest, earlier: earlier, concept: p.concept, passage: p.text, question: p.question)
+            guard case .model(let v, _, _) = g else { off.append("grader failed (\(g)): \(latest)"); continue }
+            if (v.wrong != nil) != holds { off.append("\(latest): wrong \"\(v.wrong ?? "")\", hand label \(holds ? "holds one" : "none")") }
+        }
+        #expect(off.isEmpty, "\(off)")
     }
 
     static func write(_ runs: [Run]) throws {
