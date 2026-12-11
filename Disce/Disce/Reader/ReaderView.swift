@@ -496,7 +496,9 @@ struct PageArea: View {
                 .padding(.top, paged ? max(0, bar - 4) : 0)
                 // PDFKit sets a two-page spread on its view's bottom edge with nothing under it, where it would stand
                 // on the window's rounded edge and look cut off; lifted, it keeps a few points of paper below.
-                .padding(.bottom, paged ? 30 : model.pdf != nil && model.settings.layout == .two ? 12 : 0)
+                // A page of text ends high enough for the notices at its foot to float clear of the window's edge
+                // without covering the last line; it nearly matches the margin above.
+                .padding(.bottom, paged ? 44 : model.pdf != nil && model.settings.layout == .two ? 12 : 0)
 
                 if model.settings.layout == .scroll {
                     // Solid under the buttons so no line shows through them, then a short fade into the page.
@@ -513,7 +515,7 @@ struct PageArea: View {
                 }
                 if let label = model.pageLabel, paged, model.invite == nil, model.justMarked == nil, model.endAt == nil {
                     Text(label).font(.system(size: 11)).monospacedDigit().foregroundStyle(.tertiary)
-                        .frame(width: geo.size.width).offset(y: geo.size.height - 24)
+                        .frame(width: geo.size.width).offset(y: geo.size.height - 30)
                 }
                 // After a section: an offer, never a takeover. It sits at the page's foot until taken or put off.
                 if model.invite != nil && model.removed == nil {
@@ -535,13 +537,14 @@ struct PageArea: View {
                         }
                     }
                     .controlSize(.large)
-                    // It stands where the page number does, so it never covers the words.
-                    .position(x: geo.size.width / 2, y: geo.size.height - 26)
+                    // It takes the page number's place, on the line every notice at the page's foot stands on: off the
+                    // window's edge, and in the margin under the words.
+                    .position(x: geo.size.width / 2, y: geo.size.height - 40)
                     .transition(.opacity.combined(with: .offset(y: 10)).combined(with: .scale(scale: 0.96)))
                 }
                 // Turned on past the last page: the book is finished. It stays while he's on that page, so it takes
-                // the page number's place, as the offer to check does, and never covers the words. Still Reading is
-                // the way back, for a look at the end that wasn't the end.
+                // the page number's place, as the offer to check does. Still Reading is the way back, for a look at
+                // the end that wasn't the end.
                 if model.endAt != nil, model.invite == nil, model.removed == nil, model.justMarked == nil, model.kept == nil {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.circle.fill").font(.system(size: 14)).foregroundStyle(Color.coral)
@@ -552,7 +555,7 @@ struct PageArea: View {
                     }
                     .padding(.horizontal, 14).frame(height: 30)
                     .glassEffect(.regular, in: .capsule)
-                    .position(x: geo.size.width / 2, y: geo.size.height - 26)
+                    .position(x: geo.size.width / 2, y: geo.size.height - 40)
                     .transition(.opacity.combined(with: .offset(y: 10)).combined(with: .scale(scale: 0.96)))
                 }
                 if model.removed != nil {
