@@ -21,6 +21,10 @@ Unreleased to the version and date, and copy that section into the update's note
 - An empty Highlights & Bookmarks list is quieter: a faint highlighter, one line on how to highlight, and ⌘D shown
   as a key for bookmarking the page, in place of the large title.
 
+### Fixed
+- Turning a page, by swipe, key or click, moves the Contents marker while the new page slides in, not a moment
+  after it has stopped.
+
 ## [0.2] - 2026-12-11
 
 ### Added

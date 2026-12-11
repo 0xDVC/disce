@@ -363,6 +363,8 @@ final class PagedPDFView: PDFView {
     private var springV: CGFloat = 0
     private var springLast: CFTimeInterval = 0
     private var target: CGFloat = 0
+    /// Whether the model has been told the spread this slide lands on.
+    private var told = false
 
     private var perSpread: Int { displayMode == .twoUp || displayMode == .twoUpContinuous ? 2 : 1 }
     private var content: NSView? { subviews.first { $0 !== stage } }
@@ -501,6 +503,7 @@ final class PagedPDFView: PDFView {
         link?.invalidate()
         target = t
         springV = velocity
+        told = false
         springLast = CACurrentMediaTime()
         link = displayLink(target: self, selector: #selector(step))
         link?.add(to: .main, forMode: .common)
@@ -515,11 +518,18 @@ final class PagedPDFView: PDFView {
         d += springV * dt
         if abs(d) < 0.5, abs(springV) < 8 { link?.invalidate(); link = nil; place(target); land(); return }
         place(target + d)
+        // The contents marker moves once the new spread is more than halfway in, while it is still arriving: the
+        // spring's last half second is too slight to see, and waiting for PDFKit to land made the marker lag.
+        if turn != 0, !told, abs(d) < bounds.width / 2 { told = true; model?.pdfPageChanged(to: startFirst + turn * perSpread) }
     }
 
     /// The strip has stopped: PDFKit turns to the spread it stopped on, and the strip goes once PDFKit has drawn it.
     private func land() {
-        guard turn != 0, let doc = document, let p = doc.page(at: startFirst + turn * perSpread) else { removeStage(); return }
+        guard turn != 0, let doc = document, let p = doc.page(at: startFirst + turn * perSpread) else {
+            // A swipe that caught a turn and took it back: the marker returns to the spread still showing.
+            if told { model?.pdfPageChanged() }
+            removeStage(); return
+        }
         super.go(to: p)
         let s = stage
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
