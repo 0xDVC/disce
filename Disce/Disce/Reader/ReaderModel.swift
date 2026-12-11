@@ -22,6 +22,24 @@ nonisolated enum Meaning: String, Codable, CaseIterable, Identifiable {
         case .disagree: Color(red: 1, green: 0.22, blue: 0.37)
         }
     }
+    /// The meaning on the page, after Books: a colour of its own for each page, not one colour made fainter. Light
+    /// pages get the bright one and dark pages a deep one, so the words read through it on either; Books' yellow,
+    /// blue, green and pink stand for key, question, example and disagree. Sepia is Books' own Sepia, at its 0.8.
+    func ink(_ theme: ReaderSettings.Theme, dark: Bool) -> (hex: UInt32, alpha: Double) {
+        let dark = dark || theme == .night
+        let row: [UInt32] = switch (theme, dark) {
+        case (_, true): [0x886000, 0x2C5096, 0x2D6810, 0x833859]
+        case (.sepia, false): [0xF7D83E, 0x93B7FC, 0x95D67F, 0xF796AF]
+        default: [0xFFDC00, 0x8DB9FF, 0x83DF76, 0xFF94B4]
+        }
+        let i = Self.allCases.firstIndex(of: self)!
+        return (row[i], theme == .sepia && !dark ? 0.8 : 1)
+    }
+    func inkColor(_ theme: ReaderSettings.Theme, dark: Bool) -> NSColor {
+        let (hex, a) = ink(theme, dark: dark)
+        return NSColor(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,
+                       blue: CGFloat(hex & 0xFF) / 255, alpha: a)
+    }
     /// Drawn inside its colour, so the four tell themselves apart without colour alone.
     var symbol: String {
         switch self { case .key: "key.fill"; case .question: "questionmark"; case .example: "list.bullet"; case .disagree: "xmark" }
@@ -127,11 +145,12 @@ final class ReaderModel {
             guard settings != oldValue else { return }
             ReaderSettings.saved = settings
             call("settings", settingsJSON)
+            if settings.theme != oldValue.theme { drawPDFMarks() }
         }
     }
     /// The Mac is in Dark Mode. The page follows it, unless the theme is Night, which is always dark.
     private(set) var systemDark = NSApp.effectiveAppearance.isDark {
-        didSet { if systemDark != oldValue { call("settings", settingsJSON) } }
+        didSet { if systemDark != oldValue { call("settings", settingsJSON); drawPDFMarks() } }
     }
     @ObservationIgnored private var appearanceWatch: NSKeyValueObservation?
     var dark: Bool { settings.theme == .night || systemDark }
@@ -582,15 +601,52 @@ final class ReaderModel {
     /// The meaning just given to a highlight, shown at the page's foot for a moment.
     private(set) var justMarked: Meaning?
 
+    /// The meaning last given, which Highlight (⌃⌘H) gives next, as Books' Highlight uses the last colour.
+    var lastMeaning: Meaning {
+        get { UserDefaults.standard.string(forKey: "lastMeaning").flatMap(Meaning.init(rawValue:)) ?? .key }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "lastMeaning") }
+    }
+
     func mark(_ meaning: Meaning, openNote: Bool = false, ask: Bool = false) {
         guard let s = selection else { return }
+        lastMeaning = meaning
         let first = s.spine ?? spine
-        let h = Highlight(spine: first, start: s.start, end: s.end, endSpine: s.endSpine == first ? nil : s.endSpine,
+        var h = Highlight(spine: first, start: s.start, end: s.end, endSpine: s.endSpine == first ? nil : s.endSpine,
                           text: s.text, meaning: meaning, prefix: s.prefix, suffix: s.suffix)
-        marks.append(h)
-        saveMarks()
-        call("sweep", h.id.uuidString)
-        fadeInPDF(h.id)
+        // Words that run into a highlight join it, as in Books: one highlight over both, in the meaning just
+        // picked. It keeps the earliest one's identity, so its Ask conversation and practice stay with it, and
+        // every note.
+        let joined = marks.filter { Self.overlap($0, h) }
+        if let keep = joined.first {
+            let all = joined + [h]
+            let from = all.min { ($0.spine, $0.start) < ($1.spine, $1.start) }!
+            let to = all.max { ($0.endSpine ?? $0.spine, $0.end) < ($1.endSpine ?? $1.spine, $1.end) }!
+            h.id = keep.id
+            h.created = keep.created
+            (h.spine, h.start, h.prefix) = (from.spine, from.start, from.prefix)
+            (h.end, h.suffix) = (to.end, to.suffix)
+            let last = to.endSpine ?? to.spine
+            h.endSpine = last == h.spine ? nil : last
+            h.note = joined.map(\.note).filter { !$0.isEmpty }.joined(separator: "\n")
+            for o in joined.dropFirst() { talks[h.id, default: []] += talks.removeValue(forKey: o.id) ?? [] }
+            if joined.count > 1 { saveTalks() }
+            h.text = longest(all)
+            if let sel = pdfSelection(h), let t = sel.string { h.text = t.trimmingCharacters(in: .whitespacesAndNewlines) }
+        }
+        // Lays the highlight down. A joined one is found again on the page by its words, so in a book it waits
+        // for the page to read out the joined words first.
+        let lay = { [self] (h: Highlight) in
+            marks.removeAll { m in joined.contains { $0.id == m.id } }
+            marks.append(h)
+            saveMarks()
+        }
+        if !joined.isEmpty, pdf == nil, let web {
+            web.evaluateJavaScript("window.disce && disce.words(\(h.start), \(h.end))") { r, _ in
+                var h = h
+                if let t = r as? String, !t.isEmpty { h.text = t }
+                lay(h)
+            }
+        } else { lay(h) }
         Sound.mark.play()
         logEvent(.highlighted, at: Position(spine: h.spine, offset: h.start), ref: h.id, ["meaning": meaning.rawValue, "text": h.text])
         selection = nil
@@ -609,6 +665,12 @@ final class ReaderModel {
             asking = ask
         }
     }
+
+    /// Two highlights share words: one starts before the other ends, in reading order.
+    private static func overlap(_ a: Highlight, _ b: Highlight) -> Bool {
+        (a.spine, a.start) < (b.endSpine ?? b.spine, b.end) && (b.spine, b.start) < (a.endSpine ?? a.spine, a.end)
+    }
+    private func longest(_ all: [Highlight]) -> String { all.map(\.text).max { $0.count < $1.count } ?? "" }
 
     // MARK: - Ask
 
@@ -676,11 +738,8 @@ final class ReaderModel {
     func recolor(_ id: UUID, _ meaning: Meaning) {
         guard let i = marks.firstIndex(where: { $0.id == id }) else { return }
         guard marks[i].meaning != meaning else { return }
-        let old = marks[i].meaning
         marks[i].meaning = meaning
         saveMarks()
-        call("recolor", id.uuidString, old.rawValue)
-        fadeInPDF(id)
         Sound.latch.play()
         logEvent(.recolored, at: Position(spine: marks[i].spine, offset: marks[i].start), ref: id, ["meaning": meaning.rawValue])
     }
@@ -696,10 +755,7 @@ final class ReaderModel {
         if let h = removed { logEvent(.unhighlighted, at: Position(spine: h.spine, offset: h.start), ref: id) }
         marks.removeAll { $0.id == id }
         openMark = nil
-        call("lift", id.uuidString)
-        let drawn = (pdfMarks[id] ?? []).compactMap { a in a.page.map { (a, $0) } }
         saveMarks()
-        fadeOutPDF(drawn)
         let gone = removed?.id
         Task { try? await Task.sleep(for: .seconds(5)); if removed?.id == gone { removed = nil } }
     }
@@ -709,9 +765,6 @@ final class ReaderModel {
         marks.append(h)
         removed = nil
         saveMarks()
-        // It comes back the way it first went down.
-        call("sweep", h.id.uuidString)
-        fadeInPDF(h.id)
         logEvent(.highlighted, at: Position(spine: h.spine, offset: h.start), ref: h.id, ["meaning": h.meaning.rawValue, "text": h.text])
     }
 
@@ -1242,41 +1295,11 @@ final class ReaderModel {
         return Figure(image: NSImage(cgImage: image, size: from.size), caption: "", from: from)
     }
 
-    /// A PDF highlight just drawn comes up from nothing in a few steps, since PDFKit draws annotations without
-    /// animating: the EPUB page's pen stroke, as near as a PDF allows.
-    private func fadeInPDF(_ id: UUID) {
-        guard pdf != nil, let drawn = pdfMarks[id] else { return }
-        let full = drawn.map { $0.color }
-        Task { @MainActor [weak self] in
-            for k in 0...4 {
-                for (a, c) in zip(drawn, full) { a.color = c.withAlphaComponent(c.alphaComponent * Double(k) / 4) }
-                self?.pdfView?.needsDisplay = true
-                if k < 4 { try? await Task.sleep(for: .milliseconds(40)) }
-            }
-        }
-    }
-
-    /// A PDF highlight taken away: its lines, already gone from the redrawn page, are put back and fade off.
-    private func fadeOutPDF(_ drawn: [(PDFAnnotation, PDFPage)]) {
-        let placed = drawn.map { ($0.0, $0.1, $0.0.color) }
-        guard !placed.isEmpty else { return }
-        for (a, page, _) in placed { page.addAnnotation(a) }
-        Task { @MainActor [weak self] in
-            for k in (0...3).reversed() {
-                try? await Task.sleep(for: .milliseconds(40))
-                for (a, _, c) in placed { a.color = c.withAlphaComponent(c.alphaComponent * Double(k) / 4) }
-                self?.pdfView?.needsDisplay = true
-            }
-            for (a, page, _) in placed { page.removeAnnotation(a) }
-        }
-    }
-
     /// Draws every highlight as a PDF highlight, one per line, in the same tints the EPUB page uses.
     func drawPDFMarks() {
         guard pdf != nil else { return }
         for a in pdfMarks.values.joined() { a.page?.removeAnnotation(a) }
         pdfMarks = [:]
-        let alpha: [Meaning: CGFloat] = [.key: 0.42, .question: 0.24, .example: 0.28, .disagree: 0.24]
         var moved = false
         for i in marks.indices {
             guard let h = pdfPlace(marks[i]), let sel = pdfSelection(h) else { lost.insert(marks[i].id); continue }
@@ -1285,7 +1308,7 @@ final class ReaderModel {
             for line in sel.selectionsByLine() {
                 for page in line.pages {
                     let a = MarkAnnotation(bounds: line.bounds(for: page), forType: .highlight, withProperties: nil)
-                    a.color = NSColor(h.meaning.color).withAlphaComponent(alpha[h.meaning] ?? 0.3)
+                    a.color = h.meaning.inkColor(settings.theme, dark: dark)
                     page.addAnnotation(a)
                     drawn.append(a)
                 }
@@ -1366,7 +1389,7 @@ final class ReaderModel {
         func meanings(_ pick: @escaping @MainActor (Meaning) -> Void, current: Meaning?) {
             for m in Meaning.allCases {
                 let i = MenuAction(m.name, on: m == current) { pick(m) }
-                i.image = .dot(NSColor(m.color))
+                i.image = .dot(m.inkColor(settings.theme, dark: dark).withAlphaComponent(0.92))
                 menu.addItem(i)
             }
         }
@@ -1382,7 +1405,7 @@ final class ReaderModel {
             text = s.text
             meanings({ [self] m in mark(m) }, current: nil)
             menu.addItem(.separator())
-            item("Add Note", "note.text") { [self] in mark(.key, openNote: true) }
+            item("Add Note", "note.text") { [self] in mark(lastMeaning, openNote: true) }
             item("Ask", "text.bubble") { [self] in mark(.question, ask: true) }
         } else { return nil }
         menu.addItem(.separator())
@@ -1497,7 +1520,13 @@ final class ReaderModel {
     private var settingsJSON: [String: Any] {
         let c = settings.theme.css(dark: dark)
         return ["layout": settings.layout.rawValue, "size": settings.size, "serif": settings.serif, "lh": settings.lineHeight,
-                "bg": c.bg, "fg": c.fg, "link": c.link]
+                "bg": c.bg, "fg": c.fg, "link": c.link,
+                "marks": Dictionary(uniqueKeysWithValues: Meaning.allCases.map { m in
+                    let (hex, a) = m.ink(settings.theme, dark: dark)
+                    return (m.rawValue, "rgba(\(hex >> 16 & 0xFF),\(hex >> 8 & 0xFF),\(hex & 0xFF),\(a))")
+                }),
+                // On a dark page the selection is white, as Books' is; a light page keeps the system's blue.
+                "sel": dark ? "rgba(255,255,255,.25)" : "rgba(10,132,255,.26)"]
     }
 
     private func js(_ t: Target) -> [String: Any] {
@@ -1654,7 +1683,7 @@ extension NSAppearance {
 extension NSImage {
     /// A meaning's colour as a small disc, for menus.
     static func dot(_ color: NSColor) -> NSImage {
-        NSImage(size: NSSize(width: 12, height: 12), flipped: false) { r in
+        NSImage(size: NSSize(width: 15, height: 15), flipped: false) { r in
             color.setFill()
             NSBezierPath(ovalIn: r.insetBy(dx: 0.5, dy: 0.5)).fill()
             return true

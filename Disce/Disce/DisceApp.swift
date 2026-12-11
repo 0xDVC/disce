@@ -15,6 +15,7 @@ struct DisceApp: App {
             SidebarCommands()
             CommandGroup(before: .sidebar) { LayoutCommands(); SidebarPaneCommands() }
             CommandGroup(replacing: .textEditing) { FindCommands() }
+            CommandGroup(after: .pasteboard) { HighlightCommands() }
             CommandGroup(after: .windowList) { PracticeCommand() }
         }
 
