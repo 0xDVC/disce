@@ -696,18 +696,18 @@ struct CheckOffer: View {
     var body: some View {
         ZStack {
             Color.clear.frame(width: 0, height: 0)
-            if let shown { capsule(latest: shown.latest) }
+            if let shown { capsule(shown) }
         }
         .task(id: offer) {
             if let offer { await arrive(offer) } else if shown != nil { await leave() }
         }
     }
 
-    private func capsule(latest: Bool) -> some View {
+    private func capsule(_ offer: Practice.Stretch) -> some View {
         let moving = !reduce
         return GlassEffectContainer(spacing: 6) {
             HStack(spacing: 6) {
-                Button { model.acceptCheck() } label: { pill(latest: latest) }
+                Button { model.acceptCheck() } label: { pill(offer) }
                     .buttonStyle(Pressed(scale: PILL.pressed))
                     .onHover { on in withAnimation(on ? HOVER.into : HOVER.out) { overPill = on } }
                 // Later's place is kept while it's away, so the pill stays where it arrived. Taken out of the
@@ -724,13 +724,13 @@ struct CheckOffer: View {
         .allowsHitTesting(phase == .pill || phase == .whole)
     }
 
-    private func pill(latest: Bool) -> some View {
+    private func pill(_ offer: Practice.Stretch) -> some View {
         HStack(spacing: 7) {
             Image(systemName: "text.bubble")
                 // Named colours, not .primary: SwiftUI can't blend coral into .primary and fades through clear.
                 .foregroundStyle(overPill ? Color.coral : Color(nsColor: .labelColor))
                 .symbolEffect(.bounce, value: bounce)
-            Text(latest ? "Recall where you left off" : "Check what you just read")
+            Text(offer.again ? "Answer what you missed" : offer.latest ? "Recall where you left off" : "Check what you just read")
         }
         .font(.system(size: 13, weight: .medium))
         .padding(.horizontal, 18).frame(height: 40)

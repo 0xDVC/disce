@@ -26,6 +26,10 @@ final class EventLog {
         case tutored
         /// A chapter recalled in his own words at its end: `data` has the entry, the words, and how many of its ideas he had.
         case recalled
+        /// Two cold misses in a row in a chapter: the rest of it waits until he reads it again. `ref` is the chapter,
+        /// the place is the first passage he missed there, and `data` has the chapter's title and each card he missed
+        /// with where it sits.
+        case setAside
     }
 
     struct Event: Equatable {
@@ -163,8 +167,47 @@ final class EventLog {
                   let to = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["to"] as? [Int], to.count == 2
             else { return nil }
             return Reading.Spell(from: Position(spine: spine, offset: e.place ?? 0), to: Position(spine: to[0], offset: to[1]),
-                                 seconds: seconds)
+                                 seconds: seconds, at: e.at)
         }
+    }
+
+    /// A chapter set aside until he reads it again.
+    struct Aside {
+        let at: Date
+        let book: String
+        /// The chapter, as `Practice.chapter` names it.
+        let chapter: String
+        let title: String
+        /// The cards he missed there, and where each sits: the passages to read again.
+        let missed: [String: Position]
+
+        /// What he has really read of the book since it was set aside.
+        func since(_ spells: [Reading.Spell], pdf: Bool) -> Reading { Reading(spells.filter { $0.at >= at }, pdf: pdf) }
+
+        /// The cards he missed whose passages he has read again, and hasn't answered since: asked first, cold.
+        func again(_ since: Reading, answers: [Answer]) -> [String: Position] {
+            missed.filter { id, p in since.has(p) && !answers.contains { $0.card == id && $0.at > at } }
+        }
+    }
+
+    /// Every chapter set aside, in one book or all of them, oldest first.
+    func asides(book: String? = nil) -> [Aside] {
+        var stmt: OpaquePointer?
+        sqlite3_prepare_v2(db, "SELECT at, book, ref, data FROM event WHERE kind = 'setAside' AND (?1 IS NULL OR book = ?1) ORDER BY at, id",
+                           -1, &stmt, nil)
+        defer { sqlite3_finalize(stmt) }
+        if let book { sqlite3_bind_text(stmt, 1, book, -1, Self.transient) } else { sqlite3_bind_null(stmt, 1) }
+        var out: [Aside] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let ref = sqlite3_column_text(stmt, 2), let data = sqlite3_column_text(stmt, 3),
+                  let o = try? JSONSerialization.jsonObject(with: Data(String(cString: data).utf8)) as? [String: Any],
+                  let missed = o["missed"] as? [String: [Int]] else { continue }
+            out.append(Aside(at: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0)),
+                             book: String(cString: sqlite3_column_text(stmt, 1)), chapter: String(cString: ref),
+                             title: o["title"] as? String ?? "",
+                             missed: missed.compactMapValues { $0.count == 2 ? Position(spine: $0[0], offset: $0[1]) : nil }))
+        }
+        return out
     }
 
     /// How often each familiar world's case led him on to the book's terms: what orders the worlds.

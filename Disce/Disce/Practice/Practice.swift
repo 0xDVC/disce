@@ -40,6 +40,8 @@ final class Practice {
         let pdf: Bool
         /// Coming back after a day: the question is on the last thing read, not the first.
         var latest = false
+        /// A chapter read again after it was set aside: the questions he missed there, asked again.
+        var again = false
 
         func contains(_ p: Position) -> Bool {
             guard (p.spine, p.offset) >= (from.spine, from.offset) else { return false }
@@ -64,15 +66,32 @@ final class Practice {
     private(set) var answeredToday = 0
     /// Cold answers in a row that didn't have the idea.
     private(set) var missesInRow = 0
-    /// The chapter whose remaining questions this session put away, after he showed he doesn't have it yet.
-    private(set) var setAside: String?
+    /// The cards of those misses.
+    private var missedRow: [Card] = []
+    /// The chapter this session just set aside, and the questions he missed there: the space offers to read it again.
+    var sentBack: SentBack?
+    /// Chapters set aside, in every book, whose missed passages he hasn't read again yet.
+    private(set) var waiting: [EventLog.Aside] = []
+    /// Cards in those chapters that no reading since has passed over: none of them comes up until it has.
+    private var held: Set<String> = []
+    /// Questions he missed before a chapter was set aside, whose passages he has read again since: asked first, cold.
+    /// A miss on one gets the tutor, never another trip back: rereading again adds little.
+    private(set) var retests: Set<String> = []
+
+    struct SentBack: Equatable {
+        let title: String
+        /// In reading order: the first is where he goes back to.
+        let missed: [Card]
+    }
 
     private let log = EventLog.shared
     private let library = Library.shared
 
-    /// When the next card in the library falls due, once today's are done.
+    /// When the next card in the library falls due, once today's are done. A card held for a reread comes back with
+    /// the reading, not on a date.
     var nextDue: Date? {
-        cards.filter { book == nil || $0.book == book }.compactMap { memories[$0.id].map(FSRS.due) }.filter { $0 > .now }.min()
+        cards.filter { (book == nil || $0.book == book) && !held.contains($0.id) }
+            .compactMap { memories[$0.id].map(FSRS.due) }.filter { $0 > .now }.min()
     }
 
     /// Reads the cards from every book again and plans today's session.
@@ -82,14 +101,34 @@ final class Practice {
         let concepts = ConceptWriter.shared.folder
         let all = await Task.detached(priority: .userInitiated) { Self.cards(jobs, marks: marks, concepts: concepts) }.value
         // Practice follows reading: only what he has read comes up. A passage he marked or asked about, he was on.
-        let read = Dictionary(uniqueKeysWithValues: library.books.map { ($0.id, Reading(log.reads(book: $0.id), pdf: $0.kind == .pdf)) })
+        let spells = Dictionary(uniqueKeysWithValues: library.books.map { ($0.id, log.reads(book: $0.id)) })
+        let pdfs = Set(library.books.filter { $0.kind == .pdf }.map(\.id))
+        let read = Dictionary(uniqueKeysWithValues: spells.map { ($0.key, Reading($0.value, pdf: pdfs.contains($0.key))) })
         cards = all.filter { c in
             if case .highlight = c.source { return true }
             return read[c.book]?.has(c.position) ?? false
         }
-        setAside = nil
+        sentBack = nil
         missesInRow = 0
+        missedRow = []
         answers = log.answers()
+        // A chapter set aside waits until he reads it again: each of its cards comes back once real reading since
+        // has passed over it, and the ones he missed come first. Once every passage he missed has been read again,
+        // the rest of the chapter opens too: a part he never goes back to isn't held from him for good.
+        var again = Set<String>()
+        held = []
+        waiting = []
+        for a in log.asides() {
+            let since = a.since(spells[a.book] ?? [], pdf: pdfs.contains(a.book))
+            let unread = a.missed.filter { !since.has($0.value) }
+            if !unread.isEmpty {
+                waiting.append(EventLog.Aside(at: a.at, book: a.book, chapter: a.chapter, title: a.title, missed: unread))
+                held.formUnion(cards.filter { Self.chapter($0) == a.chapter && !since.has($0.position) }.map(\.id))
+            }
+            again.formUnion(a.again(since, answers: answers).keys)
+        }
+        retests = again.subtracting(held)
+        let retesting = cards.filter { retests.contains($0.id) && (book == nil || $0.book == book) }
         ladder = Ladder(answers)
         shownInSession = []
         memories = [:]
@@ -99,9 +138,13 @@ final class Practice {
         // Each book's new cards are taken nearest his place in it first; `cards` itself stays in reading order.
         var pool: [Card] = []
         for b in library.books where book == nil || b.id == book {
-            pool += Deck.nearest(cards.filter { $0.book == b.id }, to: b.position ?? Position(spine: 0, offset: 0))
+            let open = cards.filter { $0.book == b.id && !held.contains($0.id) && !retests.contains($0.id) }
+            pool += Deck.nearest(open, to: b.position ?? Position(spine: 0, offset: 0))
         }
-        if let focus {
+        if let focus, case let back = retesting.filter({ focus.contains($0.position) }), !back.isEmpty {
+            // Read again: every question he missed there, before anything else.
+            queue = back
+        } else if let focus {
             // One question on the stretch: an idea not yet asked first, else the one most nearly forgotten.
             let inside = pool.filter { $0.source == .concept && focus.contains($0.position) }
                 .sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
@@ -110,8 +153,8 @@ final class Practice {
                 ?? inside.min { FSRS.retrievability(memories[$0.id]!, at: .now) < FSRS.retrievability(memories[$1.id]!, at: .now) }
             queue = pick.map { [$0] } ?? []
         } else {
-            queue = Planner.plan(pool, memories: memories, recent: answers.map(\.rating),
-                                 newToday: first.values.filter { $0 >= today }.count, now: .now)
+            queue = retesting + Planner.plan(pool, memories: memories, recent: answers.map(\.rating),
+                                             newToday: first.values.filter { $0 >= today }.count, now: .now)
         }
         total = queue.count
         done = 0
@@ -151,15 +194,30 @@ final class Practice {
         queue.removeFirst()
         done += 1
         let missedCold: Bool = if case .model(let v, _, _)? = graded { v.showed == .missing } else { r == .missed }
-        missesInRow = missedCold ? missesInRow + 1 : 0
+        // A question asked again after rereading never sends him back a second time.
+        let counts = missedCold && retests.remove(c.id) == nil
+        missesInRow = counts ? missesInRow + 1 : 0
+        missedRow = counts ? missedRow + [c] : []
         // Two cold misses in a row from one chapter: he doesn't have it yet, and more questions there would only ask
-        // him to guess. The rest of that chapter waits for another session; the book's words were in front of him.
+        // him to guess. The rest of that chapter waits until he has read it again, and the questions he missed go
+        // back with him, to read for.
         if missesInRow >= 2, let chapter = Self.chapter(c) {
             let before = queue.count
             queue.removeAll { Self.chapter($0) == chapter }
             total -= before - queue.count
-            setAside = c.context.components(separatedBy: " \u{00B7} ").first
+            // The same card twice, when a miss came straight back with nothing left after it, is one question.
+            var seen = Set<String>()
+            let missed = missedRow.filter { Self.chapter($0) == chapter && seen.insert($0.id).inserted }
+                .sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+            let title = c.context.components(separatedBy: " \u{00B7} ").first ?? ""
+            let places = Dictionary(uniqueKeysWithValues: missed.map { ($0.id, $0.position) })
+            log.add(.setAside, book: c.book, at: missed.first?.position, ref: chapter,
+                    data: ["title": title, "missed": places.mapValues { [$0.spine, $0.offset] }])
+            waiting.append(EventLog.Aside(at: .now, book: c.book, chapter: chapter, title: title, missed: places))
+            held.formUnion(cards.filter { Self.chapter($0) == chapter }.map(\.id))
+            sentBack = SentBack(title: title, missed: missed)
             missesInRow = 0
+            missedRow = []
             return
         }
         // A one-question check doesn't ask again straight away: the miss waits for the chapter's end or the next day.
@@ -167,6 +225,12 @@ final class Practice {
             queue.insert(c, at: min(3, queue.count))
             total += 1
         }
+    }
+
+    /// The first passage still to be read again in this book's chapters set aside: where Read It Again goes.
+    func readAgain(in book: String) -> Card? {
+        let ids = Set(waiting.filter { $0.book == book }.flatMap(\.missed.keys))
+        return cards.filter { ids.contains($0.id) }.min { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
     }
 
     /// The chapter a card is from, as its context names it (\u{201C}Bathtubs 101 \u{00B7} page 17\u{201D}).

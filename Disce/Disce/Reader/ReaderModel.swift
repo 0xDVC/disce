@@ -400,6 +400,7 @@ final class ReaderModel {
         updateCurrentEntry(nil)
         noteSectionEnd(from: before)
         moved()
+        offerAgain()
         library.setPosition(record.id, Position(spine: page, offset: 0), progress: Double(page + 1) / Double(max(1, pdf.pageCount)))
     }
 
@@ -450,6 +451,7 @@ final class ReaderModel {
             updateCurrentEntry(m["entry"] as? Int)
             noteSectionEnd(from: before)
             moved()
+            offerAgain()
             if let e = endAt, e != Position(spine: spine, offset: offset) { endAt = nil }
             library.setPosition(record.id, Position(spine: spine, offset: offset), progress: progress)
             revealPending()
@@ -1075,7 +1077,9 @@ final class ReaderModel {
     /// The page moved, or he touched the Mac at `t`: the reading clock ticks, and a spell that ended while the
     /// reader was away is logged.
     private func moved(at t: Date = .now) {
-        guard windowActive, !closed else { return }
+        // Practice over the page isn't reading it: otherwise sitting in practice would count as reading the page
+        // beneath, and a chapter set aside would seem read again.
+        guard windowActive, !closed, !practicing else { return }
         if let s = clock.tick(t) { logSpell(s) }
         if clock.spell?.seconds == 0 { spellFrom = here }
         spellTo = here
@@ -1099,6 +1103,7 @@ final class ReaderModel {
         // Only reading counts towards a check: pages turned faster than anyone reads them don't.
         if Reading.read(.init(from: from, to: to, seconds: s.seconds), pdf: pdf != nil) { stretchSeconds += s.seconds }
         log.add(.read, book: record.id, at: from, seconds: s.seconds.rounded(), data: ["to": [to.spine, to.offset]], time: s.start)
+        offerAgain()
     }
 
     /// The window came to the front (the clock starts, as the page in view is being read) or went to the back.
@@ -1165,9 +1170,28 @@ final class ReaderModel {
     private(set) var focus: Practice.Stretch?
 
     private func offer(_ s: Practice.Stretch) {
-        guard !practicing, ConceptWriter.concepts(ConceptWriter.shared.folder, book: record.id)
+        // The questions he went back to the book for stay offered over a check on what he just read.
+        guard !practicing, invite?.again != true, ConceptWriter.concepts(ConceptWriter.shared.folder, book: record.id)
             .contains(where: { s.contains(Position(spine: $0.spine, offset: $0.offset)) }) else { return }
         withAnimation(.smooth(duration: 0.3)) { invite = s }
+    }
+
+    /// A chapter here was set aside, and real reading since has passed over passages he missed there: the page's foot
+    /// offers to ask those questions again. Put off, they come first in his next practice.
+    private func offerAgain() {
+        guard !practicing, invite?.again != true, Date.now.timeIntervalSince(lastCheck) >= Self.checkGap else { return }
+        let asides = log.asides(book: record.id)
+        guard !asides.isEmpty else { return }
+        // The spell under way counts too: the questions come once he has read past the passage, not when he stops.
+        var spells = log.reads(book: record.id)
+        if let s = clock.spell, let from = spellFrom, let to = spellTo {
+            spells.append(Reading.Spell(from: from, to: to, seconds: s.seconds, at: s.start))
+        }
+        let answers = log.answers()
+        let due = asides.flatMap { $0.again($0.since(spells, pdf: pdf != nil), answers: answers).values }
+            .sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+        guard let from = due.first, let to = due.last else { return }
+        withAnimation(.smooth(duration: 0.3)) { invite = Practice.Stretch(from: from, to: to, pdf: pdf != nil, again: true) }
     }
 
     /// Back after a day away, partway through a section: one question on what he read last, before reading on.
@@ -1244,6 +1268,8 @@ final class ReaderModel {
 
     func startPractice() {
         guard !practicing else { return }
+        // The reading so far goes in the log; the clock waits until the page is back.
+        if let s = clock.stop(.now) { logSpell(s) }
         invite = nil
         Practice.pending = nil
         selection = nil
@@ -1251,7 +1277,7 @@ final class ReaderModel {
         practicing = true
     }
 
-    func closePractice() { practicing = false; focus = nil }
+    func closePractice() { practicing = false; focus = nil; moved() }
 
     /// The page falls back behind a takeover as it frosts over, and comes forward again as it clears.
     var receded = false
