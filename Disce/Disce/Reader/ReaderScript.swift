@@ -10,7 +10,7 @@ const root = document.documentElement;
 const css = document.createElementNS('http://www.w3.org/1999/xhtml', 'style');
 (document.head || root).appendChild(css);
 const GAP = 64;
-let S = {layout: 'two', size: 17, serif: true, lh: 1.45, bg: '#fff', fg: '#111', link: '#0a64d6'};
+let S = {layout: 'two', size: 17, serif: true, lh: 1.45, bg: '#fff', fg: '#111', link: '#c64f3c'};
 let page = 0, pages = 1, started = false, lastOffset = 0, pin = null;
 let anchorOffs = [], breaks = [], hlRanges = [];
 let anim = 0, sx = 0, raw = 0, vel = 0;

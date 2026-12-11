@@ -154,10 +154,13 @@ struct PDFPageView: NSViewRepresentable {
         case .two: .twoUp
         }
         view.paged = mode != .singlePageContinuous
-        // The page sits under the title bar's buttons, not behind them; scrolled, it passes beneath them.
-        if let scroll = view.documentView?.enclosingScrollView, scroll.contentInsets.top != top {
+        // Scrolled, the PDF starts below the title bar's buttons and passes beneath them. A page starts just under
+        // the window's title: the buttons fade while he reads, and the page takes the height they'd keep empty.
+        // PDFKit adds its own few points below the page, so it needs none here.
+        let inset = NSEdgeInsets(top: mode == .singlePageContinuous ? top : 40, left: 0, bottom: 0, right: 0)
+        if let scroll = view.documentView?.enclosingScrollView, scroll.contentInsets.top != inset.top || scroll.contentInsets.bottom != inset.bottom {
             scroll.automaticallyAdjustsContentInsets = false
-            scroll.contentInsets = NSEdgeInsets(top: top, left: 0, bottom: mode == .singlePageContinuous ? 0 : 24, right: 0)
+            scroll.contentInsets = inset
         }
         if view.displayMode != mode {
             view.displayMode = mode

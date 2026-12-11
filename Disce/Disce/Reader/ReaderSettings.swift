@@ -14,14 +14,15 @@ nonisolated struct ReaderSettings: Codable, Equatable {
         case paper, sepia, night
 
         /// Paper and Sepia follow the Mac into Dark Mode, as Books' themes do, each with a dark page of its own.
-        /// Night is dark either way.
+        /// Night is dark either way. A note's marker in the page is the icon's coral, as in the note it opens: the
+        /// CoralText colour, deeper still on Sepia's cream so it reads.
         func colors(dark: Bool) -> (bg: UInt32, fg: UInt32, link: UInt32) {
             switch (self, dark) {
-            case (.paper, false): (0xFFFFFF, 0x111111, 0x0A64D6)
-            case (.paper, true): (0x1E1E1E, 0xE2E2E2, 0x6AB0FF)
-            case (.sepia, false): (0xF8F1E3, 0x3B2F20, 0x8A5A1C)
-            case (.sepia, true): (0x29241D, 0xDDCFB6, 0xD6A35E)
-            case (.night, _): (0x121212, 0xCFCFCF, 0x6AB0FF)
+            case (.paper, false): (0xFFFFFF, 0x111111, 0xC64F3C)
+            case (.paper, true): (0x1E1E1E, 0xE2E2E2, 0xF28E78)
+            case (.sepia, false): (0xF8F1E3, 0x3B2F20, 0xB4442F)
+            case (.sepia, true): (0x29241D, 0xDDCFB6, 0xF28E78)
+            case (.night, _): (0x121212, 0xCFCFCF, 0xF28E78)
             }
         }
         /// A PDF can't be restyled, so its pages are tinted instead: white paper becomes this theme's page and black
@@ -156,7 +157,7 @@ struct TypePopover: View {
         .animation(.smooth(duration: 0.2), value: settings.layout)
     }
 
-    /// Each theme is a swatch of the page itself; the chosen one gets an accent ring outside it.
+    /// Each theme is a swatch of the page itself; the chosen one gets a coral ring outside it.
     private var themes: some View {
         HStack {
             ForEach(ReaderSettings.Theme.allCases, id: \.self) { theme in
@@ -165,7 +166,7 @@ struct TypePopover: View {
                         .overlay(Circle().strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
                         .frame(width: 34, height: 34)
                         .padding(3)
-                        .overlay(Circle().strokeBorder(settings.theme == theme ? Color.accentColor : .clear, lineWidth: 2))
+                        .overlay(Circle().strokeBorder(settings.theme == theme ? Color.coral : .clear, lineWidth: 2))
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -202,7 +203,7 @@ private struct FontRow: View {
                 Text(name).font(.system(size: 14, design: serif ? .serif : .default))
                 Spacer()
                 Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.accentColor).opacity(chosen ? 1 : 0)
+                    .foregroundStyle(Color.coral).opacity(chosen ? 1 : 0)
             }
             .padding(.horizontal, 10)
             .frame(height: 32)
