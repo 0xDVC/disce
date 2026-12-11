@@ -7,8 +7,8 @@
 #   MID_S   timed figures: seconds after Check for the mid-run shot; pick a moment the run holds on (default 5)
 #   DONE_S  timed figures: seconds after Check when the run has finished (default 10)
 # A stepped figure (one with steps) is shot after each step instead, and MID_S and DONE_S are ignored.
-# Writes OUTDIR/{wide,side}-ask.png, -run.png (timed) or -step-N.png (stepped), -done.png, then side-done-night.png
-# and wide-ask-night.png, and prints any page errors.
+# Writes OUTDIR/{wide,side}-ask.png, -retry.png (when PICK is wrong), -run.png (timed) or -step-N.png (stepped),
+# -done.png, then side-done-night.png and wide-ask-night.png, and prints any page errors.
 set -euo pipefail
 if [ $# -lt 2 ] || [ "$1" = "--help" ]; then sed -n '2,11p' "$0"; exit 1; fi
 FIG=$(realpath "$1"); OUT=$2; PICK=${3:-0}; MID=${4:-5}; DONE=${5:-10}
@@ -28,6 +28,13 @@ shoot() { # width tag
 	agent-browser screenshot --full "$OUT/$TAG-ask.png" >/dev/null
 	agent-browser click ".fig-choice[data-i=\"$PICK\"]" >/dev/null
 	agent-browser click '[data-act="check"]' >/dev/null
+	# A wrong first pick gets its hint and one more try: shoot that, then take the first choice still open.
+	if [ "$(agent-browser eval "!!document.querySelector('.fig-tried')")" = "true" ]; then
+		agent-browser wait 400 >/dev/null
+		agent-browser screenshot --full "$OUT/$TAG-retry.png" >/dev/null
+		agent-browser click '.fig-choice:not(:disabled)' >/dev/null
+		agent-browser click '[data-act="check"]' >/dev/null
+	fi
 	if [ "$(agent-browser eval "!!document.querySelector('[data-act=next]')")" = "true" ]; then
 		local n=1
 		while [ "$(agent-browser eval "!!document.querySelector('[data-act=next]')")" = "true" ]; do

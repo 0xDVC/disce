@@ -1,7 +1,7 @@
 // Disce figure kit: the Show Me runtime. DisceFigure.mount(element, figure) builds the panel and runs one figure
-// through three phases: ask (the setting and a question about it), run (the model plays out) and done (the verdict,
-// the book's sentence, and one value to change). The figure describes its model and its drawing; the runtime owns
-// the words around it, the controls and the clock.
+// through its phases: ask (the setting and a question about it), retry (after a wrong first answer: a hint and one
+// more pick), run (the model plays out) and done (the verdict, the book's sentence, and one value to change). The
+// figure describes its model and its drawing; the runtime owns the words around it, the controls and the clock.
 //
 // A figure runs in one of two ways. A timed figure (`holds`) plays continuous model time and pauses on the moments
 // that matter, like the caravan. A stepped figure (`steps`) is a mechanism told in steps, like a key exchange: the
@@ -23,14 +23,16 @@
 			<div class="fig-below">
 				<p class="fig-prompt">${f.prompt}</p>
 				<div class="fig-choices" role="radiogroup" aria-label="Your answer">${f.choices
-					.map((c, i) => `<button class="fig-choice" role="radio" aria-checked="false" data-i="${i}">${c}</button>`)
+					// The label sits in one span, so a subscript stays in its word instead of becoming its own flex item.
+					.map((c, i) => `<button class="fig-choice" role="radio" aria-checked="false" data-i="${i}"><span>${c}</span></button>`)
 					.join('')}</div>
 				<div class="fig-reveal" hidden></div>
 				<div class="fig-actions"></div>
 			</div>`
 		const $ = (s) => root.querySelector(s)
 		const svg = $('svg'), caption = $('.fig-caption'), reveal = $('.fig-reveal'), actions = $('.fig-actions'), tryBox = $('.fig-try')
-		const S = { phase: 'ask', pick: -1, t: f.ask.t, k: 0, hold: 0, holdIdx: 0, last: 0, said: '', visible: true, frame: 0, tween: null }
+		const S = { phase: 'ask', pick: -1, tried: -1, t: f.ask.t, k: 0, hold: 0, holdIdx: 0, last: 0, said: '', visible: true, frame: 0, tween: null }
+		const open = () => S.phase === 'ask' || S.phase === 'retry'
 		let sayTimer = 0
 
 		function say(text) {
@@ -64,29 +66,48 @@
 			// Marks are the few names that belong beside a part, such as "First booth": text outside the drawing,
 			// placed at (x, y) in the drawing's units with its middle (or start or end) on x. Its middle sits on y, or
 			// its bottom with v: 'above' or its top with v: 'below'. The text keeps its size when the drawing scales
-			// down, so anchor it on the side away from the drawing.
+			// down, so anchor it on the side away from the drawing. A mark whose part comes and goes fades with it (a).
 			if (f.marks)
 				$('.fig-marks').innerHTML = f
-					.marks(dw)
-					.map((m) => `<span style="left:${m.x * k}px;top:${m.y * k}px;transform:translate(${{ start: 0, middle: -50, end: -100 }[m.align || 'middle']}%, ${{ above: -100, below: 0 }[m.v] ?? -50}%)">${m.text}</span>`)
+					.marks(dw, S.t, S.phase)
+					.filter((m) => (m.a ?? 1) > 0)
+					.map((m) => `<span style="left:${m.x * k}px;top:${m.y * k}px;opacity:${m.a ?? 1};transform:translate(${{ start: 0, middle: -50, end: -100 }[m.align || 'middle']}%, ${{ above: -100, below: 0 }[m.v] ?? -50}%)">${m.text}</span>`)
 					.join('')
 		}
 
 		function setActions() {
-			if (S.phase === 'ask') actions.innerHTML = `<button class="fig-btn primary" data-act="check" ${S.pick < 0 ? 'disabled' : ''}>Check</button>`
+			if (open()) actions.innerHTML = `<button class="fig-btn primary" data-act="check" ${S.pick < 0 ? 'disabled' : ''}>Check</button>`
 			else if (S.phase === 'run' && stepped)
 				actions.innerHTML = `<button class="fig-btn" data-act="back" ${S.k <= 1 ? 'disabled' : ''}>Back</button><span class="fig-count">${S.k} of ${n}</span><button class="fig-btn primary" data-act="next">${S.k < n ? 'Next' : 'See the answer'}</button>`
 			else if (S.phase === 'run') actions.innerHTML = ''
 			else actions.innerHTML = `<button class="fig-btn quiet" data-act="again">${stepped ? 'Step through again' : 'Run it again'}</button><button class="fig-btn primary" data-act="continue">Continue</button>`
 		}
 
-		// Once answered, the other choices go: the one you picked stays as the reminder of what you said.
+		// While the question is open, every choice shows, and the one already tried is greyed out. Once it's settled,
+		// the other choices go: the one you picked stays as the reminder of what you said.
 		function setChoices() {
 			root.querySelectorAll('.fig-choice').forEach((b, i) => {
 				b.setAttribute('aria-checked', String(i === S.pick))
-				b.disabled = S.phase !== 'ask'
-				b.hidden = S.phase !== 'ask' && i !== S.pick
+				b.disabled = !open() || i === S.tried
+				b.classList.toggle('fig-tried', open() && i === S.tried)
+				b.hidden = !open() && i !== S.pick
 			})
+		}
+
+		// A wrong first answer gets its hint and one more pick, before anything runs: a hint and a second try teach
+		// more than being handed the answer. Only one more, since with three choices a third would be forced.
+		function check() {
+			if (S.phase === 'ask' && S.pick !== f.right && f.hint?.[S.pick]) {
+				S.phase = 'retry'
+				S.tried = S.pick
+				S.pick = -1
+				reveal.innerHTML = `<p class="fig-why"><b>Not quite.</b> ${f.hint[S.tried]}</p>`
+				reveal.hidden = false
+				enter(reveal)
+				setChoices()
+				return setActions()
+			}
+			run()
 		}
 
 		const enter = (el) => {
@@ -118,6 +139,12 @@
 		function run() {
 			if (f.try) f.try.value = tryStart
 			f.onRun?.()
+			// The run starts from the beginning: when the stage showed a later moment, it cuts back with a fade.
+			if (S.t !== 0 && !reduce) {
+				svg.classList.remove('fig-cut')
+				void svg.getBoundingClientRect()
+				svg.classList.add('fig-cut')
+			}
 			Object.assign(S, { phase: 'run', t: 0, k: 0, hold: 0, holdIdx: 0, last: 0, tween: null })
 			reveal.hidden = true
 			tryBox.hidden = true
@@ -195,11 +222,12 @@
 		root.addEventListener('click', (e) => {
 			const b = e.target.closest('button')
 			if (!b || b.disabled) return
-			if (b.dataset.i != null && S.phase === 'ask') {
+			if (b.dataset.i != null && open()) {
 				S.pick = +b.dataset.i
 				setChoices()
 				setActions()
-			} else if (b.dataset.act === 'check' || b.dataset.act === 'again') run()
+			} else if (b.dataset.act === 'check') check()
+			else if (b.dataset.act === 'again') run()
 			else if (b.dataset.act === 'next') go(S.k + 1)
 			else if (b.dataset.act === 'back') go(S.k - 1)
 			else if (b.dataset.act === 'continue') root.dispatchEvent(new CustomEvent('figure:continue', { bubbles: true }))

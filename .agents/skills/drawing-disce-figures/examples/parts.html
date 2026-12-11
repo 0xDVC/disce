@@ -30,8 +30,11 @@
 		s += P.carTop(230, yR, Math.PI, 25) + P.carTop(290, yR, -0.4, 25, 'lit')
 		const yC = 300
 		s += P.chip(50, yC, 'p', 23) + P.chip(130, yC, 'SA', 6, 'body') + P.chip(210, yC, 'TA', 8) + P.chip(285, yC, 'S', 2, 'lit')
+		const yB = 345
+		tones.forEach((t, i) => (s += P.bit(30 + i * 36, yB, 26, i % 2, t)))
+		s += P.bit(150, yB, 26, 0, 'struct', 0.3) + P.bit(186, yB, 18, 1) + P.bit(210, yB, 18, 0, 'lit')
 		const svg = document.getElementById('sheet')
-		svg.setAttribute('viewBox', '0 0 350 320')
+		svg.setAttribute('viewBox', '0 0 350 370')
 		svg.innerHTML = s
 	}
 </script>
