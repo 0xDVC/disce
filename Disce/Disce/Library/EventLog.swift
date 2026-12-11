@@ -98,6 +98,10 @@ final class EventLog {
         var help: Help = .none
         /// For a rung 3 card: the new case he was asked to apply the idea to.
         var asked: String? = nil
+        /// What the grader read in his cold answer; nil when he rated himself.
+        var label: Showed? = nil
+        /// A right answer that gave way when the tutor pushed back on it.
+        var caved = false
     }
 
     /// Every practice answer in every book, oldest first: the evidence card memories are rebuilt from.
@@ -105,8 +109,8 @@ final class EventLog {
         var stmt: OpaquePointer?
         sqlite3_prepare_v2(db, """
             SELECT at, book, ref, json_extract(data, '$.rating'), coalesce(seconds, 0), json_extract(data, '$.help'),
-                   json_extract(data, '$.case') FROM event
-            WHERE kind = 'answered' ORDER BY at, id
+                   json_extract(data, '$.case'), json_extract(data, '$.label'), coalesce(json_extract(data, '$.caved'), 0)
+            FROM event WHERE kind = 'answered' ORDER BY at, id
             """, -1, &stmt, nil)
         defer { sqlite3_finalize(stmt) }
         var out: [Answer] = []
@@ -116,7 +120,37 @@ final class EventLog {
                               book: String(cString: sqlite3_column_text(stmt, 1)), card: String(cString: ref),
                               rating: r, seconds: sqlite3_column_double(stmt, 4),
                               help: sqlite3_column_text(stmt, 5).flatMap { Help(rawValue: String(cString: $0)) } ?? .none,
-                              asked: sqlite3_column_text(stmt, 6).map { String(cString: $0) }))
+                              asked: sqlite3_column_text(stmt, 6).map { String(cString: $0) },
+                              label: sqlite3_column_text(stmt, 7).flatMap { Showed(rawValue: String(cString: $0)) },
+                              caved: sqlite3_column_int64(stmt, 8) != 0))
+        }
+        return out
+    }
+
+    /// One card the tutor worked with him: whether it came to explaining the idea, and what his writing reached.
+    struct Tutored {
+        let at: Date
+        let card: String
+        let explained: Bool
+        let reached: Showed?
+    }
+
+    /// Every card the tutor worked in a book, oldest first.
+    func tutored(book: String) -> [Tutored] {
+        var stmt: OpaquePointer?
+        sqlite3_prepare_v2(db, """
+            SELECT at, ref, EXISTS (SELECT 1 FROM json_each(data, '$.moves') WHERE json_extract(value, '$.move') = 'explain'),
+                   json_extract(data, '$.reached') FROM event
+            WHERE kind = 'tutored' AND book = ? ORDER BY at, id
+            """, -1, &stmt, nil)
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, book, -1, Self.transient)
+        var out: [Tutored] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let ref = sqlite3_column_text(stmt, 1) else { continue }
+            out.append(Tutored(at: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0)), card: String(cString: ref),
+                                explained: sqlite3_column_int64(stmt, 2) != 0,
+                                reached: sqlite3_column_text(stmt, 3).flatMap { Showed(rawValue: String(cString: $0)) }))
         }
         return out
     }

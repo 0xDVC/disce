@@ -1,9 +1,13 @@
 import Foundation
 
 /// What the tutor does after each answer, decided by code from the grade and the turns so far, never by the model.
-/// The socratic-tutor skill's order: a narrower question at what's missing, then the idea in a world he knows, then
-/// the explanation. It keeps to that order and never goes round in it: a learner who has the idea but not the book's
-/// word is told the word, and one who says he's lost, or has had two narrower questions, is met where he is.
+/// The socratic-tutor skill's order is a ladder of help: questions at what's missing, then the idea in a world he
+/// knows, then the explanation. What moves him up it is whether his replies are getting anywhere, not how many there
+/// have been. Struggle that makes progress is where the learning is (productive failure, Kapur; help faded by the
+/// quality of his explanations, Salden and colleagues), so the tutor keeps asking while each reply gets closer. A reply
+/// that gets him no closer is the start of wheel-spinning (Beck and Gong), and the same kind of help again rarely
+/// shifts it, so after `patience` of them the tutor goes one rung up, as AutoTutor's hints did. The explanation always
+/// comes in the end: struggle teaches only when one follows it.
 nonisolated enum Tutoring {
     enum Step: Equatable {
         /// The book's words come up, and he rates himself.
@@ -11,12 +15,25 @@ nonisolated enum Tutoring {
         case ask(Move)
     }
 
-    /// Narrower questions in a row before the tutor steps back. Past two, a narrower question only has him guess.
-    static let mostNarrower = 2
+    /// Questions in a row on one card before the tutor steps back even while he's getting closer: past this, the next
+    /// kind of help serves him better than one more question.
+    static let mostQuestions = 4
+    /// Replies in a row that get him no closer before the tutor goes up a rung. The eval's sweep of 1 to 3 (10 Dec):
+    /// a learner going round in circles was helped well in 5 of 9 runs at 1, and 1 of 9 at 2 or 3, where a second
+    /// question of the same kind only had him restate his guess. Learners getting closer never meet the limit.
+    static let patience = 1
+    /// His questions answered on one card before the tutor goes on without answering: past two, the passage is the
+    /// better answer, and it comes up.
+    static let mostAnswers = 2
+
+    /// The moves that ask him to reason without giving him the idea.
+    static let questions: Set<Move> = [.narrower, .counter, .answer]
 
     /// The next step after an answer was graded. `rightCold` counts cold answers already in the book's terms this
-    /// session, before this one; `missesInRow` counts cards before this one he missed cold.
-    static func next(turns: [Turn], showed: Showed, reply: String, missesInRow: Int, rightCold: Int) -> Step {
+    /// session, before this one; `missesInRow` counts cards before this one he missed cold. `wrong` is a claim of his
+    /// the passage contradicts, as the grader found it. Each turn's `closer` says whether his reply to it got closer.
+    static func next(turns: [Turn], showed: Showed, reply: String, missesInRow: Int, rightCold: Int, wrong: String = "",
+                     patience: Int = Self.patience) -> Step {
         // After an explanation, the term named, the bridge or a pushback, the book's words come up whatever he wrote:
         // the card comes back tomorrow, when he says it unhelped.
         if [.explain, .name, .again, .pushback].contains(turns.last?.move) { return .reveal }
@@ -25,16 +42,50 @@ nonisolated enum Tutoring {
             return turns.isEmpty && rightCold % 3 == 0 ? .ask(.pushback) : .reveal
         }
         // He has the idea and lacks only the book's word for it. Not knowing a word isn't not understanding: the tutor
-        // says so and gives him the word, instead of fishing for it.
+        // says so and gives him the word, instead of fishing for it. A question he asked on the way is answered there,
+        // and nothing more is asked.
         if showed == .idea { return .ask(.name) }
-        if turns.isEmpty {
-            // A second cold miss in a row says he hasn't got this part of the book yet; questions would only have
-            // him guess. The book's words instead, to read.
-            return missesInRow >= 1 ? .reveal : .ask(.narrower)
+        // A second cold miss in a row says he hasn't got this part of the book yet; questions would only have him
+        // guess. The book's words instead, to read.
+        if turns.isEmpty, missesInRow >= 1 { return .reveal }
+        // He asked something, cold or on the way, and hasn't the idea yet: the tutor responds to it before asking
+        // anything more, with evidence to reason from rather than the conclusion.
+        if turns.last.map({ questions.contains($0.move) }) ?? true, asks(reply) {
+            return turns.filter { $0.move == .answer }.count < mostAnswers ? .ask(.answer) : .reveal
         }
+        // He holds something the passage contradicts: he tests his own claim against it. Otherwise, what's missing.
+        let ask: Move = wrong.isEmpty ? .narrower : .counter
+        if turns.isEmpty { return .ask(ask) }
         if stuck(reply) { return stepBack(turns) }
-        if trailing(.narrower, in: turns) >= mostNarrower { return stepBack(turns) }
-        return .ask(.narrower)
+        // Struggle while it's paying: keep asking while his replies get closer; go up a rung once they stall. A wrong
+        // idea takes the same ladder: in a world he knows, his own intuition can show him where the claim fails
+        // (Clement's bridging analogies), and if it doesn't, the explanation sets it against the book.
+        let asked = turns.reversed().prefix { questions.contains($0.move) }.count
+        if stalls(turns) >= max(1, patience) || asked >= mostQuestions { return stepBack(turns) }
+        return .ask(ask)
+    }
+
+    /// A right cold answer that gave way when the tutor pushed back on it: it didn't hold, whatever came after.
+    static func caved(_ turns: [Turn], reached: Showed?) -> Bool {
+        turns.contains { $0.move == .pushback } && reached != .terms
+    }
+
+    /// Replies in a row, newest first, in the current run of questions, that got him no closer. A question he asked
+    /// back is neither progress nor a stall.
+    static func stalls(_ turns: [Turn]) -> Int {
+        turns.reversed().prefix { questions.contains($0.move) }.filter { !asks($0.reply) }.prefix { $0.closer != true }.count
+    }
+
+    /// When the model has nothing for this move that passes the checks, the next move to try, so he is never left
+    /// without a next step and never handed the idea before he has tried for it: a counter or an answer that can't be
+    /// put without stating the idea gives way to a narrower question, and a narrower question or a familiar case to
+    /// the explanation. Nil when the move that failed was itself the explanation or a naming.
+    static func fallback(_ move: Move) -> Move? {
+        switch move {
+        case .counter, .answer: .narrower
+        case .narrower, .simpler: .explain
+        default: nil
+        }
     }
 
     /// Where the tutor goes when narrowing has stopped helping: the idea in a world he knows, once, then the
@@ -46,12 +97,23 @@ nonisolated enum Tutoring {
     /// He says he's lost, or asks what the question has to do with anything: narrowing further won't reach him.
     static func stuck(_ reply: String) -> Bool {
         let t = Grounding.normalize(reply)
-        return t.firstMatch(of: /\b(not sure|no idea|no clue|idk|dunno|(do ?n.?t|do not) (know|get|understand|follow)|confused|lost me|i'?m lost|what do you mean|how is (that|this|it) (related|relevant|connected)|what does (that|this) have to do)\b/) != nil
+        return t.firstMatch(of: /\b(not sure|no idea|no clue|idk|dunno|(do ?n.?t|do not) (know|get|understand|follow)|confused|lost me|i'?m lost|what do you mean(?! by)|how is (that|this|it) (related|relevant|connected)|what does (that|this) have to do)\b/) != nil
     }
 
-    private static func trailing(_ move: Move, in turns: [Turn]) -> Int {
-        turns.reversed().prefix { $0.move == move }.count
+    /// He asks the tutor something real: a clause shaped as a question (\u{201C}is sweating an example?\u{201D}), not a
+    /// guess with a question mark (\u{201C}it pulls it back?\u{201D}), \u{201C}I'm lost\u{201D}, or \u{201C}is that right?\u{201D}.
+    /// Typed casually, a question often has no question mark: \u{201C}or wait, was it the perception delay\u{2026}\u{201D}.
+    static func asks(_ reply: String) -> Bool {
+        guard !stuck(reply) else { return false }
+        // \u{201C}Right?\u{201D} and \u{201C}is that right?\u{201D} only ask for a verdict: struck out, so a real question beside
+        // them still counts.
+        let t = Grounding.normalize(reply)
+            .replacing(/\b(is (that|this|it) (right|correct)|am i (right|correct|close)|right|correct)\s*\?/, with: ".")
+        return t.firstMatch(of: /(^|[.?!,]\s*)((so|or|but|wait|and|um|oh|hmm|ok|okay|then|like)\s+)*(what|why|how|which|where|who|when|is|are|does|do|did|was|were|can|could|would|should|has|have)\b[^.?!]*\?/) != nil
+            || t.firstMatch(of: /\bwait\b[, ]+(or\s+)?(was|is|were|does|did|do) (it|that|this|you|she|he|they)\b/) != nil
+            || t.firstMatch(of: /\bwhat do you mean by\b/) != nil
     }
+
 }
 
 nonisolated extension Grounding {
