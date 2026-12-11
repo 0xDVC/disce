@@ -350,6 +350,93 @@ actor SearchIndex {
         return SearchResults(hits: hits, correction: correction)
     }
 
+    // MARK: Ask's reading of the rest of the book
+
+    /// The longest stretch of one passage Ask is given from elsewhere in the book: about a page.
+    nonisolated static let excerptLength = 1_600
+
+    /// What else in the book bears on a question about a passage, for Ask. `earlier`: up to five passages before
+    /// `from`, which he has read, that best match the question's rarest words (BM25), together at most `most`
+    /// characters, in reading order. `ahead`: the place after `to` where another chapter takes up the question, which
+    /// Ask only points to and never reads to him. Only passages that teach are used (`teaches`).
+    ///
+    /// Tried against Apple's on-device sentence embedding on a 238-page textbook: the words alone found the passage
+    /// a question leaned on every time, and adding meaning only let glossaries and exercises in.
+    func related(to question: String, from: Position, to: Position, chapterKey: Int, most: Int)
+        -> (earlier: [Passage], ahead: Passage?) {
+        // The question's rarest words in this book say what it's about; "the" and "why" say nothing.
+        let key = Set(Self.terms(question).filter { $0.count >= 3 && !Self.common.contains($0) && words[$0] != nil })
+            .sorted { (words[$0]!, $0) < (words[$1]!, $1) }.prefix(8)
+        guard !key.isEmpty else { return ([], nil) }
+        let rows = anyOf(Array(key)).map { passages[$0] }.filter(Self.teaches)
+        var earlier: [Passage] = [], size = 0
+        for p in rows where (p.spine, p.start) < (from.spine, from.offset) {
+            let cut = Self.excerpt(p, around: Array(key))
+            guard size + cut.text.count <= most else { continue }
+            earlier.append(cut)
+            size += cut.text.count
+            if earlier.count == 5 { break }
+        }
+        earlier.sort { ($0.spine, $0.start) < ($1.spine, $1.start) }
+        // Pointing ahead needs at least half the question's words, and two, so a word that recurs everywhere
+        // doesn't send him off.
+        let need = min(key.count, max(2, (key.count + 1) / 2))
+        let ahead = rows.first { p in
+            (p.spine, p.start) > (to.spine, to.offset) && p.chapterKey != chapterKey
+                && Set(Self.terms(p.text)).intersection(key).count >= need
+        }
+        return (earlier, ahead)
+    }
+
+    /// Passages that have any of `terms`, best first (BM25).
+    private func anyOf(_ terms: [String]) -> [Int] {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT rowid FROM p WHERE p MATCH ? ORDER BY rank LIMIT 400", -1, &stmt, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, terms.map { "\"\($0)\"" }.joined(separator: " OR "), -1, Self.transient)
+        var out: [Int] = []
+        while sqlite3_step(stmt) == SQLITE_ROW { out.append(Int(sqlite3_column_int64(stmt, 0))) }
+        return out
+    }
+
+    /// A long passage (a PDF page) cut to about a page around the first of `terms` in it, rarest first, at word
+    /// boundaries. Its start moves with it, so quotes from it are still found at their place in the book.
+    nonisolated static func excerpt(_ p: Passage, around terms: [String]) -> Passage {
+        let text = p.text as NSString
+        guard text.length > excerptLength else { return p }
+        let hit = terms.lazy.map { text.range(of: $0, options: .caseInsensitive).location }.first { $0 != NSNotFound } ?? 0
+        var lo = max(0, min(hit - excerptLength / 3, text.length - excerptLength)), hi = min(text.length, lo + excerptLength)
+        let space = CharacterSet.whitespacesAndNewlines
+        if lo > 0 { let r = text.rangeOfCharacter(from: space, range: NSRange(location: lo, length: hi - lo)); if r.location != NSNotFound { lo = NSMaxRange(r) } }
+        if hi < text.length {
+            let r = text.rangeOfCharacter(from: space, options: .backwards, range: NSRange(location: lo, length: hi - lo))
+            if r.location != NSNotFound { hi = r.location }
+        }
+        return Passage(spine: p.spine, start: p.start + lo, text: text.substring(with: NSRange(location: lo, length: hi - lo)),
+                       chapter: p.chapter, chapterKey: p.chapterKey, page: p.page)
+    }
+
+    /// Whether a passage is the book teaching, worth giving Ask: not the cover, title page or anything else before
+    /// the first chapter, not a preface's thanks, not the contents, index or references, and not a stray running head.
+    nonisolated static func teaches(_ p: Passage) -> Bool {
+        let t = p.chapter.lowercased().trimmingCharacters(in: .whitespaces)
+        let front = ["preface", "foreword", "acknowledg", "contributor", "about the author", "copyright", "dedication",
+                     "praise for", "title page", "cover"].contains { t.hasPrefix($0) }
+        return p.chapterKey >= 0 && !front && !isApparatus(p.chapter) && p.text.count >= 80
+    }
+
+    /// Words a question is made of but isn't about.
+    private nonisolated static let common: Set<String> = [
+        "the", "and", "for", "that", "this", "with", "what", "why", "how", "does", "did", "are", "was", "were", "from",
+        "have", "has", "had", "its", "not", "but", "can", "you", "your", "about", "into", "than", "then", "when",
+        "which", "who", "where", "there", "their", "they", "them", "been", "being", "also", "more", "most", "some",
+        "such", "only", "other", "these", "those", "would", "could", "should", "will", "just", "like", "mean",
+        "means", "here", "doesn", "don", "isn", "way", "very", "one", "all", "any", "each", "same", "say", "says",
+        "said", "get", "use", "used", "make", "made", "it's", "his", "her", "him", "she", "our", "out", "too",
+        "again", "help", "understand", "explain", "still", "thing", "things", "work", "works", "different",
+        "difference", "better", "worse", "idea", "part", "point", "really", "something", "anything", "know",
+    ]
+
     private func match(_ terms: [String], prefix: Bool) -> [(row: Int, marked: String, score: Double)] {
         let q = terms.enumerated().map { i, t in "\"\(t)\"" + (prefix && i == terms.count - 1 ? "*" : "") }.joined(separator: " ")
         var stmt: OpaquePointer?

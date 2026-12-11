@@ -687,8 +687,21 @@ final class ReaderModel {
         talks[h.id, default: []].append(AskTurn(depth: depth, question: q))
         thinking = h.id
         let around = context(h)
+        let outline = outline(at: h.spine)
+        let index = searchIndex()
         Task {
-            let t = await Gateway.shared.ask(depth, question: q, selected: h.text, around: around, before: before)
+            // The rest of the book, found on this Mac: what he has read before the text around his passage, and where
+            // a later chapter takes the question up.
+            var earlier: [Passage] = [], ahead: Passage?
+            if let first = around.first, let last = around.last {
+                let own = around.last { ($0.spine, $0.start) <= (h.spine, h.start) } ?? first
+                (earlier, ahead) = await index.value.related(
+                    to: q + " " + h.text, from: Position(spine: first.spine, offset: first.start),
+                    to: Position(spine: last.spine, offset: last.start), chapterKey: own.chapterKey, most: Grounding.askEarlier)
+            }
+            var t = await Gateway.shared.ask(depth, question: q, selected: h.text, around: around, earlier: earlier,
+                                             outline: outline, before: before)
+            t?.ahead = ahead.map { Signpost(chapter: $0.chapter, spine: $0.spine, offset: $0.start, page: $0.page) }
             thinking = nil
             guard var turns = talks[h.id], !turns.isEmpty else { return }
             turns[turns.count - 1] = t ?? AskTurn(depth: depth, question: q, failed: true)
@@ -698,7 +711,8 @@ final class ReaderModel {
             let retention = await Gateway.shared.config.retention
             logEvent(.asked, at: Position(spine: h.spine, offset: h.start), ref: h.id,
                      ["depth": depth.rawValue, "question": q, "answer": t.answer, "quotes": t.cites.map(\.quote),
-                      "beyond": t.beyond, "model": Gateway.Tier.live.model, "retention": retention])
+                      "beyond": t.beyond, "earlier": earlier.map(Gateway.place), "ahead": t.ahead?.chapter ?? "",
+                      "model": Gateway.Tier.live.model, "retention": retention])
         }
     }
 
@@ -723,6 +737,32 @@ final class ReaderModel {
     func go(_ cite: Cite) {
         openMark = nil
         go(place: Position(spine: cite.spine, offset: cite.offset), spot: cite.quote)
+    }
+
+    /// Goes to where a later chapter takes his question up.
+    func go(_ ahead: Signpost) {
+        openMark = nil
+        go(place: Position(spine: ahead.spine, offset: ahead.offset))
+    }
+
+    /// The book's chapters, one a line, the one holding `spine` marked with >: its shape, for Ask. A long contents
+    /// keeps the chapters nearest that one.
+    private func outline(at spine: Int) -> String {
+        let top = contents.map(\.depth).min()
+        let chapters = contents.filter { $0.depth == top && !SearchIndex.isApparatus($0.title) }
+        guard chapters.count > 1 else { return "" }
+        let here = chapters.lastIndex { $0.spine <= spine } ?? 0
+        func line(_ i: Int) -> String {
+            (i == here ? "> " : "  ") + (chapters[i].number.map { "\($0). " } ?? "") + chapters[i].title
+        }
+        var lo = here, hi = here, size = line(here).count
+        while true {
+            let grew = size
+            if hi + 1 < chapters.count, size + line(hi + 1).count < Grounding.askOutline { hi += 1; size += line(hi).count + 1 }
+            if lo > 0, size + line(lo - 1).count < Grounding.askOutline { lo -= 1; size += line(lo).count + 1 }
+            if size == grew { break }
+        }
+        return (lo...hi).map(line).joined(separator: "\n")
     }
 
     /// The book around a passage, all Ask sends: the paragraphs of its own chapter file nearest it, or for a PDF the

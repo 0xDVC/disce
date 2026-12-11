@@ -35,6 +35,30 @@ private let answer = "It sends less after something gets lost, like halving how 
 private let confirmed = ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr")
 
 struct GatewayTests {
+    @Test func `Ask can answer from a chapter he read earlier, and its link says which chapter`() async throws {
+        let read = "A cache keeps recent data close to the processor, so most reads never reach main memory."
+        let earlier = Passage(spine: 2, start: 40, text: read, chapter: "Caches", chapterKey: 2, page: "40")
+        let here = Passage(spine: 7, start: 0, text: passage, chapter: "Congestion", chapterKey: 7, page: "263")
+        let f = Fake(org: "org-zdr", reply: [
+            "answer": "Not quite: as the chapter on caches put it, \u{201C}most reads never reach main memory\u{201D}, while the window \u{201C}limits how much unacknowledged data\u{201D} is out.",
+            "quotes": ["most reads never reach main memory", "limits how much unacknowledged data"], "beyond": "",
+        ])
+        let t = try #require(await Gateway(config: confirmed, transport: f).ask(
+            .question, question: "Is the window like a cache?", selected: "halves its congestion window", around: [here],
+            earlier: [earlier], outline: "  1. Caches\n> 2. Congestion", before: []))
+        // The earlier quote goes back to its own page and names its chapter; the nearby one needs no name.
+        #expect(t.cites == [
+            Cite(quote: "most reads never reach main memory", spine: 2, offset: 40 + (read as NSString).range(of: "most reads").location,
+                 page: "40", chapter: "Caches"),
+            Cite(quote: "limits how much unacknowledged data", spine: 7, offset: (passage as NSString).range(of: "limits how").location,
+                 page: "263", chapter: nil),
+        ])
+        let sent = try json(#require(await f.lastBody))
+        let text = (sent["messages"] as? [[String: Any]])?.first?["content"] as? String ?? ""
+        #expect(text.contains("EARLIER IN THE BOOK (he has read these):\n[Caches \u{00B7} page 40]\n" + read))
+        #expect(text.contains("> 2. Congestion"))
+    }
+
     @Test func `a short answer gets one narrower question, never the book's words or two questions`() async throws {
         let ok = Fake(org: "org-zdr", reply: ["say": "When something gets lost, what does the sender change about how much it has out?", "quote": ""])
         let t = try #require(await Gateway(config: confirmed, transport: ok).tutor(.narrower, concept: "Congestion window",
