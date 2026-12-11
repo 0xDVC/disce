@@ -135,6 +135,8 @@ final class Practice {
                 // Whether his reply got him closer: where he struggled productively, and where he stalled, and why.
                 if let c = t.closer { m["closer"] = c }
                 if let why = t.why { m["why"] = why }
+                // What he flagged it for: his own label for the move, against which the eval's judge is checked.
+                if let flag = t.flag { m["flag"] = flag.rawValue }
                 // Each phrase, its term, his wrong tries, and whether he named it or was given it.
                 if !t.glosses.isEmpty {
                     m["glosses"] = t.glosses.map { ["phrase": $0.phrase, "term": $0.term, "tried": $0.tried, "given": $0.given] as [String: Any] }
