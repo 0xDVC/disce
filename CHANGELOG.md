@@ -24,6 +24,8 @@ Unreleased to the version and date, and copy that section into the update's note
 ### Fixed
 - Turning a page, by swipe, key or click, moves the Contents marker while the new page slides in, not a moment
   after it has stopped.
+- Swiping the library's shelf reaches every book you're reading, including one that joined the shelf after the
+  library opened.
 
 ## [0.2] - 2026-12-11
 
