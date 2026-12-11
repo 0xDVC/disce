@@ -10,6 +10,11 @@
 # With one, set these and the DMG is also notarised and stapled, so it opens anywhere without a warning:
 #   DEVELOPER_ID="Developer ID Application: Neil Ohene (TEAMID)"
 #   NOTARY_PROFILE=disce   # saved once with: xcrun notarytool store-credentials disce --key … --key-id … --issuer …
+#
+# Updates: with DISCE_SPARKLE_KEY set (the private half of the update key, the Amp secret of that name), the DMG is
+# also signed for Sparkle and added to $UPDATES/appcast.xml, the feed every copy of Disce checks once a day.
+# UPDATES defaults to build/updates; point it at a clone of 0xDVC/disce-releases, then commit and push it.
+# Notes for a version go beside its DMG as Disce-<version>.md, and Sparkle shows them in the update window.
 set -euo pipefail
 
 version=${1:?usage: scripts/release.sh <version> <build number>}
@@ -30,7 +35,7 @@ fi
 
 echo "Archiving Disce $version ($build)"
 xcodebuild archive -quiet -scheme Disce -configuration Release -destination 'generic/platform=macOS' \
-  -archivePath $out/Disce.xcarchive \
+  -archivePath $out/Disce.xcarchive -clonedSourcePackagesDirPath $root/build/packages \
   MARKETING_VERSION=$version CURRENT_PROJECT_VERSION=$build \
   DISCE_ANTHROPIC_KEY= DISCE_ZERO_RETENTION_ORG= DISCE_ALLOW_30_DAY_RETENTION=YES \
   $signing "${@:3}"
@@ -55,5 +60,17 @@ if [[ -n ${DEVELOPER_ID:-} ]]; then
   spctl --assess --type open --context context:primary-signature --verbose $dmg
 else
   echo "Signed ad hoc: opens on your Macs; others need a Developer ID build."
+fi
+
+if [[ -n ${DISCE_SPARKLE_KEY:-} ]]; then
+  updates=${UPDATES:-$root/build/updates}
+  mkdir -p $updates
+  cp $dmg $updates/
+  echo "Adding $version ($build) to $updates/appcast.xml"
+  print -rn -- $DISCE_SPARKLE_KEY | $root/build/packages/artifacts/sparkle/Sparkle/bin/generate_appcast \
+    --ed-key-file - --download-url-prefix "${DOWNLOAD_PREFIX:-https://raw.githubusercontent.com/0xDVC/disce-releases/main/}" \
+    --embed-release-notes $updates
+else
+  echo "No DISCE_SPARKLE_KEY: the DMG isn't in the update feed."
 fi
 echo "Done: $dmg"

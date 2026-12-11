@@ -4,6 +4,10 @@ options:
   deploymentTarget:
     macOS: "26.0"
   createIntermediateGroups: true
+packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: 2.10.1
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -20,6 +24,8 @@ targets:
     platform: macOS
     sources:
       - path: Disce
+    dependencies:
+      - package: Sparkle
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.neilohene.disce
@@ -40,6 +46,12 @@ targets:
         DisceAnthropicKey: $(DISCE_ANTHROPIC_KEY)
         DisceZeroRetentionOrg: $(DISCE_ZERO_RETENTION_ORG)
         DisceAllowThirtyDayRetention: $(DISCE_ALLOW_30_DAY_RETENTION)
+        # Sparkle: where updates are announced, the key their signatures must match, and checks once a day without
+        # asking first. The installer runs as Sparkle's own service, since a sandboxed app can't replace itself.
+        SUFeedURL: $(DISCE_FEED_URL)
+        SUPublicEDKey: $(DISCE_SPARKLE_PUBLIC_KEY)
+        SUEnableAutomaticChecks: true
+        SUEnableInstallerLauncherService: true
         CFBundleDocumentTypes:
           - CFBundleTypeName: EPUB Book
             CFBundleTypeRole: Viewer
