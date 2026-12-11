@@ -1341,11 +1341,16 @@ struct FigureZoom: View {
     let size: CGSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// As large as the window allows, up to twice the image's own size, centred with room for the caption.
+    /// Centred with room for the caption, at twice the image's own size or as large as the window allows if that is
+    /// less. A figure sharp at any size that is a thumbnail's size on the page or more (100 points across) fills the
+    /// window; one of 40 points or less, an icon, still opens at twice its size, and one between opens part of the
+    /// way from that to the window, so figures of like size open alike.
     private var target: CGRect {
         let w = max(figure.image.size.width, 1), h = max(figure.image.size.height, 1)
         let captionRoom: CGFloat = figure.caption.isEmpty ? 0 : 64
-        let scale = min((size.width - 96) / w, (size.height - 96 - captionRoom) / h, 2)
+        let fit = min((size.width - 96) / w, (size.height - 96 - captionRoom) / h)
+        let reasonable = figure.scalable ? min(max((max(w, h) - 40) / 60, 0), 1) : 0
+        let scale = fit > 2 ? 2 + (fit - 2) * reasonable : fit
         let fw = w * scale, fh = h * scale
         return CGRect(x: (size.width - fw) / 2, y: (size.height - fh - captionRoom) / 2, width: fw, height: fh)
     }

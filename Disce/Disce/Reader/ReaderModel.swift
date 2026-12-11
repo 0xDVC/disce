@@ -61,6 +61,9 @@ struct Figure: Identifiable, Equatable {
     let image: NSImage
     let caption: String
     let from: CGRect
+    /// Sharp at any size, as a PDF's drawing is; a picture, a book's own or a photo set into a PDF, blurs past twice
+    /// its size.
+    var scalable = false
     static func == (a: Figure, b: Figure) -> Bool { a.id == b.id }
 }
 
@@ -1267,9 +1270,10 @@ final class ReaderModel {
         return v.isFlipped ? r : CGRect(x: r.minX, y: v.bounds.height - r.maxY, width: r.width, height: r.height)
     }
 
-    /// The figure under a point on a PDF page (`PDFFigures`), with its caption, drawn as the page shows them and
-    /// sharp at twice their size on screen. The caption comes as printed: a PDF's text for one can lose its numbers
-    /// and symbols to the font (\u{201C}Figure 1.1\u{201D} reads back as \u{201C}Fig63e .\u{201D}).
+    /// The figure under a point on a PDF page (`PDFFigures`), with its caption, drawn as the page shows them: a
+    /// drawing sharp as large as the screen, a photo or screenshot at twice its size, past which it would blur. The
+    /// caption comes as printed: a PDF's text for one can lose its numbers and symbols to the font
+    /// (\u{201C}Figure 1.1\u{201D} reads back as \u{201C}Fig63e .\u{201D}).
     private func pdfFigure(at p: NSPoint) -> Figure? {
         guard let v = pdfView, let page = v.page(for: p, nearest: false),
               case let at = v.convert(p, to: page),
@@ -1278,7 +1282,16 @@ final class ReaderModel {
         let area = f.area.union(f.captionArea.insetBy(dx: -3, dy: -3)).intersection(crop)
         let from = pdfRect(area, on: page)
         guard area.width > 0, area.height > 0, from.width > 0 else { return nil }
-        let wanted = from.width / area.width * 2 * (v.window?.backingScaleFactor ?? 2)
+        // A photo is one picture over most of the figure; a drawing can be made of little ones, as a chessboard's
+        // squares are in some books, and stays a drawing.
+        let photo = PDFFigures.pictures(on: page).map { r in
+            let o = r.intersection(f.area)
+            return o.isNull ? 0 : o.width * o.height
+        }.max() ?? 0
+        let scalable = photo < f.area.width * f.area.height * 0.5
+        let screen = v.window?.screen?.frame.size ?? CGSize(width: 1512, height: 982)
+        let fill = scalable ? min(screen.width / area.width, screen.height / area.height) : 0
+        let wanted = max(fill, from.width / area.width * 2) * (v.window?.backingScaleFactor ?? 2)
         let scale = min(wanted, (40_000_000 / (area.width * area.height)).squareRoot())
         let w = Int((area.width * scale).rounded(.up)), h = Int((area.height * scale).rounded(.up))
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
@@ -1296,7 +1309,7 @@ final class ReaderModel {
         // A themed page tints what it draws, so the figure opens in the colours it has on the page.
         page.draw(with: .cropBox, to: ctx)
         guard let image = ctx.makeImage() else { return nil }
-        return Figure(image: NSImage(cgImage: image, size: from.size), caption: "", from: from)
+        return Figure(image: NSImage(cgImage: image, size: from.size), caption: "", from: from, scalable: scalable)
     }
 
     /// Draws every highlight as a PDF highlight, one per line, in the same tints the EPUB page uses.

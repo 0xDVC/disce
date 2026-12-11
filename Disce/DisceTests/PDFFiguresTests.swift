@@ -20,6 +20,29 @@ private func pdfPage(_ draw: (CGContext, (String, CGFloat, CGRect) -> Void) -> V
     return PDFDocument(data: data as Data)!.page(at: 0)!
 }
 
+/// A 400 by 600 point PDF page whose drawing is `content`, written out by hand so it can place things in steps, as
+/// books' PDFs do and Core Graphics doesn't: with a one-pixel photo named /P, and a form /F that draws it at [5 5].
+private func handwrittenPage(_ content: String) -> PDFPage {
+    func stream(_ dict: String, _ body: String) -> String { "<< \(dict) /Length \(body.utf8.count) >>\nstream\n\(body)\nendstream" }
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 600] /Resources << /XObject << /P 5 0 R /F 6 0 R >> >> /Contents 4 0 R >>",
+        stream("", content),
+        stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", "0"),
+        stream("/Type /XObject /Subtype /Form /BBox [0 0 1 1] /Matrix [1 0 0 1 5 5] /Resources << /XObject << /P 5 0 R >> >>", "/P Do"),
+    ]
+    var pdf = "%PDF-1.4\n", offsets: [Int] = []
+    for (i, o) in objects.enumerated() {
+        offsets.append(pdf.utf8.count)
+        pdf += "\(i + 1) 0 obj\n\(o)\nendobj\n"
+    }
+    let xref = pdf.utf8.count
+    pdf += "xref\n0 \(objects.count + 1)\n0000000000 65535 f \n" + offsets.map { String(format: "%010ld 00000 n \n", $0) }.joined()
+    pdf += "trailer\n<< /Size \(objects.count + 1) /Root 1 0 R >>\nstartxref\n\(xref)\n%%EOF\n"
+    return PDFDocument(data: Data(pdf.utf8))!.page(at: 0)!
+}
+
 private let prose = String(repeating: "The stock rises while the inflow is larger than the outflow and falls when it is smaller. ", count: 5)
 
 /// A stock and its flows, drawn as a box with a line through it and labelled "Stock".
@@ -69,5 +92,18 @@ struct PDFFiguresTests {
         // The label beside the drawing is part of it.
         let label = page.selection(for: CGRect(x: 300, y: 362, width: 60, height: 14))!.bounds(for: page)
         #expect(f.area.contains(label))
+    }
+
+    @Test func `a photo set into the page is found where it is printed, inside a form too, and a drawing is not`() throws {
+        let page = handwrittenPage("""
+            10 10 m 100 100 l S
+            q 2 0 0 1 200 450 cm q 40 0 0 60 10 20 cm /P Do Q Q
+            q 1 0 0 1 100 100 cm 30 0 0 30 0 0 cm /F Do Q
+            """)
+        let pictures = PDFFigures.pictures(on: page)
+        try #require(pictures.count == 2)
+        func near(_ a: CGRect, _ b: CGRect) -> Bool { [a.minX - b.minX, a.minY - b.minY, a.width - b.width, a.height - b.height].allSatisfy { abs($0) < 0.5 } }
+        #expect(near(pictures[0], CGRect(x: 220, y: 470, width: 80, height: 60)))
+        #expect(near(pictures[1], CGRect(x: 250, y: 250, width: 30, height: 30)))
     }
 }
