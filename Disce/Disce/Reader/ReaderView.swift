@@ -494,7 +494,9 @@ struct PageArea: View {
                 }
                 .padding(.horizontal, side)
                 .padding(.top, paged ? max(0, bar - 4) : 0)
-                .padding(.bottom, paged ? 30 : 0)
+                // PDFKit sets a two-page spread on its view's bottom edge with nothing under it, where it would stand
+                // on the window's rounded edge and look cut off; lifted, it keeps a few points of paper below.
+                .padding(.bottom, paged ? 30 : model.pdf != nil && model.settings.layout == .two ? 12 : 0)
 
                 if model.settings.layout == .scroll {
                     // Solid under the buttons so no line shows through them, then a short fade into the page.
