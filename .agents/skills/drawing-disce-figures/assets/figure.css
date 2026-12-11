@@ -106,6 +106,8 @@ button, input { font: inherit; color: inherit; }
 .fig-choice[aria-checked='true'] { background: var(--fill-hover); }
 .fig-choice[aria-checked='true']:disabled { background: var(--fill); }
 .fig-choice[aria-checked='true']::before { box-shadow: inset 0 0 0 4.5px var(--ink); }
+.fig-choice.fig-tried { color: var(--ink-3); background: transparent; box-shadow: inset 0 0 0 1px var(--fill-press); transition: color 200ms var(--ease), background-color 200ms var(--ease); }
+.fig-choice.fig-tried::before { box-shadow: inset 0 0 0 1.5px var(--fill-press); }
 @media (hover: hover) { .fig-choice:not(:disabled):hover { background: var(--fill-hover); } }
 .fig-choice:not(:disabled):active { transform: scale(0.98); background: var(--fill-press); }
 
@@ -134,7 +136,9 @@ button, input { font: inherit; color: inherit; }
 
 .fig-enter { animation: fig-rise 260ms var(--ease) both; }
 @keyframes fig-rise { from { opacity: 0; transform: translateY(4px); } }
+.fig-cut { animation: fig-fade 240ms var(--ease) both; }
+@keyframes fig-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-	.fig-enter { animation: none; }
+	.fig-enter, .fig-cut { animation: none; }
 	.fig-caption, .fig-choice, .fig-choice::before, .fig-btn { transition: none; }
 }

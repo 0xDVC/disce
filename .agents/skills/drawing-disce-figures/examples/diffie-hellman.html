@@ -44,13 +44,18 @@
 			source: 'Kurose and Ross · Section 8.2.2 · Problem P9',
 			title: 'Diffie-Hellman key exchange',
 			width: 440,
-			prompt: 'Trudy copies everything that crosses the network: p, g, T<sub>A</sub> and T<sub>B</sub>. What else does she need to work out Alice and Bob’s key?',
+			prompt: 'Trudy has copied p, g, T<sub>A</sub> and T<sub>B</sub>. What else does she need to work out the key Alice and Bob will share?',
 			choices: [
 				'Nothing more: she can work it out from what she copied',
 				'One of their secret numbers, S<sub>A</sub> or S<sub>B</sub>',
 				'Both secret numbers, S<sub>A</sub> and S<sub>B</sub>',
 			],
 			right: 1,
+			hint: [
+				'Each of them makes the key from the value they received and a number they kept to themselves. Did either of those numbers cross the network?',
+				null,
+				'Alice makes the key without ever learning S<sub>B</sub>. How many secret numbers does it take to make it, then?',
+			],
 			why: [
 				'Alice makes the key from T<sub>B</sub> and her own secret, and Bob from T<sub>A</sub> and his. Neither secret crossed the network.',
 				'With S<sub>A</sub> she can do exactly what Alice does, raising T<sub>B</sub> to it mod p; with S<sub>B</sub>, what Bob does.',
@@ -59,7 +64,7 @@
 			lesson: `The plainest way back from T<sub>A</sub> to a secret is to try exponents until g to that power mod p gives T<sub>A</sub>: with p = ${p}, at most ${p - 2} tries. Real systems use a p over 600 digits long, where every known method, even far cleverer ones than trying them all, is hopelessly slow.`,
 			quote: 'Diffie-Hellman is not as versatile as RSA in that it cannot be used to encrypt messages of arbitrary length; it can be used, however, to establish a symmetric session key, which is in turn used to encrypt messages.',
 			page: 624,
-			ask: { t: 0, say: 'Alice and Bob have never met and share no secret. Everything they send crosses the network, and Trudy copies all of it.' },
+			ask: { t: 3, say: 'Alice and Bob agreed on p and g in the open, then each kept a secret number and sent g to that power, mod p. Trudy copied all four numbers that crossed the network.' },
 			stepMs: 1500,
 			try: { label: 'Alice’s secret number', min: 1, max: p - 2, step: 1, value: 6, out: (v) => `${v}` },
 

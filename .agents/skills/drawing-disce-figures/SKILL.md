@@ -5,7 +5,7 @@ description: "Draws Disce's Show Me figures: interactive explainers that turn on
 
 # Drawing Disce figures
 
-A Show Me figure is one mechanism from the section the reader just finished, built as a small machine they can work. The reader sees the setting, predicts what happens in a case the book didn't work through, then watches the model play it out or steps through it, reads why their answer was right or wrong with the book's own sentence, and changes one value to see what moves. Seeing a mechanism work is the point, so the drawing has to read as the real thing at a glance, and everything around it has to stay quiet.
+A Show Me figure is one mechanism from the section the reader just finished, built as a small machine they can work. The reader sees the setting, predicts what happens in a case the book didn't work through (with a hint and one more try if the first answer is wrong), then watches the model play it out or steps through it, reads why their answer was right or wrong with the book's own sentence, and changes one value to see what moves. Seeing a mechanism work is the point, so the drawing has to read as the real thing at a glance, and everything around it has to stay quiet.
 
 The first Kurose figures were rejected as vibecoded: labelled boxes, coral on everything, text all over the drawing, and a different quiz form under each one. A second pass was still too noisy: two readouts, a big verdict heading, answers left on screen after they stopped mattering, and a say-back box nobody would read. This skill and its kit exist so neither happens again. Use the kit; don't write a figure's page from scratch.
 
@@ -16,7 +16,7 @@ Build a figure where the text describes something that changes: a mechanism, a p
 Choose the shape from the mechanism:
 
 - **Timed** (`holds`), when the idea is continuous change over time: cars on a road, a queue filling. The model runs at its own speed and pauses on the two or three moments that matter. Reference: `examples/caravan.html`.
-- **Stepped** (`steps`), when the idea is a sequence of discrete moves: a key exchange, a handshake, a packet gaining headers. The reader moves through it with Next and Back or the arrow keys, at their own pace, and each step eases in. A mechanism the reader paces beats one that plays by itself. Reference: `examples/diffie-hellman.html`.
+- **Stepped** (`steps`), when the idea is a sequence of discrete moves: a key exchange, a handshake, a packet gaining headers. The reader moves through it with Next and Back or the arrow keys, at their own pace, and each step eases in. A mechanism the reader paces beats one that plays by itself. References: `examples/diffie-hellman.html`, and `examples/two-d-parity.html`, which opens on the flaw (one parity bit can't say which bit flipped).
 
 **Never do the book's exercises for the reader.** When the book sets a problem on the mechanism, the figure uses other numbers: P9 asks for p = 11 and g = 2 by hand, so the Diffie-Hellman figure uses p = 23 and g = 5.
 
@@ -28,18 +28,19 @@ Choose the shape from the mechanism:
 
 - `assets/figure.css` is the panel: Disce's type (New York serif for the title, the question and the book's sentence; SF for the rest), the reader's five themes (`paper`, `sepia`, `paper-dark`, `sepia-dark`, `night` on `<html data-theme>`, with the values of `ReaderSettings.Theme`), soft-fill choices with a radio dot, capsule buttons, and the drawing's tones. Every colour a figure uses is one of its tokens.
 - `assets/figure.js` is the runtime. `DisceFigure.mount(element, figure)` builds the whole panel and runs ask, then run, then done. A figure supplies its model, its drawing and its words; it never builds controls.
-- `assets/parts.js` is the parts library, `DisceParts`. Elevation parts, seen from the front and a little above: `laptop`, `router` (the book's puck with crossing arrows), `server`, `linkSwitch`, `box`, `cylinder`, `cable`, `halo`. Plan parts, seen from above: `roadPath`, `carTop`, `kioskTop`, `stopLine`, with `fadeMask` for anything that runs off the stage. `chip` is a value the mechanism carries, such as a key or a header, written in the book's notation (`'SA'` draws S with a subscript A). Each takes a tone: `struct` for the setting, `body` for the subject, `lit` for the one part to watch.
+- `assets/parts.js` is the parts library, `DisceParts`. Elevation parts, seen from the front and a little above: `laptop`, `router` (the book's puck with crossing arrows), `server`, `linkSwitch`, `box`, `cylinder`, `cable`, `halo`. Plan parts, seen from above: `roadPath`, `carTop`, `kioskTop`, `stopLine`, with `fadeMask` for anything that runs off the stage. `chip` is a value the mechanism carries, such as a key or a header, written in the book's notation (`'SA'` draws S with a subscript A). `bit` is one bit as a tile, which turns over like a card as its `flip` goes from 0 to 1. Each takes a tone: `struct` for the setting, `body` for the subject, `lit` for the one part to watch.
 - `examples/parts.html` shows every part in every tone; open it with `?theme=night` for the dark side.
 
 When a figure needs an object the library lacks, add it to `parts.js` in the same style (tokens only, a top lighter than the face, a soft shadow, 0.6 to 0.75 px edges) and add it to `parts.html`, so the next figure can use it.
 
 ## The figure object
 
-`mount` reads these fields. The two examples set every one between them.
+`mount` reads these fields. The examples set every one between them.
 
 - `source` (`'Kurose and Ross · Section 1.4.1 · Figure 1.17'`), `title`, and `width`, the design width in drawing units. Below it the drawing scales down whole instead of rearranging.
-- `ask: { t, say }`: the model time to show before the question, and the caption naming the setting.
+- `ask: { t, say }`: the model time to show with the question, and the caption naming the setting. **The drawing shows everything the question names**, because the reader can't reason about a value they can't see: the Diffie-Hellman figure asks at the end of step 3, with the four values Trudy copied on screen, and the parity figure asks over the finished grid. The run then starts from the beginning, and the stage fades back to it.
 - `prompt`: one question about a case the book didn't work through. `choices`: three answers, where the wrong ones are the mistakes readers really make. `right`: the index of the right one.
+- `hint`: one per choice, `null` for the right one. A wrong first answer gets its hint after **Not quite.**, before anything runs, and one more pick. The hint is a question that points at the part of the drawing, or the step of the reasoning, that the wrong answer misses, and never names the right answer: "Alice makes the key without ever learning S<sub>B</sub>. How many secret numbers does it take to make it, then?"
 - `why`: one explanation per choice, in terms of the model, without the verdict word (the runtime writes **Right.** or **Not quite.**). `lesson`: the sentence that names the book's terms.
 - `quote` and `page`: the book's own sentence and its printed page number.
 - Timed: `runSay`, `speed` (model units per second), `holds` (`[{ at, ms, say }]`), `t1()` (when the run ends) and an optional `onRun()`. `speed` and `holds` may be getters when they depend on the slider.
@@ -47,7 +48,7 @@ When a figure needs an object the library lacks, add it to `parts.js` in the sam
 - `doneT()` and `doneSay()`: the final frame and its caption, recomputed whenever the slider moves.
 - `try: { label, min, max, step, value, out(v), set(v) }`: the one value the reader changes afterwards. Each run resets it to `value`.
 - `meter(t, phase, moving)` and `meterAt(w)`: the one live number, such as the clock, placed in an empty part of the drawing. Show tenths while `moving` and a whole value when stopped. Leave both out when the captions carry the numbers, as in a stepped figure.
-- `marks(w)`: at most three short names beside parts, such as "First booth" or "Alice", as `{ x, y, text, align, v }` in drawing units.
+- `marks(w, t, phase)`: at most three short names beside parts, such as "First booth" or "Alice", as `{ x, y, text, align, v, a }` in drawing units. `a`, from 0 to 1, fades a mark in and out with its part, as the parity figure's "Parity bit" goes when the line folds into a grid.
 - `draw(w, t, phase)` returns `{ h, svg }`: the whole drawing for model time `t`, as SVG markup built from `DisceParts`.
 
 ## Drawing rules
@@ -66,7 +67,8 @@ The runtime already does each of these; don't undo them in a figure.
 
 - One readout. The caption says what the meter would say twice, so the meter carries one number and nothing else.
 - Four type styles: the serif title, serif reading text (the question and the book's sentence), body text, and small text for names and numbers.
-- Once answered, only the chosen answer stays, with a filled radio dot. The other choices go, and no choice is ever filled black.
+- A wrong first answer greys out in place, its hint eases in under the choices, and the other two stay open. Only one more pick, because with three choices a third would be forced, not reasoned.
+- Once the question is settled, only the final answer stays, with a filled radio dot. The other choices go, and no choice is ever filled black. Nothing offers to answer again after the verdict, since the answer is on screen; practice asks it again days later, when answering it means remembering it.
 - The verdict is the bold first words of the explanation, not a heading.
 - The slider sits right under the drawing and its caption, because that's what it changes.
 - No say-back box or second question. The figure's one question is its check; saying it back happens in practice, where the answer is kept.

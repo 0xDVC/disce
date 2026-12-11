@@ -24,6 +24,11 @@
 			prompt: 'Now the cars drive at 1,000 km/h, and the booth takes a minute per car. When the first car reaches the next booth, where is the last car?',
 			choices: ['Right behind it: the caravan travels together', 'Still waiting at the first booth', 'Halfway down the road'],
 			right: 1,
+			hint: [
+				'Ten cars at a minute each keep the booth busy for 10 minutes. How long does the 100 km drive take at 1,000 km/h?',
+				null,
+				'A car only leaves the booth once it has been served. When is the last car served, and when does the first one reach the next booth?',
+			],
 			why: [
 				'A caravan travels together only when the drive takes much longer than the booth. Here the ten cars need 10 minutes at the booth and only 6 on the road.',
 				'Ten cars now need 10 minutes at the booth, longer than the 6-minute drive, so the first car arrives while the last is still waiting.',

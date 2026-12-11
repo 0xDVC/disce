@@ -156,5 +156,20 @@
 			`<text x="0" y="4" text-anchor="middle" fill="${ink}">${label}</text></g>`
 	}
 
-	window.DisceParts = { defs, halo, box, cylinder, laptop, router, server, linkSwitch, cable, roadPath, fadeMask, carTop, kioskTop, stopLine, chip }
+	// A bit, as a tile s across centred at (cx, cy), with its value on it and a lighter strip along its top edge. flip,
+	// from 0 to 1, turns it over like a card: it narrows to an edge and comes back showing the other value. a eases it in.
+	function bit(cx, cy, s, value, t = 'struct', flip = 0, a = 1) {
+		if (a <= 0) return ''
+		const c = tone(t)
+		const shown = flip >= 0.5 ? 1 - value : value
+		const k = 0.9 + 0.1 * a, sy = Math.max(0.04, Math.abs(Math.cos(Math.PI * flip)))
+		const ink = t === 'lit' ? 'var(--on-lit)' : t === 'body' ? 'var(--on-body)' : 'var(--ink)'
+		const h = s / 2, r = s * 0.2
+		return `<g transform="translate(${r2(cx)} ${r2(cy)}) scale(${r2(k)} ${r2(k * sy)})" opacity="${r2(a)}" filter="url(#fig-drop)">` +
+			`<rect x="${r2(-h)}" y="${r2(-h)}" width="${r2(s)}" height="${r2(s)}" rx="${r2(r)}" fill="${c.face}" stroke="${c.edge}" stroke-width="0.6"/>` +
+			`<path d="M${r2(-h + r)} ${r2(-h + 0.9)}H${r2(h - r)}" stroke="${c.top}" stroke-width="1.2" stroke-linecap="round"/>` +
+			`<text x="0" y="0" dy="0.35em" text-anchor="middle" style="font-size:${r2(s * 0.5)}px" fill="${ink}">${shown}</text></g>`
+	}
+
+	window.DisceParts = { defs, halo, box, cylinder, laptop, router, server, linkSwitch, cable, roadPath, fadeMask, carTop, kioskTop, stopLine, chip, bit }
 })()

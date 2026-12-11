@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two-dimensional parity</title>
+<link rel="stylesheet" href="../assets/figure.css">
+<script src="../assets/parts.js"></script>
+<script src="../assets/figure.js"></script>
+</head>
+<body>
+<article id="figure"></article>
+<script>
+	{
+		const P = DisceParts
+		const clamp = (x) => Math.max(0, Math.min(1, x))
+		const ease = (x) => x * x * (3 - 2 * x)
+		const lerp = (a, b, f) => a + (b - a) * f
+		// How far t is through [a, b], from 0 to 1.
+		const seg = (t, a, b) => clamp((t - a) / (b - a))
+		const ones = (bits) => bits.reduce((a, b) => a + b, 0)
+
+		// Section 6.2.1. The flaw first: Figure 6.4's 16 bits with one even-parity bit, where a flip is caught but not
+		// found. Then the same bits folded four by four, as in Figure 6.5, with a parity bit ending each row, a row of
+		// column parities, and the corner bit over those. P1 asks for the parity bits of 1110 0110 1001 0101 by hand
+		// and P2 for a double-bit error, so this uses Figure 6.4's bits and flips one bit at a time.
+		const D = [0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 0, 1, 1]
+		const N = 4
+		// The frame as sent, N + 1 rows of N + 1: every row and every column, parity bits included, has an even count.
+		const frame = []
+		for (let r = 0; r < N; r++) {
+			const row = D.slice(r * N, r * N + N)
+			frame.push([...row, ones(row) % 2])
+		}
+		frame.push(frame[0].map((_, c) => ones(frame.map((row) => row[c])) % 2))
+		// What the receiver finds when bit (r, c) flipped: which rows and which columns now have an odd count.
+		function received(f) {
+			const g = frame.map((row) => row.slice())
+			g[f.r][f.c] ^= 1
+			const all = [...Array(N + 1).keys()]
+			return {
+				g,
+				rows: all.filter((i) => ones(g[i]) % 2),
+				cols: all.filter((j) => ones(g.map((row) => row[j])) % 2),
+			}
+		}
+		const X = { r: 2, c: 1 } // the data bit the steps flip
+		const at = (v) => ({ r: Math.floor(v / (N + 1)), c: v % (N + 1) })
+		const same = (a, b) => a.r === b.r && a.c === b.c
+		const named = ({ r, c }) =>
+			r < N && c < N ? `Row ${r + 1}, column ${c + 1}` : r < N ? `Row ${r + 1}’s parity bit` : c < N ? `Column ${c + 1}’s parity bit` : 'The corner bit'
+
+		const fig = {
+			source: 'Kurose and Ross · Section 6.2.1 · Figure 6.5',
+			title: 'Two-dimensional parity',
+			width: 400,
+			prompt: 'If the bit that flips on the way is the parity bit at the end of row 2, what does the receiver find?',
+			choices: [
+				'Nothing odd: the checks are over the data, so a parity bit can flip unseen',
+				'Only row 2 is odd, so it knows the error is in row 2 but not which bit',
+				'Row 2 is odd and so is the column of row parities, crossing at that bit',
+			],
+			right: 2,
+			hint: [
+				'The receiver counts each row whole, its last bit included. What does a flip at the end of row 2 do to that row’s count?',
+				'The row parities sit in a column of their own, at the right. Which bit keeps that column’s count even?',
+				null,
+			],
+			why: [
+				'Every row is counted whole, its parity bit included, so row 2 goes odd. The column of row parities goes odd too, and the two cross at the bit that flipped.',
+				'The column of row parities is checked as well: the corner bit keeps its count even. It goes odd when row 2’s parity bit flips, and crosses row 2 at that bit.',
+				'The corner bit keeps the column of row parities even, so it goes odd too, and crosses row 2 at the parity bit. The receiver fixes that bit, and the data was never wrong.',
+			],
+			lesson: 'The corner, the last of the i + j + 1 parity bits, checks the others, so the receiver can find and fix any single flip without asking for the frame again: forward error correction, or FEC.',
+			quote: 'Although our discussion has focused on the original d bits of information, a single error in the parity bits themselves is also detectable and correctable.',
+			page: 457,
+			ask: { t: 2, say: `Figure 6.4’s ${D.length} bits, folded four by four as in Figure 6.5. Every row and every column, its parity bit included, has an even number of ones, and the corner bit keeps the parity bits even too.` },
+			try: { label: 'Which bit flips', min: 0, max: (N + 1) * (N + 1) - 1, step: 1, value: 1 * (N + 1) + N, out: (v) => named(at(v)) },
+
+			get steps() {
+				const one = ones(D) - D[X.r * N + X.c] + (1 - D[X.r * N + X.c]) + (ones(D) % 2)
+				const x = received(X), R = x.rows[0], C = x.cols[0]
+				return [
+					{ say: `First, the plain way, as in Figure 6.4: one parity bit for all ${D.length}. One bit flips on the way, and the receiver counts ${one} ones, an odd number: a bit flipped, but it can’t tell which of the ${D.length + 1}.`, ms: 1600 },
+					{ say: `Fold the same ${D.length} bits into ${N} rows of ${N}. The sender gives each row and each column a parity bit, and one more over those: ${2 * N + 1} in all.`, ms: 2200 },
+					{ say: `The same bit flips. The receiver counts the ones in every row, parity bit included: each is even but row ${R + 1}, which has ${ones(x.g[R])}.`, ms: 2400 },
+					{ say: `Then every column: only column ${C + 1} is odd. Row ${R + 1} and column ${C + 1} cross at one bit, the one that flipped, and the receiver flips it back.`, ms: 2600 },
+					{ say: this.doneSay(), ms: 1800 },
+				]
+			},
+			doneT: () => 5,
+			doneSay() {
+				const f = at(this.try.value), { rows, cols } = received(f), R = rows[0], C = cols[0]
+				const tail = 'They cross at the parity bit, so the receiver fixes that, and the data was never wrong.'
+				if (f.r < N && f.c < N) return `Now the bit in row ${R + 1}, column ${C + 1} flips. Row ${R + 1} and column ${C + 1} go odd and cross at it, and the receiver flips it back.`
+				if (f.r < N) return `Now row ${R + 1}’s parity bit flips. Row ${R + 1} goes odd, and so does the column of row parities, which the corner bit keeps even. ${tail}`
+				if (f.c < N) return `Now column ${C + 1}’s parity bit flips. Column ${C + 1} goes odd, and so does the row of column parities, which the corner bit keeps even. ${tail}`
+				return `Now the corner bit flips. The row of column parities and the column of row parities both go odd, and they cross at the corner. The data was never wrong.`
+			},
+
+			layout(w) {
+				// The frame: data tiles T across with gap G, and a wider gap PG before the parity column and row.
+				const T = 30, G = 6, PG = 16, span = N * (T + G) + (PG - G) + T
+				const x0 = (w - span) / 2 + T / 2, y0 = 34 + T / 2
+				const gx = (c) => x0 + c * (T + G) + (c === N ? PG - G : 0)
+				const gy = (r) => y0 + r * (T + G) + (r === N ? PG - G : 0)
+				// The same bits in one row, as Figure 6.4 draws them, with the parity bit set apart at the end.
+				const s = 19, step = s + 2.5, line = D.length * step - 2.5 + 10 + s
+				const lx = (k) => (w - line) / 2 + s / 2 + k * step + (k === D.length ? 10 - 2.5 : 0)
+				const ly = 26
+				return { T, G, span, gx, gy, s, line, lx, ly, h1: 62, h2: gy(N) + T / 2 + 12 }
+			},
+			// The fold, in two moves so no tile crosses another: each group of four drops to its row, then the rows
+			// slide left into columns, the top one first.
+			drop: (t) => ease(seg(t, 1.2, 1.45)),
+			slide: (t, r) => ease(seg(t, 1.42 + r * 0.05, 1.7 + r * 0.05)),
+
+			marks(w, t) {
+				const { T, gx, gy, lx, ly, s } = this.layout(w)
+				const gone = 1 - seg(t, 1.1, 1.3)
+				return [
+					{ x: lx(D.length) + s / 2, y: ly + s / 2 + 5, text: 'Parity bit', align: 'end', v: 'below', a: gone },
+					{ x: gx(N), y: gy(0) - T / 2 - 8, text: 'Row parity', v: 'above', a: seg(t, 1.8, 1.95) },
+					{ x: gx(0) - T / 2 - 12, y: gy(N), text: 'Column parity', align: 'end', a: seg(t, 1.86, 2) },
+				]
+			},
+
+			draw(w, t) {
+				const L = this.layout(w), { T, gx, gy, s, lx, ly } = L
+				const F = at(this.try.value)
+				const x = received(X), f = received(F)
+				const h = lerp(L.h1, L.h2, this.drop(t))
+
+				// X flips on the way in step 1, is put back for the fold, flips again in step 3, and is fixed in step 4.
+				const xFlip =
+					t < 1 ? ease(seg(t, 0.1, 0.45)) : t < 2 ? 1 - ease(seg(t, 1, 1.25)) : t < 3 ? ease(seg(t, 2, 2.25)) : t < 4 ? 1 - ease(seg(t, 3.75, 4)) : 0
+				const xLit = t < 1 ? ease(seg(t, 0.1, 0.3)) : t < 2 ? 1 - seg(t, 1, 1.25) : t < 4 ? ease(seg(t, 2, 2.2)) : 1 - seg(t, 4, 4.3)
+				// Step 5 flips the bit the slider names.
+				const fFlip = ease(seg(t, 4.3, 4.6)), fLit = ease(seg(t, 4.3, 4.5))
+
+				// The receiver counts each row in turn in step 3, and each column in step 4: a line it counts lights
+				// faintly and fades if even, and stays if odd.
+				const scan = (i, odd, from) => {
+					const at = from + i * 0.1
+					return odd ? ease(seg(t, at, at + 0.1)) : 0.4 * Math.sin(Math.PI * seg(t, at, at + 0.22))
+				}
+				const lineA = (i, along) => {
+					const xOdd = (along === 'row' ? x.rows : x.cols).includes(i)
+					const fOdd = (along === 'row' ? f.rows : f.cols).includes(i)
+					let a = 0
+					if (along === 'row' && t >= 2 && t < 4) a = scan(i, xOdd, 2.25)
+					if (along === 'col' && t >= 3 && t < 4) a = scan(i, xOdd, 3.05)
+					if (along === 'row' && t >= 3 && xOdd) a = t < 4 ? 1 : 1 - seg(t, 4, 4.25)
+					if (along === 'col' && t >= 4 && xOdd) a = 1 - seg(t, 4, 4.25)
+					if (fOdd) a = Math.max(a, ease(seg(t, 4.6, 4.95)))
+					return a
+				}
+				const band = (x1, y1, x2, y2, a) =>
+					a > 0.01 ? `<rect x="${x1}" y="${y1}" width="${x2 - x1}" height="${y2 - y1}" rx="9" fill="var(--faint)" opacity="${a.toFixed(3)}"/>` : ''
+
+				let out = ''
+				// Step 1: the whole line is suspect.
+				const lineBand = t < 1 ? ease(seg(t, 0.5, 0.9)) : 1 - ease(seg(t, 1, 1.2))
+				out += band(lx(0) - s / 2 - 4, ly - s / 2 - 4, lx(D.length) + s / 2 + 4, ly + s / 2 + 4, lineBand)
+				const pad = 5, left = gx(0) - T / 2 - pad, right = gx(N) + T / 2 + pad, top = gy(0) - T / 2 - pad, bottom = gy(N) + T / 2 + pad
+				for (let i = 0; i <= N; i++) {
+					out += band(left, gy(i) - T / 2 - pad, right, gy(i) + T / 2 + pad, lineA(i, 'row'))
+					out += band(gx(i) - T / 2 - pad, top, gx(i) + T / 2 + pad, bottom, lineA(i, 'col'))
+				}
+
+				// One tile, with the flips and the light it gets from X and F. The lit tile fades in over the plain one.
+				const tile = (r, c, px, py, size, a) => {
+					const flip = (same({ r, c }, X) ? xFlip : 0) + (same({ r, c }, F) ? fFlip : 0)
+					const lit = Math.max(same({ r, c }, X) ? xLit : 0, same({ r, c }, F) ? fLit : 0)
+					return P.bit(px, py, size, frame[r][c], 'struct', flip, a) + (lit > 0.01 ? P.bit(px, py, size, frame[r][c], 'lit', flip, lit * a) : '')
+				}
+				// The data bits travel from the line into the frame.
+				const dy = this.drop(t)
+				for (let k = 0; k < D.length; k++) {
+					const r = Math.floor(k / N), c = k % N, u = this.slide(t, r)
+					out += tile(r, c, lerp(lx(k), gx(c), u), lerp(ly, gy(r), dy), lerp(s, T, u), 1)
+				}
+				// The single parity bit goes as the line folds; the frame's own parity bits arrive after it, all of them in
+				// place by t = 2, where the question shows the frame.
+				out += P.bit(lx(D.length), ly, s, ones(D) % 2, 'struct', 0, 1 - ease(seg(t, 1.12, 1.35)))
+				for (let r = 0; r < N; r++) out += tile(r, N, gx(N), gy(r), T, ease(seg(t, 1.7 + r * 0.04, 1.84 + r * 0.04)))
+				for (let c = 0; c < N; c++) out += tile(N, c, gx(c), gy(N), T, ease(seg(t, 1.76 + c * 0.04, 1.88 + c * 0.04)))
+				out += tile(N, N, gx(N), gy(N), T, ease(seg(t, 1.9, 2)))
+				return { h, svg: out }
+			},
+		}
+
+		DisceFigure.mount(document.getElementById('figure'), fig)
+	}
+</script>
+</body>
+</html>
