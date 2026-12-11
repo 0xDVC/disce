@@ -151,6 +151,8 @@ final class ReaderModel {
     var asking = false
     /// The way the reader turned out of the last chapter, while the next one loads to slide in from that side.
     @ObservationIgnored private var entering: Int?
+    /// The scroll layout's next chapter, faded out of the old one, fades in once laid out.
+    @ObservationIgnored private var fadingIn = false
     /// Each passage's questions and the book's answers, kept with the book so he can read them again.
     private(set) var talks: [UUID: [AskTurn]] = [:]
     /// The passage whose answer is on its way.
@@ -208,6 +210,7 @@ final class ReaderModel {
             pageLabels = []
         case .pdf:
             guard let doc = PDFDocument(data: data) else { throw ImportError.damaged }
+            doc.delegate = ThemedPages.shared
             epub = nil
             pdf = doc
             scheme = nil
@@ -378,6 +381,16 @@ final class ReaderModel {
                 entering = nil
                 call("enter", d)
             }
+            if fadingIn, let web {
+                fadingIn = false
+                DispatchQueue.main.async {
+                    NSAnimationContext.runAnimationGroup { c in
+                        c.duration = 0.18
+                        c.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
+                        web.animator().alphaValue = 1
+                    }
+                }
+            }
             if let f = pendingFind { pendingFind = nil; call("find", f.0, f.1) }
             if let s = pendingSpot { pendingSpot = nil; call("spot", s.0, s.1) }
         case "place":
@@ -405,10 +418,23 @@ final class ReaderModel {
             let dir = m["dir"] as? Int ?? 1
             guard let epub, epub.spine.indices.contains(spine + dir) else { call("settle"); return }
             let next = { [self] in if dir > 0 { load(spine + 1, .start) } else { load(spine - 1, .end) } }
-            // In the paged layouts the next chapter slides in as any page turn does; scrolling just carries on.
+            // In the paged layouts the next chapter slides in as any page turn does.
             if settings.layout != .scroll, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let web = web as? BookWeb {
                 entering = dir
                 web.handOff(background: NSColor(paper), then: next)
+            } else if settings.layout == .scroll, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let web {
+                // In Scroll the chapter gives way to the next as a reflow does: out quickly, in once it's laid out.
+                fadingIn = true
+                NSAnimationContext.runAnimationGroup { c in
+                    c.duration = 0.08
+                    web.animator().alphaValue = 0
+                } completionHandler: { [weak self] in
+                    next()
+                    // Should the chapter never say it's ready, the page doesn't stay blank.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        if web.alphaValue < 1 { self?.fadingIn = false; web.alphaValue = 1 }
+                    }
+                }
             } else { next() }
         case "entered":
             (web as? BookWeb)?.slideAway(dir: m["dir"] as? Int ?? 1)
@@ -593,7 +619,15 @@ final class ReaderModel {
         guard !words.isEmpty else { return }
         setNote(h.id, h.note.isEmpty ? words : h.note + "\n" + words)
         openMark = nil
+        // The card closes, so the page's foot says where the words went.
+        kept = h.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
+            if self?.kept == h.id { self?.kept = nil }
+        }
     }
+
+    /// The highlight whose note an answer was just kept in, shown at the page's foot for a moment.
+    private(set) var kept: UUID?
 
     /// Goes to the book's words an answer rests on, and lights them there.
     func go(_ cite: Cite) {
@@ -638,7 +672,10 @@ final class ReaderModel {
         if let h = removed { logEvent(.unhighlighted, at: Position(spine: h.spine, offset: h.start), ref: id) }
         marks.removeAll { $0.id == id }
         openMark = nil
+        call("lift", id.uuidString)
+        let drawn = (pdfMarks[id] ?? []).compactMap { a in a.page.map { (a, $0) } }
         saveMarks()
+        fadeOutPDF(drawn)
         let gone = removed?.id
         Task { try? await Task.sleep(for: .seconds(5)); if removed?.id == gone { removed = nil } }
     }
@@ -648,6 +685,9 @@ final class ReaderModel {
         marks.append(h)
         removed = nil
         saveMarks()
+        // It comes back the way it first went down.
+        call("sweep", h.id.uuidString)
+        fadeInPDF(h.id)
         logEvent(.highlighted, at: Position(spine: h.spine, offset: h.start), ref: h.id, ["meaning": h.meaning.rawValue, "text": h.text])
     }
 
@@ -1158,6 +1198,21 @@ final class ReaderModel {
         }
     }
 
+    /// A PDF highlight taken away: its lines, already gone from the redrawn page, are put back and fade off.
+    private func fadeOutPDF(_ drawn: [(PDFAnnotation, PDFPage)]) {
+        let placed = drawn.map { ($0.0, $0.1, $0.0.color) }
+        guard !placed.isEmpty else { return }
+        for (a, page, _) in placed { page.addAnnotation(a) }
+        Task { @MainActor [weak self] in
+            for k in (0...3).reversed() {
+                try? await Task.sleep(for: .milliseconds(40))
+                for (a, _, c) in placed { a.color = c.withAlphaComponent(c.alphaComponent * Double(k) / 4) }
+                self?.pdfView?.needsDisplay = true
+            }
+            for (a, page, _) in placed { page.removeAnnotation(a) }
+        }
+    }
+
     /// Draws every highlight as a PDF highlight, one per line, in the same tints the EPUB page uses.
     func drawPDFMarks() {
         guard pdf != nil else { return }
@@ -1171,7 +1226,7 @@ final class ReaderModel {
             var drawn: [PDFAnnotation] = []
             for line in sel.selectionsByLine() {
                 for page in line.pages {
-                    let a = PDFAnnotation(bounds: line.bounds(for: page), forType: .highlight, withProperties: nil)
+                    let a = MarkAnnotation(bounds: line.bounds(for: page), forType: .highlight, withProperties: nil)
                     a.color = NSColor(h.meaning.color).withAlphaComponent(alpha[h.meaning] ?? 0.3)
                     page.addAnnotation(a)
                     drawn.append(a)
@@ -1301,8 +1356,26 @@ final class ReaderModel {
         return pdf.selection(from: first, atCharacterIndex: start, to: last, atCharacterIndex: end - 1) ?? sel
     }
 
+    /// How far a PDF is zoomed past fitting the window: 1 fits it, the Aa size buttons step it up and back.
+    private(set) var pdfZoom: Double = 1
+    static let pdfZooms: [Double] = [1, 1.25, 1.5, 2, 2.5, 3, 4]
+
+    /// A PDF's type can't be resized, so the Aa size buttons zoom its pages instead.
+    func zoomPDF(_ d: Int) {
+        guard let v = pdfView else { return }
+        let zooms = Self.pdfZooms
+        let i = d > 0 ? zooms.firstIndex { $0 > pdfZoom + 0.01 } ?? zooms.count - 1
+                      : zooms.lastIndex { $0 < pdfZoom - 0.01 } ?? 0
+        if zooms[i] == 1 { v.autoScales = true } else { v.autoScales = false; v.scaleFactor = v.scaleFactorForSizeToFit * zooms[i] }
+        pdfZoom = zooms[i]
+    }
+
     /// Scrolling or zooming moves the words out from under the capsule and card, so they close.
     func pdfMoved() {
+        if let v = pdfView, v.scaleFactorForSizeToFit > 0 {
+            let z = v.autoScales ? 1 : v.scaleFactor / v.scaleFactorForSizeToFit
+            if abs(z - pdfZoom) > 0.01 { pdfZoom = z }
+        }
         moved()
         if selection != nil { selection = nil }
         if openMark != nil { openMark = nil }

@@ -62,7 +62,7 @@ struct ReaderView: View {
                             Text("A").font(.system(size: 11, weight: .semibold)) + Text("A").font(.system(size: 16, weight: .semibold))
                         }
                         .help("Page and Type")
-                        .popover(isPresented: $showType, arrowEdge: .bottom) { TypePopover(settings: $model.settings, systemDark: model.systemDark) }
+                        .popover(isPresented: $showType, arrowEdge: .bottom) { TypePopover(settings: $model.settings, systemDark: model.systemDark, pdf: model.pdf != nil ? model : nil) }
                     } }
                 }
         }
@@ -559,9 +559,18 @@ struct PageArea: View {
                     .transition(.opacity.combined(with: .offset(y: 8)))
                     .id(m)
                 }
+                if model.kept != nil, model.justMarked == nil, model.removed == nil, model.invite == nil {
+                    Label("Kept in the note", systemImage: "bookmark.fill")
+                        .font(.system(size: 13, weight: .medium))
+                        .padding(.horizontal, 14).frame(height: 34)
+                        .glassEffect(.regular, in: .capsule)
+                        .position(x: geo.size.width / 2, y: geo.size.height - 40)
+                        .transition(.opacity.combined(with: .offset(y: 8)))
+                }
             }
         }
         .ignoresSafeArea(edges: .top)
+        .animation(.smooth(duration: 0.2), value: model.kept)
         .animation(.smooth(duration: 0.2), value: model.removed?.id)
         .animation(.smooth(duration: 0.2), value: model.justMarked)
         .animation(.smooth(duration: 0.3), value: model.invite)
