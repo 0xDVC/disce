@@ -14,18 +14,17 @@ struct LibraryView: View {
 
     private var adding: Bool { library.importing > 0 }
 
-    private func finished(_ b: BookRecord) -> Bool { (b.progress ?? 0) >= 1 }
-
     /// The books he's in the middle of, last read first.
     private var reading: [BookRecord] {
-        library.books.filter { $0.opened != nil && !finished($0) }.sorted { $0.opened! > $1.opened! }
+        library.books.filter { $0.opened != nil && $0.finished == nil }.sorted { $0.opened! > $1.opened! }
     }
+    /// Last finished first.
     private var done: [BookRecord] {
-        library.books.filter(finished).sorted { ($0.opened ?? $0.added) > ($1.opened ?? $1.added) }
+        library.books.compactMap { b in b.finished.map { (b, $0) } }.sorted { $0.1 > $1.1 }.map(\.0)
     }
     /// Added but never opened, newest first.
     private var unopened: [BookRecord] {
-        library.books.filter { $0.opened == nil }.sorted { $0.added > $1.added }
+        library.books.filter { $0.opened == nil && $0.finished == nil }.sorted { $0.added > $1.added }
     }
 
     var body: some View {
@@ -140,12 +139,9 @@ struct LibraryView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 140, maximum: 140), spacing: 32, alignment: .top)],
                           alignment: .leading, spacing: 32) {
                     ForEach(books) { book in
-                        BookTile(book: book, cover: library.coverURL(book))
+                        BookTile(book: book, cover: library.coverURL(book)) { openWindow(value: $0) }
                             .onTapGesture(count: 2) { openWindow(value: book.id) }
-                            .contextMenu {
-                                Button("Open") { openWindow(value: book.id) }
-                                Button("Remove from Library", role: .destructive) { library.remove(book.id) }
-                            }
+                            .contextMenu { BookActions(book: book) { openWindow(value: $0) } }
                             .transition(.scale(scale: 0.95).combined(with: .opacity))
                     }
                 }
@@ -158,6 +154,14 @@ struct BookTile: View {
     let book: BookRecord
     let cover: URL?
     var coverOnly = false
+    /// Given, the name gets a ⋯ beside it with what can be done with the book: right-clicking is never the only way.
+    var open: ((String) -> Void)?
+
+    /// "New" until opened, then how far he read, or "Finished".
+    private var status: String {
+        guard book.opened != nil || book.finished != nil else { return "New" }
+        return OrbitShelf.read(book) ?? ""
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -173,13 +177,63 @@ struct BookTile: View {
             .bookCover()
             .frame(height: coverOnly ? nil : 200, alignment: .bottom)
             if !coverOnly {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(book.title).font(.system(size: 12, weight: .medium)).lineLimit(2)
-                Text(book.author).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-            }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(book.title).font(.system(size: 12, weight: .medium)).lineLimit(2)
+                    // Under the name, as Books sets it: how far he got, then the ⋯ at the line's end.
+                    // A long name gives way before the status does.
+                    HStack(spacing: 0) {
+                        Text(book.author).lineLimit(1)
+                        if !status.isEmpty {
+                            Text((book.author.isEmpty ? "" : " \u{00B7} ") + status).fixedSize().layoutPriority(1)
+                        }
+                        Spacer(minLength: 4)
+                        if let open { MoreButton(book: book, open: open) }
+                    }
+                    .font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
+                }
             }
         }
         .contentShape(Rectangle())
+    }
+}
+
+/// What can be done with a book, the same from its right-click menu and its ⋯ button.
+struct BookActions: View {
+    let book: BookRecord
+    let open: (String) -> Void
+
+    var body: some View {
+        Button("Open") { open(book.id) }
+        Button(book.finished == nil ? "Mark as Finished" : "Mark as Still Reading") {
+            withAnimation(.smooth(duration: 0.3)) { Library.shared.setFinished(book.id, book.finished == nil) }
+        }
+        Divider()
+        Button("Remove from Library", role: .destructive) { Library.shared.remove(book.id) }
+    }
+}
+
+/// A quiet ⋯ beside a book's name that opens `BookActions` as a menu.
+struct MoreButton: View {
+    let book: BookRecord
+    let open: (String) -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Menu { BookActions(book: book, open: open) } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(hover ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .frame(width: 24, height: 18)
+                .background(Capsule().fill(.primary.opacity(hover ? 0.08 : 0)))
+                .contentShape(Capsule())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .onHover { hover = $0 }
+        .help("More")
+        .accessibilityLabel("More")
     }
 }
 
@@ -272,19 +326,24 @@ struct OrbitShelf: View {
         let shown = books[front(turn)]
         VStack(spacing: 18) {
             band
-            // The front book's name, and when he was last in it: what a click on it opens.
+            // The front book's name, and when he was last in it: what a click on it opens. The ⋯ ends the line under
+            // it, after how far he's read, as Books sets it.
             VStack(spacing: 3) {
                 Text(shown.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                Text([shown.author, shown.opened.map(Self.when), shown.progress.map(Self.read)].compactMap { $0 }.filter { !$0.isEmpty }
-                        .joined(separator: " \u{00B7} "))
-                    .monospacedDigit()
-                    .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                    .accessibilityHidden(true)
+                HStack(spacing: 4) {
+                    Text([shown.author, shown.opened.map(Self.when), Self.read(shown)].compactMap { $0 }.filter { !$0.isEmpty }
+                            .joined(separator: " \u{00B7} "))
+                        .monospacedDigit()
+                        .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                        .accessibilityHidden(true)
+                    MoreButton(book: shown, open: open)
+                }
             }
             .frame(maxWidth: Self.w * 2.4)
             .id(shown.id)
             .transition(.opacity)
             .animation(.easeOut(duration: 0.15), value: shown.id)
-            .accessibilityHidden(true)
         }
         .focusable()
         .focusEffectDisabled()
@@ -322,6 +381,7 @@ struct OrbitShelf: View {
                     .onTapGesture {
                         if front(turn) == i { open(b.id) } else { settle(to: turn + a) }
                     }
+                    .contextMenu { BookActions(book: b, open: open) }
                     .accessibilityLabel(b.title)
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction { open(b.id) }
@@ -402,9 +462,12 @@ struct OrbitShelf: View {
         return t < lo ? lo + rubber(t - lo) : t > hi ? hi + rubber(t - hi) : t
     }
 
-    /// \u{201C}42%\u{201D}, as Books puts it; never 100% until the last page, and \u{201C}Finished\u{201D} there.
-    static func read(_ p: Double) -> String {
-        p >= 1 ? "Finished" : "\(min(99, max(1, Int(p * 100))))%"
+    /// \u{201C}42%\u{201D}, as Books puts it, and \u{201C}Finished\u{201D} once the book is: a paper finished at its
+    /// references, or a PDF whose last spread starts a page before its end, is finished short of 100%, and a book
+    /// put back among those he's reading says 99% at most.
+    static func read(_ b: BookRecord) -> String? {
+        if b.finished != nil { return "Finished" }
+        return b.progress.map { "\(min(99, max(1, Int($0 * 100))))%" }
     }
 
     static func when(_ d: Date) -> String {
