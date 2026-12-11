@@ -26,6 +26,9 @@ nonisolated struct BookRecord: Codable, Identifiable, Hashable {
     var position: Position?
     /// How far through the book his place is, 0 to 1: where the library says what he has read.
     var progress: Double?
+    /// When he finished it: on reaching the last page, or when he marked it, since a paper read up to its
+    /// references is finished long before its last page.
+    var finished: Date?
 }
 
 nonisolated enum ImportError: LocalizedError, Equatable {
@@ -82,6 +85,16 @@ final class Library {
         if let data = try? Data(contentsOf: index), let saved = try? JSONDecoder().decode([BookRecord].self, from: data) {
             books = saved
         }
+        // Before books kept a finished date, the last page alone said so. Once per library, so a book he has put
+        // back among those he's reading stays there.
+        let dated = "Disce.finishedDated.\(root.path)"
+        if !UserDefaults.standard.bool(forKey: dated) {
+            for i in books.indices where books[i].finished == nil && (books[i].progress ?? 0) >= 1 {
+                books[i].finished = books[i].opened ?? books[i].added
+            }
+            UserDefaults.standard.set(true, forKey: dated)
+            save()
+        }
         // An index outlives its book only if the app quit mid-removal or mid-build; clear those out.
         let keep = Set(books.map { "\($0.id).sqlite" })
         for f in (try? FileManager.default.contentsOfDirectory(at: root.appending(path: "Index"), includingPropertiesForKeys: nil)) ?? []
@@ -119,6 +132,14 @@ final class Library {
               books[i].position != position || (progress != nil && books[i].progress != progress) else { return }
         books[i].position = position
         if let progress { books[i].progress = min(1, max(0, progress)) }
+        if (progress ?? 0) >= 1, books[i].finished == nil { books[i].finished = .now }
+        save()
+    }
+
+    /// Mark as Finished, or back to Still Reading.
+    func setFinished(_ id: String, _ on: Bool) {
+        guard let i = books.firstIndex(where: { $0.id == id }), (books[i].finished != nil) != on else { return }
+        books[i].finished = on ? .now : nil
         save()
     }
 
