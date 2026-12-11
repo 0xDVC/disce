@@ -55,12 +55,12 @@ struct StandingCalendar<Detail: View>: View {
             ReadingDay(date: $0.date, minutes: 0, ideas: 0, week: $0.week, weekday: $0.weekday)
         })
         VStack(alignment: .leading, spacing: 20) {
-            // The half year in four figures, the number first: it is what the eye looks for.
+            // The half year in three figures, the number first: it is what the eye looks for. No streak: he learns
+            // when he learns, so a day off is never a broken run.
             HStack(alignment: .lastTextBaseline, spacing: 0) {
                 figure(stats.hours, "Hours read")
                 figure("\(stats.active)", "Active days")
                 figure("\(stats.best) min", "Best day")
-                figure("\(stats.streak) day\(stats.streak == 1 ? "" : "s")", "Streak")
                 Spacer(minLength: 12)
                 // Always shown: the pointer crosses the figures to reach it, so it can't wait to be hovered into view.
                 switcher
@@ -127,7 +127,7 @@ struct StandingCalendar<Detail: View>: View {
         withAnimation(.spring(response: 0.5, dampingFraction: 0.38)) { popX = 1 }
         try? await Task.sleep(for: .milliseconds(55))
         withAnimation(.spring(response: 0.46, dampingFraction: 0.42)) { popY = 1 }
-        // As it lands, only the digits today changed roll over, the streak's ticking up most of all.
+        // As it lands, only the digits today changed roll over.
         try? await Task.sleep(for: .milliseconds(120))
         withAnimation(.spring(response: 0.45, dampingFraction: 1)) { counted = true }
         landed()
@@ -202,17 +202,13 @@ struct StandingCalendar<Detail: View>: View {
     }
 
     private struct Stats {
-        var hours = "0", active = 0, best = 0, streak = 0
+        var hours = "0", active = 0, best = 0
         init(_ days: [ReadingDay]) {
             let total = days.reduce(0) { $0 + $1.minutes }
             hours = total / 60 < 10 ? (total / 60).formatted(.number.precision(.fractionLength(1))) : "\(Int(total / 60))"
-            var run = 0
             for d in days {
-                let did = d.minutes >= 1 || d.ideas > 0
-                if did { active += 1 }
+                if d.minutes >= 1 || d.ideas > 0 { active += 1 }
                 best = max(best, Int(d.minutes.rounded()))
-                run = did ? run + 1 : 0
-                streak = max(streak, run)
             }
         }
     }
