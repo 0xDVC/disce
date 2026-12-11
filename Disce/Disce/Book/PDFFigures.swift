@@ -20,7 +20,8 @@ nonisolated struct PDFFigure: Equatable {
 nonisolated enum PDFFigures {
     /// The start of a caption, and the figure's name in it: "Figure 1.2", "Fig. 3a", "Table 4", not "Figure 1.19(b)";
     /// or "Table . Truth table…", where the book's font left the number out of the text.
-    static let caption = /^(Figure|FIGURE|Fig\.?|FIG\.?|Exhibit|EXHIBIT|Chart|Table|TABLE)(?:\s*([A-Z]?\d+(?:[.\-–]\d+)*[a-z]?)(?=[\s:|—–♦•)-]|\.(?!\d)|$)|\s+(?=\.\s))/
+    /// Regex isn't Sendable, but this one is never changed after it is made, so any thread may read it.
+    nonisolated(unsafe) static let caption = /^(Figure|FIGURE|Fig\.?|FIG\.?|Exhibit|EXHIBIT|Chart|Table|TABLE)(?:\s*([A-Z]?\d+(?:[.\-–]\d+)*[a-z]?)(?=[\s:|—–♦•)-]|\.(?!\d)|$)|\s+(?=\.\s))/
 
     /// A line of the page's text, in points from the crop box's top-left corner.
     private struct Line {
