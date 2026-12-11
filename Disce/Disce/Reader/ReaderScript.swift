@@ -14,7 +14,7 @@ let S = {layout: 'two', size: 17, serif: true, lh: 1.45, bg: '#fff', fg: '#111',
   marks: {key: '#ffdc00', question: '#8db9ff', example: '#83df76', disagree: '#ff94b4'}};
 let page = 0, pages = 1, started = false, lastOffset = 0, pin = null;
 let anchorOffs = [], breaks = [], hlRanges = [];
-let anim = 0, sx = 0, raw = 0, vel = 0;
+let anim = 0, sx = 0, raw = 0, vel = 0, told = -1;
 /* Where the scrolled page was last put by the page itself or let go by the mouse: a scroll that ends anywhere else
    is the reader's. */
 let still = -1, scrolling = false;
@@ -84,7 +84,8 @@ function textAfter(el) {
   return t;
 }
 function rectOf(n, a, b) { const r = document.createRange(); r.setStart(n, a); r.setEnd(n, b); const l = r.getClientRects(); return l.length ? l[l.length - 1] : null; }
-const before = r => paged() ? r.right <= 1 : r.bottom <= 64;
+// Mid-slide the page is measured where the slide is taking it (sx off its place), so a turn can say where it lands.
+const before = r => paged() ? r.right - sx <= 1 : r.bottom <= 64;
 
 /* The first character on screen: the reader's place. */
 function firstVisible() {
@@ -102,7 +103,7 @@ function firstVisible() {
 }
 
 /* The first character past the screen, so Swift knows which words this page holds. */
-const after = r => paged() ? r.left >= window.innerWidth - 1 : r.top >= window.innerHeight;
+const after = r => paged() ? r.left - sx >= window.innerWidth - 1 : r.top >= window.innerHeight;
 function firstHidden(from) {
   let t = 0;
   for (const n of texts()) {
@@ -128,7 +129,7 @@ function measure() {
 function show(animate) {
   if (!paged()) return;
   page = Math.max(0, Math.min(pages - 1, page));
-  cancelAnimationFrame(anim); anim = 0; sx = 0;
+  cancelAnimationFrame(anim); anim = 0; sx = 0; told = -1;
   const b = document.body;
   b.style.transition = animate ? 'transform 200ms cubic-bezier(.23,1,.32,1)' : 'none';
   b.style.transform = `translateX(${-page * step()}px)`;
@@ -171,7 +172,7 @@ function go(t) {
   }
 }
 function report() {
-  const off = firstVisible(); lastOffset = off;
+  const off = firstVisible(); lastOffset = off; told = page;
   let entry = -1, best = -1;
   for (const [id, o] of anchorOffs) if (o <= off && o >= best) { entry = id; best = o; }
   if (pin !== null) entry = pin;
@@ -394,6 +395,8 @@ function limit(x) {
   if ((x > 0 && page === 0) || (x < 0 && page === pages - 1)) return rubber(x, w);
   return Math.max(-w, Math.min(w, x));
 }
+/* The contents marker moves once the new page is more than halfway in, while it is still arriving; the spring's
+   last half second of settling is too slight to see, and waiting for it made the marker lag behind the page. */
 function springHome(v) {
   cancelAnimationFrame(anim);
   const k = 2 * Math.PI / 0.3; let x = sx, last = performance.now();
@@ -403,6 +406,7 @@ function springHome(v) {
     vel += (-k * k * x - 2 * k * vel) * dt; x += vel * dt;
     if (Math.abs(x) < 0.5 && Math.abs(vel) < 8) { anim = 0; vel = 0; slide(0); report(); return; }
     slide(x); anim = requestAnimationFrame(tick);
+    if (told !== page && Math.abs(x) < step() / 2) report();
   };
   anim = requestAnimationFrame(tick);
 }

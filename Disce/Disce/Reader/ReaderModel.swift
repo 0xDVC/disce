@@ -386,11 +386,12 @@ final class ReaderModel {
         b.spine.map { Double(b.archive.entries[$0]?.size ?? 0) }
     }
 
-    func pdfPageChanged() {
-        guard let pdfView, let pdf, let p = pdfView.currentPage else { return }
+    /// PDFKit turned the page, or a slide is about to land on `index`, which PDFKit hears of only once it stops.
+    func pdfPageChanged(to index: Int? = nil) {
+        guard let pdfView, let pdf, let i = index ?? pdfView.currentPage.map(pdf.index(for:)) else { return }
         // A page turn closes the figure open on the page before, as on a book's page.
-        if pdf.index(for: p) != page { pdfMoved(); figure = nil; figureOpen = false }
-        page = pdf.index(for: p)
+        if i != page { pdfMoved(); figure = nil; figureOpen = false }
+        page = i
         spine = page
         if let e = endAt, e.spine != page { endAt = nil }
         pages = pdf.pageCount
