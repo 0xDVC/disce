@@ -11,6 +11,7 @@ struct DisceApp: App {
         .defaultSize(width: 860, height: 600)
         .keyboardShortcut("l", modifiers: [.command, .shift])
         .commands {
+            CommandGroup(after: .appInfo) { CheckForUpdatesCommand() }
             CommandGroup(replacing: .newItem) { OpenCommand() }
             SidebarCommands()
             CommandGroup(before: .sidebar) { LayoutCommands(); SidebarPaneCommands() }
@@ -44,6 +45,10 @@ private struct Gone: View {
 
 /// Finder's Open With and double-click arrive here.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        _ = Updates.shared
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         Library.shared.add(urls)
     }

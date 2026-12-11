@@ -10,6 +10,10 @@ Unreleased to the version and date, and copy that section into the update's note
 
 ## [Unreleased]
 
+### Added
+- Disce updates itself: it checks for a new version once a day, shows what changed, and installs it on request.
+  Disce › Check for Updates… asks now. Updates are signed, and only the changed parts are downloaded.
+
 ## [0.2] - 2026-12-11
 
 ### Added

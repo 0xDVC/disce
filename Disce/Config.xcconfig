@@ -2,3 +2,8 @@
 // Both live in Secrets.xcconfig beside this file, which is never committed (copy Secrets.example.xcconfig).
 // Without them the app builds and runs, and every AI job falls back to rating yourself.
 #include? "Secrets.xcconfig"
+
+// Updates: the feed Sparkle checks, and the public half of the key every update is signed with. The private half
+// is in the Amp secret DISCE_SPARKLE_KEY, and scripts/release.sh signs with it.
+DISCE_FEED_URL = https:/$()/raw.githubusercontent.com/0xDVC/disce-releases/main/appcast.xml
+DISCE_SPARKLE_PUBLIC_KEY = Iw3k015l+MazHptwYADqcWN6kVczGAQryKsLK/Mrwo8=
