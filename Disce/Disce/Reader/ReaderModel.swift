@@ -304,6 +304,23 @@ final class ReaderModel {
     func next() { if let pdf = pdfView as? PagedPDFView { pdf.turn(1) } else { call("next") } }
     func previous() { if let pdf = pdfView as? PagedPDFView { pdf.turn(-1) } else { call("prev") } }
 
+    /// Where he turned on past the last page. The book is finished there, and the page's foot says so until he
+    /// leaves that page.
+    private(set) var endAt: Position?
+
+    /// A forward turn with no page left: the book is finished, whatever the last page made the progress.
+    func reachedEnd() {
+        guard endAt == nil else { return }
+        library.setFinished(record.id, true)
+        endAt = Position(spine: spine, offset: pdf != nil ? 0 : offset)
+    }
+
+    /// He only looked at the end: the book goes back among those he's reading.
+    func keepReading() {
+        library.setFinished(record.id, false)
+        endAt = nil
+    }
+
     /// A link inside the book: another file of the spine, maybe a spot in it.
     func follow(_ url: URL) {
         guard let epub else { return }
@@ -352,6 +369,7 @@ final class ReaderModel {
         if pdf.index(for: p) != page { pdfMoved() }
         page = pdf.index(for: p)
         spine = page
+        if let e = endAt, e.spine != page { endAt = nil }
         pages = pdf.pageCount
         pageLabel = pageLabels[page]
         let before = currentEntry
@@ -408,6 +426,7 @@ final class ReaderModel {
             updateCurrentEntry(m["entry"] as? Int)
             noteSectionEnd(from: before)
             moved()
+            if let e = endAt, e != Position(spine: spine, offset: offset) { endAt = nil }
             library.setPosition(record.id, Position(spine: spine, offset: offset), progress: progress)
             revealPending()
         case "scrolled":
@@ -416,7 +435,11 @@ final class ReaderModel {
             if openMark != nil { openMark = nil }
         case "edge":
             let dir = m["dir"] as? Int ?? 1
-            guard let epub, epub.spine.indices.contains(spine + dir) else { call("settle"); return }
+            guard let epub, epub.spine.indices.contains(spine + dir) else {
+                if dir > 0 { reachedEnd() }
+                call("settle")
+                return
+            }
             let next = { [self] in if dir > 0 { load(spine + 1, .start) } else { load(spine - 1, .end) } }
             // In the paged layouts the next chapter slides in as any page turn does.
             if settings.layout != .scroll, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let web = web as? BookWeb {

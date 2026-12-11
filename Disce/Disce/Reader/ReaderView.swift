@@ -511,7 +511,7 @@ struct PageArea: View {
                     turnZone(-1).frame(width: side, height: geo.size.height)
                     turnZone(1).frame(width: side, height: geo.size.height).offset(x: geo.size.width - side)
                 }
-                if let label = model.pageLabel, paged, model.invite == nil, model.justMarked == nil {
+                if let label = model.pageLabel, paged, model.invite == nil, model.justMarked == nil, model.endAt == nil {
                     Text(label).font(.system(size: 11)).monospacedDigit().foregroundStyle(.tertiary)
                         .frame(width: geo.size.width).offset(y: geo.size.height - 24)
                 }
@@ -536,6 +536,22 @@ struct PageArea: View {
                     }
                     .controlSize(.large)
                     // It stands where the page number does, so it never covers the words.
+                    .position(x: geo.size.width / 2, y: geo.size.height - 26)
+                    .transition(.opacity.combined(with: .offset(y: 10)).combined(with: .scale(scale: 0.96)))
+                }
+                // Turned on past the last page: the book is finished. It stays while he's on that page, so it takes
+                // the page number's place, as the offer to check does, and never covers the words. Still Reading is
+                // the way back, for a look at the end that wasn't the end.
+                if model.endAt != nil, model.invite == nil, model.removed == nil, model.justMarked == nil, model.kept == nil {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 14)).foregroundStyle(Color.coral)
+                        Text("You\u{2019}ve finished the book").font(.system(size: 13, weight: .medium))
+                        Button("Still Reading") { model.keepReading() }
+                            .buttonStyle(.coralLink).font(.system(size: 13, weight: .semibold))
+                            .padding(.leading, 4)
+                    }
+                    .padding(.horizontal, 14).frame(height: 30)
+                    .glassEffect(.regular, in: .capsule)
                     .position(x: geo.size.width / 2, y: geo.size.height - 26)
                     .transition(.opacity.combined(with: .offset(y: 10)).combined(with: .scale(scale: 0.96)))
                 }
@@ -576,6 +592,7 @@ struct PageArea: View {
         .animation(.smooth(duration: 0.2), value: model.removed?.id)
         .animation(.smooth(duration: 0.2), value: model.justMarked)
         .animation(.smooth(duration: 0.3), value: model.invite)
+        .animation(.smooth(duration: 0.3), value: model.endAt)
         .animation(.smooth(duration: 0.22), value: model.openMark)
     }
 
