@@ -1,3 +1,4 @@
+import CoreImage
 import SwiftUI
 
 /// Page & Type: shared by every book, remembered between launches.
@@ -23,6 +24,30 @@ nonisolated struct ReaderSettings: Codable, Equatable {
             case (.night, _): (0x121212, 0xCFCFCF, 0x6AB0FF)
             }
         }
+        /// A PDF can't be restyled, so its pages are tinted instead: white paper becomes this theme's page and black
+        /// type its ink, and the dark pages turn their colours back round so pictures and highlights keep their hues.
+        /// Paper in daylight is the page as printed.
+        func pdfFilters(dark: Bool) -> [CIFilter] {
+            guard self != .paper || dark else { return [] }
+            let c = colors(dark: dark)
+            // Core Image works in linear light; the theme's colours are sRGB.
+            func linear(_ hex: UInt32, _ shift: UInt32) -> CGFloat {
+                let v = CGFloat((hex >> shift) & 0xFF) / 255
+                return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+            }
+            let (bg, fg) = ([16, 8, 0].map { linear(c.bg, $0) }, [16, 8, 0].map { linear(c.fg, $0) })
+            let m = CIFilter(name: "CIColorMatrix")!
+            m.setValue(CIVector(x: bg[0] - fg[0], y: 0, z: 0, w: 0), forKey: "inputRVector")
+            m.setValue(CIVector(x: 0, y: bg[1] - fg[1], z: 0, w: 0), forKey: "inputGVector")
+            m.setValue(CIVector(x: 0, y: 0, z: bg[2] - fg[2], w: 0), forKey: "inputBVector")
+            m.setValue(CIVector(x: 0, y: 0, z: 0, w: 1), forKey: "inputAVector")
+            m.setValue(CIVector(x: fg[0], y: fg[1], z: fg[2], w: 0), forKey: "inputBiasVector")
+            guard dark, let hue = CIFilter(name: "CIHueAdjust") else { return [m] }
+            // Turned half round first, so the inversion turns them back; white and black stay as they are.
+            hue.setValue(CGFloat.pi, forKey: kCIInputAngleKey)
+            return [hue, m]
+        }
+
         func background(dark: Bool) -> Color { Color(hex: colors(dark: dark).bg) }
         func ink(dark: Bool) -> Color { Color(hex: colors(dark: dark).fg) }
         func css(dark: Bool) -> (bg: String, fg: String, link: String) {
@@ -60,6 +85,8 @@ struct TypePopover: View {
     @Binding var settings: ReaderSettings
     /// The Mac is in Dark Mode, so the swatches show Paper and Sepia's dark pages, as the page would.
     let systemDark: Bool
+    /// The open book when it's a PDF: its type is printed, so size zooms its pages and the fonts are off.
+    var pdf: ReaderModel? = nil
 
     var body: some View {
         VStack(spacing: 16) {
@@ -69,6 +96,9 @@ struct TypePopover: View {
                 fontRow("New York", serif: true)
                 fontRow("San Francisco", serif: false)
             }
+            .disabled(pdf != nil)
+            .opacity(pdf != nil ? 0.4 : 1)
+            .help(pdf != nil ? "A PDF keeps the fonts it was printed in" : "")
             layout
         }
         .padding(14)
@@ -79,21 +109,21 @@ struct TypePopover: View {
     /// Smaller · larger, as one capsule; the tap target is the whole half.
     private var size: some View {
         HStack(spacing: 0) {
-            stepper(-1, size: 13, disabled: settings.size <= ReaderSettings.sizes.first!)
+            stepper(-1, size: 13, disabled: pdf.map { $0.pdfZoom <= 1.01 } ?? (settings.size <= ReaderSettings.sizes.first!))
             Rectangle().fill(.separator).frame(width: 1, height: 18)
-            stepper(1, size: 19, disabled: settings.size >= ReaderSettings.sizes.last!)
+            stepper(1, size: 19, disabled: pdf.map { $0.pdfZoom >= ReaderModel.pdfZooms.last! - 0.01 } ?? (settings.size >= ReaderSettings.sizes.last!))
         }
         .frame(height: 36)
         .background(.fill.tertiary, in: Capsule())
     }
 
     private func stepper(_ d: Int, size: CGFloat, disabled: Bool) -> some View {
-        Button { step(d) } label: {
+        Button { if let pdf { pdf.zoomPDF(d) } else { step(d) } } label: {
             Text("A").font(.system(size: size, weight: .regular, design: settings.serif ? .serif : .default))
                 .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(disabled)
-        .help(d < 0 ? "Smaller" : "Bigger")
+        .help(pdf != nil ? (d < 0 ? "Zoom Out" : "Zoom In") : (d < 0 ? "Smaller" : "Bigger"))
         .keyboardShortcut(d < 0 ? "-" : "+", modifiers: .command)
     }
 

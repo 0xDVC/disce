@@ -333,6 +333,15 @@ T.recolor = (id, old) => stepAside(id, 200, (ls, color) => ls.flatMap(l => {
   requestAnimationFrame(() => requestAnimationFrame(() => { a.style.opacity = 0; b.style.opacity = 1; }));
   return [a, b];
 }));
+/* A highlight taken away fades off its words, the way a recolour gives way, instead of vanishing. Called before the
+   highlights are redrawn without it. */
+T.lift = id => {
+  const h = hlRanges.find(x => x[0] === id); if (!h) return;
+  const color = Object.keys(reg).find(c => reg[c].has(h[1])); if (!color) return;
+  const boxes = lines(h[1]).map(l => strip(l, TINT[color], `transition:opacity 160ms ease`));
+  requestAnimationFrame(() => requestAnimationFrame(() => boxes.forEach(b => { b.style.opacity = 0; })));
+  setTimeout(() => boxes.forEach(b => b.remove()), 220);
+};
 /* Search: the nth match of the pattern in this file's text, marked and brought on screen. */
 let finder = null;
 if (window.Highlight && CSS.highlights) { finder = new Highlight(); CSS.highlights.set('hl-find', finder); }

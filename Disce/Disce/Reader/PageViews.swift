@@ -1,3 +1,4 @@
+import CoreImage
 import AppKit
 import PDFKit
 import SwiftUI
@@ -164,6 +165,7 @@ struct PDFPageView: NSViewRepresentable {
             view.displaysPageBreaks = mode != .twoUp
             view.autoScales = true
         }
+        view.tint(model.settings.theme, dark: model.dark)
     }
 }
 
@@ -329,6 +331,15 @@ final class BookWeb: WKWebView {
 final class PagedPDFView: PDFView {
     var paged = false
     weak var model: ReaderModel?
+
+    /// The theme's colours on the pages: each page draws itself in them (`ThemedPage`), so a change redraws them.
+    func tint(_ theme: ReaderSettings.Theme, dark: Bool) {
+        guard ThemedPage.look.theme != theme || ThemedPage.look.dark != dark else { return }
+        ThemedPage.look = (theme, dark)
+        func redraw(_ v: NSView) { v.needsDisplay = true; v.layer?.setNeedsDisplay(); v.subviews.forEach(redraw) }
+        redraw(self)
+        layoutDocumentView()
+    }
 
     private enum Axis { case none, across, down }
     private var axis = Axis.none
@@ -616,4 +627,62 @@ final class PagedPDFView: PDFView {
         if stage != nil { link?.invalidate(); link = nil; removeStage() }
         super.setFrameSize(size)
     }
+}
+
+/// A PDF page drawn in the reader's theme. A PDF can't be restyled, so each piece of page PDFKit draws is drawn
+/// as printed into a picture at the screen's own resolution, tinted (`Theme.pdfFilters`), and put in its place:
+/// sharp at any size, in every layout, and in the pictures a page turn slides.
+nonisolated final class ThemedPage: PDFPage {
+    nonisolated(unsafe) static var look: (theme: ReaderSettings.Theme, dark: Bool) = (.paper, false)
+    private static let images = CIContext()
+
+    override func draw(with box: PDFDisplayBox, to context: CGContext) {
+        let filters = Self.look.theme.pdfFilters(dark: Self.look.dark)
+        guard !filters.isEmpty else { return super.draw(with: box, to: context) }
+        let clip = context.boundingBoxOfClipPath
+        let area = (clip.isNull || clip.isInfinite || clip.width > 1e6 ? bounds(for: box) : clip).integral
+        let t = context.userSpaceToDeviceSpaceTransform
+        let scale = max(hypot(t.a, t.b), hypot(t.c, t.d), 1)
+        let w = Int((area.width * scale).rounded(.up)), h = Int((area.height * scale).rounded(.up))
+        guard w > 0, h > 0, w * h < 80_000_000,
+              let bmp = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return super.draw(with: box, to: context) }
+        bmp.setFillColor(.white)
+        bmp.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        bmp.scaleBy(x: scale, y: scale)
+        bmp.translateBy(x: -area.minX, y: -area.minY)
+        // The highlights go on after the tint, in their own colours, as they lie over the EPUB page's dark paper.
+        Thread.current.threadDictionary[MarkAnnotation.held] = true
+        super.draw(with: box, to: bmp)
+        Thread.current.threadDictionary[MarkAnnotation.held] = nil
+        guard let drawn = bmp.makeImage() else { return }
+        var image = CIImage(cgImage: drawn)
+        for f in filters { f.setValue(image, forKey: kCIInputImageKey); image = f.outputImage ?? image }
+        guard let out = Self.images.createCGImage(image, from: CGRect(x: 0, y: 0, width: w, height: h)) else { return }
+        context.draw(out, in: CGRect(x: area.minX, y: area.minY, width: CGFloat(w) / scale, height: CGFloat(h) / scale))
+        // PDFKit lays a highlight on by multiplying, which can't lighten a dark page; there it's screened on instead.
+        context.saveGState()
+        context.setBlendMode(Self.look.dark || Self.look.theme == .night ? .screen : .multiply)
+        for a in annotations where a is MarkAnnotation && a.bounds.intersects(area) {
+            context.setFillColor(a.color.cgColor)
+            context.fill(a.bounds)
+        }
+        context.restoreGState()
+    }
+}
+
+/// A highlight Disce drew on a PDF page; a themed page draws it after tinting the rest.
+nonisolated final class MarkAnnotation: PDFAnnotation {
+    static let held = "disce.holdMarks"
+    override func draw(with box: PDFDisplayBox, in context: CGContext) {
+        if Thread.current.threadDictionary[Self.held] == nil { super.draw(with: box, in: context) }
+    }
+}
+
+/// Makes every page of a PDF the reader opens a `ThemedPage`.
+nonisolated final class ThemedPages: NSObject, PDFDocumentDelegate {
+    nonisolated(unsafe) static let shared = ThemedPages()
+    func classForPage() -> AnyClass { ThemedPage.self }
 }
