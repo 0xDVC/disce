@@ -61,13 +61,19 @@ actor Gateway {
 
     static let shared = Gateway(config: .bundle, transport: Network())
 
-    let config: ModelConfig
+    private(set) var config: ModelConfig
     private let transport: any Transport
     private var confirmed = false
 
     init(config: ModelConfig, transport: any Transport) {
         self.config = config
         self.transport = transport
+    }
+
+    /// A key saved or cleared in Settings takes effect at once; its account is checked again before the next request.
+    func use(key: String?) {
+        config.key = key.flatMap { $0.isEmpty ? nil : $0 }
+        confirmed = false
     }
 
     /// Asks the model to fill in `form`, and returns what it filled in as JSON for the caller to decode and check.
@@ -126,7 +132,8 @@ actor Gateway {
     }
 }
 
-/// The key and the confirmed account, built into the app from `Secrets.xcconfig`, which is never committed.
+/// The key and the confirmed account. The key is the one saved in Settings (kept in the Keychain), or else one built
+/// into a developer's own build from `Secrets.xcconfig`, which is never committed. Release builds carry no key.
 nonisolated struct ModelConfig: Sendable {
     var key: String?
     /// The Anthropic organisation ID that zero data retention was approved for.
@@ -143,7 +150,11 @@ nonisolated struct ModelConfig: Sendable {
     /// What the provider keeps of a request sent under this config, recorded on every grade.
     var retention: String { zeroRetentionOrg != nil ? "zero" : "30 days" }
 
-    static let bundle = ModelConfig(key: Bundle.main.object(forInfoDictionaryKey: "DisceAnthropicKey") as? String,
+    static let builtInKey = (Bundle.main.object(forInfoDictionaryKey: "DisceAnthropicKey") as? String).flatMap { $0.isEmpty ? nil : $0 }
+
+    static var hasKey: Bool { Keychain.key != nil || builtInKey != nil }
+
+    static let bundle = ModelConfig(key: Keychain.key ?? builtInKey,
                                     zeroRetentionOrg: Bundle.main.object(forInfoDictionaryKey: "DisceZeroRetentionOrg") as? String,
                                     allowThirtyDays: (Bundle.main.object(forInfoDictionaryKey: "DisceAllowThirtyDayRetention") as? String) == "YES")
 }

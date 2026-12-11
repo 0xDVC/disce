@@ -695,9 +695,10 @@ final class ReaderModel {
             talks[h.id] = turns
             saveTalks()
             guard let t else { return }
+            let retention = await Gateway.shared.config.retention
             logEvent(.asked, at: Position(spine: h.spine, offset: h.start), ref: h.id,
                      ["depth": depth.rawValue, "question": q, "answer": t.answer, "quotes": t.cites.map(\.quote),
-                      "beyond": t.beyond, "model": Gateway.Tier.live.model, "retention": Gateway.shared.config.retention])
+                      "beyond": t.beyond, "model": Gateway.Tier.live.model, "retention": retention])
         }
     }
 
