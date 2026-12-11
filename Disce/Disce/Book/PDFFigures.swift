@@ -299,11 +299,84 @@ nonisolated enum PDFFigures {
         return captioned + uncaptioned
     }
 
+    /// Where the page's pictures are printed, in its own coordinates: the photos and screenshots set into it, which
+    /// blur drawn much past that size, unlike its lines and words. Read from the page's drawing, where each picture
+    /// fills the square from 0 to 1 as placed by then, inside the forms that hold it too.
+    static func pictures(on page: PDFPage) -> [CGRect] {
+        guard let ref = page.pageRef else { return [] }
+        let scan = PictureScan()
+        let content = CGPDFContentStreamCreateWithPage(ref)
+        scan.scan(content)
+        CGPDFContentStreamRelease(content)
+        return scan.found
+    }
+
     private static func median(_ v: [CGFloat]) -> CGFloat { percentile(v, 0.5) }
 
     private static func percentile(_ v: [CGFloat], _ p: Double) -> CGFloat {
         guard !v.isEmpty else { return 0 }
         let s = v.sorted()
         return s[min(s.count - 1, Int(Double(s.count - 1) * p))]
+    }
+}
+
+/// A walk through a page's drawing for its pictures (`PDFFigures.pictures`), following how each is placed.
+private nonisolated final class PictureScan {
+    var ctm = CGAffineTransform.identity
+    var saved: [CGAffineTransform] = []
+    var found: [CGRect] = []
+    var depth = 0
+    let table = CGPDFOperatorTableCreate()!
+
+    init() {
+        CGPDFOperatorTableSetCallback(table, "q") { _, info in let s = PictureScan.of(info); s.saved.append(s.ctm) }
+        CGPDFOperatorTableSetCallback(table, "Q") { _, info in let s = PictureScan.of(info); s.ctm = s.saved.popLast() ?? s.ctm }
+        CGPDFOperatorTableSetCallback(table, "cm") { scanner, info in
+            var m = [CGPDFReal](repeating: 0, count: 6)
+            for i in (0..<6).reversed() { guard CGPDFScannerPopNumber(scanner, &m[i]) else { return } }
+            let s = PictureScan.of(info)
+            s.ctm = CGAffineTransform(a: m[0], b: m[1], c: m[2], d: m[3], tx: m[4], ty: m[5]).concatenating(s.ctm)
+        }
+        CGPDFOperatorTableSetCallback(table, "Do") { scanner, info in
+            var name: UnsafePointer<CChar>?, stream: CGPDFStreamRef?, subtype: UnsafePointer<CChar>?
+            let content = CGPDFScannerGetContentStream(scanner)
+            guard CGPDFScannerPopName(scanner, &name), let name,
+                  let object = CGPDFContentStreamGetResource(content, "XObject", name),
+                  CGPDFObjectGetValue(object, .stream, &stream), let stream, let dict = CGPDFStreamGetDictionary(stream),
+                  CGPDFDictionaryGetName(dict, "Subtype", &subtype), let subtype else { return }
+            let s = PictureScan.of(info)
+            switch String(cString: subtype) {
+            case "Image": s.found.append(CGRect(x: 0, y: 0, width: 1, height: 1).applying(s.ctm))
+            case "Form" where s.depth < 8:
+                // A form draws its own content where it is placed, through its own matrix, with its own resources.
+                var matrix = CGAffineTransform.identity, array: CGPDFArrayRef?, resources: CGPDFDictionaryRef?
+                if CGPDFDictionaryGetArray(dict, "Matrix", &array), let array, CGPDFArrayGetCount(array) == 6 {
+                    var m = [CGPDFReal](repeating: 0, count: 6)
+                    for i in 0..<6 { _ = CGPDFArrayGetNumber(array, i, &m[i]) }
+                    matrix = CGAffineTransform(a: m[0], b: m[1], c: m[2], d: m[3], tx: m[4], ty: m[5])
+                }
+                _ = CGPDFDictionaryGetDictionary(dict, "Resources", &resources)
+                let form = CGPDFContentStreamCreateWithStream(stream, resources ?? dict, content)
+                let outer = s.ctm, depth = s.saved.count
+                s.ctm = matrix.concatenating(s.ctm)
+                s.depth += 1
+                s.scan(form)
+                s.depth -= 1
+                s.ctm = outer
+                s.saved.removeLast(max(0, s.saved.count - depth))
+                CGPDFContentStreamRelease(form)
+            default: break
+            }
+        }
+    }
+
+    deinit { CGPDFOperatorTableRelease(table) }
+
+    static func of(_ info: UnsafeMutableRawPointer?) -> PictureScan { Unmanaged<PictureScan>.fromOpaque(info!).takeUnretainedValue() }
+
+    func scan(_ content: CGPDFContentStreamRef) {
+        let scanner = CGPDFScannerCreate(content, table, Unmanaged.passUnretained(self).toOpaque())
+        CGPDFScannerScan(scanner)
+        CGPDFScannerRelease(scanner)
     }
 }
