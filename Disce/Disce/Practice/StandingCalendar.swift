@@ -46,7 +46,6 @@ struct StandingCalendar<Detail: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     @State private var width = 560.0
-    @State private var near = false
     /// The flat calendar is 26 weeks by 7 days plus the month names; its height follows the column's width so the
     /// squares fill it, and the standing skyline fits the same frame by pulling the camera back.
     private var height: Double { (width * 0.32).rounded() }
@@ -63,10 +62,8 @@ struct StandingCalendar<Detail: View>: View {
                 figure("\(stats.best) min", "Best day")
                 figure("\(stats.streak) day\(stats.streak == 1 ? "" : "s")", "Streak")
                 Spacer(minLength: 12)
+                // Always shown: the pointer crosses the figures to reach it, so it can't wait to be hovered into view.
                 switcher
-                    // Chrome that stays out of the way until the pointer comes to the picture, as the reader's does.
-                    .opacity(near || standing ? 1 : 0)
-                    .animation(.easeOut(duration: 0.18), value: near)
             }
             Skyline(days: days, t: standing ? 1 : 0, turn: standing ? turn : 0, grow: grow, popX: popX, popY: popY, hover: hover, ink: ink, ground: ground, dark: dark)
                 // Critically damped: a tap carries no momentum, so the bars rise and settle without overshooting.
@@ -101,7 +98,6 @@ struct StandingCalendar<Detail: View>: View {
                 .accessibilityElement()
                 .accessibilityLabel("Half a year of reading, \(standing ? "standing as bars" : "as a calendar")")
         }
-        .onHover { near = $0 }
         .onChange(of: standing) { if !standing { turn = 0 } }
         .onAppear { if reduce { standing = false } }
         .task { await arrive() }
