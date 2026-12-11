@@ -14,6 +14,10 @@ Unreleased to the version and date, and copy that section into the update's note
 - Disce updates itself: it checks for a new version once a day, shows what changed, and installs it on request.
   Disce › Check for Updates… asks now. Updates are signed, and only the changed parts are downloaded.
 
+### Changed
+- An empty Highlights & Bookmarks list is quieter: a faint highlighter, one line on how to highlight, and ⌘D shown
+  as a key for bookmarking the page, in place of the large title.
+
 ## [0.2] - 2026-12-11
 
 ### Added

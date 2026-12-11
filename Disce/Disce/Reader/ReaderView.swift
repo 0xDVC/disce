@@ -194,8 +194,7 @@ struct SidebarView: View {
             .transition(.opacity)
             .overlay {
                 if !showingResults && pane == .marks && model.marks.isEmpty && model.bookmarks.isEmpty {
-                    ContentUnavailableView("No Highlights or Bookmarks", systemImage: "highlighter",
-                                           description: Text("Select words and pick a colour, or press \u{2318}D to mark a page."))
+                    noMarks
                 } else if showingResults && model.hits.isEmpty && model.pageJump == nil
                             && model.searched == model.query.trimmingCharacters(in: .whitespaces) {
                     ContentUnavailableView.search(text: model.query)
@@ -245,6 +244,25 @@ struct SidebarView: View {
         .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.top == 0 } action: { barless = $0 }
         .focusedSceneValue(\.sidebarPane, $pane)
         .onChange(of: model.searchRequest) { findFocused = true }
+    }
+
+    /// No highlights or bookmarks yet, as an empty Apple Music folder says it: no title, a faint highlighter, one
+    /// line on how to highlight, and ⌘D as a keycap for bookmarks.
+    private var noMarks: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "highlighter").font(.system(size: 24)).foregroundStyle(.tertiary)
+            Text("Select words to highlight them.").font(.callout).foregroundStyle(.secondary)
+            HStack(spacing: 5) {
+                Text("\u{2318}D").font(.caption.monospaced()).padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
+                Text("bookmarks this page").font(.caption)
+            }
+            .foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
     /// Search lives at the top of the sidebar only while you're searching: a quiet filled capsule, no border.
