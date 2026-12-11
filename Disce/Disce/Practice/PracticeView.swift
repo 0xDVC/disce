@@ -72,6 +72,7 @@ struct PracticeSpace: View {
                                  answer: $answer, shown: shown, graded: graded, reading: reading != nil,
                                  first: first, turns: turns, asking: asking != nil, offers: offers, term: $term,
                                  typing: $typing, check: check, ask: ask, name: name,
+                                 flag: { i, f in if turns.indices.contains(i) { turns[i].flag = f } },
                                  open: { go(card) })
                             .id("\(card.id)#\(practice.done)")
                             // A rated card lifts away softly and the next rises into its place, quick enough that
@@ -840,7 +841,11 @@ private struct CardView: View {
     let ask: (Move) -> Void
     /// Names the bridge's current term; true gives it (Show Me).
     let name: (Bool) -> Void
+    /// Flags the tutor's move at this index, or clears its flag.
+    let flag: (Int, Turn.Flag?) -> Void
     let open: () -> Void
+    /// The tutor's move the pointer is over, whose flag shows.
+    @State private var over: Int?
 
     private var color: Color {
         if case .highlight(let m) = card.source { m.color } else { Meaning.key.color }
@@ -885,7 +890,7 @@ private struct CardView: View {
                             bridge(t, now: i == turns.count - 1 && !shown).padding(.top, 16)
                                 .transition(.opacity.combined(with: .offset(y: 6)))
                         } else {
-                            said(t, now: i == turns.count - 1).padding(.top, 20)
+                            flaggable(i, t) { said(t, now: i == turns.count - 1) }.padding(.top, 20)
                                 .transition(.opacity.combined(with: .offset(y: 6)))
                             if i == turns.count - 1 && !shown && !asking {
                                 if !offers.isEmpty { offering.padding(.top, 8) }
@@ -992,6 +997,46 @@ private struct CardView: View {
                 .foregroundStyle(now && !shown ? .primary : .secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// The tutor's move with his flag in the margin beside it, as a reader marks a teacher's note. The flag shows while
+    /// the pointer is on the move, and stays once he has flagged it. Its row reaches into the margin, so the pointer
+    /// stays on the move all the way to the flag.
+    @ViewBuilder private func flaggable<Content: View>(_ i: Int, _ t: Turn, @ViewBuilder _ content: () -> Content) -> some View {
+        // The line asking him to explain it again is the app's, not the tutor's.
+        if t.move == .again {
+            content()
+        } else {
+            HStack(alignment: .top, spacing: 4) {
+                content().frame(maxWidth: .infinity, alignment: .leading)
+                flagMenu(i, t).opacity(t.flag != nil || over == i ? 1 : 0)
+            }
+            .contentShape(Rectangle())
+            .onHover { on in withAnimation(.easeOut(duration: 0.15)) { over = on ? i : (over == i ? nil : over) } }
+            .padding(.trailing, -32)
+        }
+    }
+
+    private func flagMenu(_ i: Int, _ t: Turn) -> some View {
+        Menu {
+            ForEach(Turn.Flag.allCases, id: \.self) { f in
+                Toggle(f.name, isOn: Binding(get: { t.flag == f }, set: { flag(i, $0 ? f : nil) }))
+            }
+            if t.flag != nil {
+                Divider()
+                Button("Remove Flag") { flag(i, nil) }
+            }
+        } label: {
+            // The whole slot takes the click, not just the flag's pixels.
+            Image(systemName: t.flag == nil ? "flag" : "flag.fill")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(t.flag == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.coral))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 28, height: 28).contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help(t.flag.map { "Flagged: \($0.name)" } ?? "Flag This")
+        .accessibilityLabel(t.flag.map { "Flagged: \($0.name)" } ?? "Flag the tutor\u{2019}s message")
     }
 
     /// The bridge: his own reply from the familiar world, with the phrase being asked about underlined and each term he

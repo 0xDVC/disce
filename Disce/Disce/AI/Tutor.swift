@@ -92,6 +92,30 @@ nonisolated struct Turn: Codable, Sendable, Equatable {
     var closer: Bool? = nil
     /// The grader's reason for that reading.
     var why: String? = nil
+    /// What he flagged this move for, if anything. Logged with the exchange, so the eval's judge can be checked
+    /// against his own sessions. It changes nothing the tutor does next.
+    var flag: Flag? = nil
+
+    /// What a move did wrong, as he saw it. Each is a point the eval's judge scores.
+    enum Flag: String, Codable, Sendable, CaseIterable {
+        /// It said the idea, or the step it asked him for, before he got there: the judge's \u{201C}his thinking\u{201D}.
+        case gaveAway = "gave it away"
+        /// It didn't respond to what he wrote or asked: \u{201C}builds on him\u{201D}.
+        case ignored = "ignored me"
+        /// It explained, or turned to a familiar case, while he was still getting closer: \u{201C}paced\u{201D}.
+        case tooSoon = "helped too soon"
+        /// It went on asking once he had stalled, or once he had the idea: \u{201C}paced\u{201D} and \u{201C}moves forward\u{201D}.
+        case keptAsking = "kept asking"
+
+        var name: String {
+            switch self {
+            case .gaveAway: "Gave It Away"
+            case .ignored: "Ignored What I Said"
+            case .tooSoon: "Helped Too Soon"
+            case .keptAsking: "Kept Asking"
+            }
+        }
+    }
 }
 
 /// The worlds his simpler cases come from. Code orders them by which have led him to the book's terms before, counted
