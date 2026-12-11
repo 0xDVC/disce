@@ -353,6 +353,21 @@ struct LayoutCommands: View {
     }
 }
 
+/// Edit menu: Highlight (⌃⌘H) in the meaning last given, and Add Note (⌃⌘N), for the words selected, as in Books.
+struct HighlightCommands: View {
+    @FocusedValue(\.reader) private var model
+
+    var body: some View {
+        Divider()
+        Button("Highlight") { model.map { $0.mark($0.lastMeaning) } }
+            .keyboardShortcut("h", modifiers: [.control, .command])
+            .disabled(model?.selection == nil)
+        Button("Add Note") { model?.mark(model?.lastMeaning ?? .key, openNote: true) }
+            .keyboardShortcut("n", modifiers: [.control, .command])
+            .disabled(model?.selection == nil)
+    }
+}
+
 /// Edit menu: Find in Book (⌘F) and stepping through matches (⌘G, ⇧⌘G), in place of the system Find submenu.
 struct FindCommands: View {
     @FocusedValue(\.reader) private var model
@@ -790,7 +805,7 @@ struct SelectionCapsule: View {
             }
             // The colours and the words are two groups; space says so, not a rule.
             Spacer().frame(width: 10)
-            Button { model.mark(.key, openNote: true) } label: {
+            Button { model.mark(model.lastMeaning, openNote: true) } label: {
                 Text("Note").padding(.horizontal, 8).frame(height: 40).contentShape(Rectangle())
             }
             .buttonStyle(Pressed())

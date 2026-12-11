@@ -10,7 +10,8 @@ const root = document.documentElement;
 const css = document.createElementNS('http://www.w3.org/1999/xhtml', 'style');
 (document.head || root).appendChild(css);
 const GAP = 64;
-let S = {layout: 'two', size: 17, serif: true, lh: 1.45, bg: '#fff', fg: '#111', link: '#c64f3c'};
+let S = {layout: 'two', size: 17, serif: true, lh: 1.45, bg: '#fff', fg: '#111', link: '#c64f3c', sel: 'rgba(10,132,255,.26)',
+  marks: {key: '#ffdc00', question: '#8db9ff', example: '#83df76', disagree: '#ff94b4'}};
 let page = 0, pages = 1, started = false, lastOffset = 0, pin = null;
 let anchorOffs = [], breaks = [], hlRanges = [];
 let anim = 0, sx = 0, raw = 0, vel = 0;
@@ -40,11 +41,11 @@ function sheet() {
   body :is(sup,.en-ref,[role~="doc-noteref"]) a,body a[role~="doc-noteref"],body sup a *{color:${S.link}!important}
   img,svg,video{max-width:100%!important;height:auto;max-height:${paged() ? 'calc(100vh - 2em)' : '80vh'}!important;object-fit:contain;break-inside:avoid}
   figure,table{break-inside:avoid}
-  ::selection{background:rgba(10,132,255,.26)}
-  ::highlight(hl-key){background-color:rgba(255,204,0,.42)}
-  ::highlight(hl-question){background-color:rgba(10,132,255,.24)}
-  ::highlight(hl-example){background-color:rgba(52,199,89,.28)}
-  ::highlight(hl-disagree){background-color:rgba(255,55,95,.24)}
+  ::selection{background:${S.sel}}
+  ::highlight(hl-key){background-color:${S.marks.key}}
+  ::highlight(hl-question){background-color:${S.marks.question}}
+  ::highlight(hl-example){background-color:${S.marks.example}}
+  ::highlight(hl-disagree){background-color:${S.marks.disagree}}
   ::highlight(hl-find){background-color:rgba(255,149,0,.38)}
   html.paged{height:100vh!important;overflow:hidden!important}
   html.paged body{height:100vh!important;overflow:visible!important;box-sizing:border-box;padding:0!important;
@@ -292,56 +293,8 @@ T.start = o => {
 T.settings = s => { S = s; reflow(80); };
 T.goTo = (t, entry) => { pin = entry ?? null; go(t); report(); };
 T.highlights = list => setHighlights(list);
-/* Motion for a highlight, drawn with plain boxes under the text while its real highlight steps aside, then handed
-   back to the highlight registry. One box per line: the client rects of a range split at every text node. */
-const TINT = {key: 'rgba(255,204,0,.42)', question: 'rgba(10,132,255,.24)', example: 'rgba(52,199,89,.28)', disagree: 'rgba(255,55,95,.24)'};
-const EASE = 'cubic-bezier(.23,1,.32,1)';
-function lines(r) {
-  const out = [];
-  for (const q of r.getClientRects()) {
-    if (q.width < 1) continue;
-    const l = out.find(o => Math.abs(o.top - q.top) < q.height / 2);
-    if (l) { const right = Math.max(l.left + l.width, q.right); l.left = Math.min(l.left, q.left); l.width = right - l.left; l.height = Math.max(l.height, q.height); }
-    else out.push({left: q.left, top: q.top, width: q.width, height: q.height});
-  }
-  return out.sort((a, b) => a.top - b.top);
-}
-function strip(l, tint, extra) {
-  const d = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
-  d.style.cssText = `position:fixed;pointer-events:none;z-index:-1;background:${tint};
-    left:${l.left}px;top:${l.top}px;width:${l.width}px;height:${l.height}px;${extra}`;
-  root.appendChild(d);
-  return d;
-}
-function stepAside(id, ms, draw) {
-  const h = hlRanges.find(x => x[0] === id); if (!h) return;
-  const r = h[1], color = Object.keys(reg).find(c => reg[c].has(r)); if (!color) return;
-  reg[color].delete(r);
-  const boxes = draw(lines(r), color);
-  setTimeout(() => { reg[color].add(r); requestAnimationFrame(() => boxes.forEach(b => b.remove())); }, ms);
-}
-/* A new highlight is laid down like a pen stroke: each line wipes in from its start, a beat after the one above. */
-T.sweep = id => stepAside(id, 520, (ls, color) => ls.map((l, i) => {
-  // A long passage doesn't keep you waiting: from the sixth line on, the lines go together.
-  const d = strip(l, TINT[color], `clip-path:inset(0 100% 0 0);transition:clip-path 180ms ${EASE} ${Math.min(i, 5) * 55}ms`);
-  requestAnimationFrame(() => requestAnimationFrame(() => { d.style.clipPath = 'inset(0 0 0 0)'; }));
-  return d;
-}));
-/* A new meaning: the old colour gives way to the new one on the same words. */
-T.recolor = (id, old) => stepAside(id, 200, (ls, color) => ls.flatMap(l => {
-  const a = strip(l, TINT[old], `transition:opacity 160ms ease`), b = strip(l, TINT[color], `opacity:0;transition:opacity 160ms ease`);
-  requestAnimationFrame(() => requestAnimationFrame(() => { a.style.opacity = 0; b.style.opacity = 1; }));
-  return [a, b];
-}));
-/* A highlight taken away fades off its words, the way a recolour gives way, instead of vanishing. Called before the
-   highlights are redrawn without it. */
-T.lift = id => {
-  const h = hlRanges.find(x => x[0] === id); if (!h) return;
-  const color = Object.keys(reg).find(c => reg[c].has(h[1])); if (!color) return;
-  const boxes = lines(h[1]).map(l => strip(l, TINT[color], `transition:opacity 160ms ease`));
-  requestAnimationFrame(() => requestAnimationFrame(() => boxes.forEach(b => { b.style.opacity = 0; })));
-  setTimeout(() => boxes.forEach(b => b.remove()), 220);
-};
+/* The words between two offsets, as a selection of them would read. */
+T.words = (a, b) => { const r = rangeFor(a, b); return r ? r.toString().replace(/\s+/g, ' ').trim() : ''; };
 /* Search: the nth match of the pattern in this file's text, marked and brought on screen. */
 let finder = null;
 if (window.Highlight && CSS.highlights) { finder = new Highlight(); CSS.highlights.set('hl-find', finder); }
