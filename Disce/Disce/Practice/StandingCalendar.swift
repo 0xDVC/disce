@@ -1,10 +1,10 @@
 import SwiftUI
 
 /// Bencho's Standing calendar (bencho.dev), drawn with Disce's days: half a year as a code host draws commits, a
-/// column per week and a square per day, darker the longer he read. Switch to Skyline and it stands up: the camera
-/// tips back and turns while every day rises into a bar as tall as its minutes, a wave running from the first week
-/// to the last. Point at a day for its date and what he did; while it stands, drag to turn it. Click a day he
-/// practised to see what he recalled.
+/// column per week and a square per day, further along the icon's gradient the longer he read. Switch to Skyline and
+/// it stands up: the camera tips back and turns while every day rises into a bar as tall as its minutes, a wave
+/// running from the first week to the last. Point at a day for its date and what he did; while it stands, drag to turn
+/// it. Click a day he practised to see what he recalled.
 /// A day in the standing calendar: the minutes he read, and how many ideas he recalled.
 struct ReadingDay {
     let date: Date
@@ -18,6 +18,7 @@ struct StandingCalendar<Detail: View>: View {
     let days: [ReadingDay]
     let ink: RGB
     let ground: RGB
+    let dark: Bool
     /// What a day he recalled something on opens to.
     /// Called once today's square has landed, so the rest of the page can follow it.
     var landed: () -> Void = {}
@@ -67,7 +68,7 @@ struct StandingCalendar<Detail: View>: View {
                     .opacity(near || standing ? 1 : 0)
                     .animation(.easeOut(duration: 0.18), value: near)
             }
-            Skyline(days: days, t: standing ? 1 : 0, turn: standing ? turn : 0, grow: grow, popX: popX, popY: popY, hover: hover, ink: ink, ground: ground)
+            Skyline(days: days, t: standing ? 1 : 0, turn: standing ? turn : 0, grow: grow, popX: popX, popY: popY, hover: hover, ink: ink, ground: ground, dark: dark)
                 // Critically damped: a tap carries no momentum, so the bars rise and settle without overshooting.
                 .animation(reduce ? .easeOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.86), value: standing)
                 .animation(held == nil ? .spring(response: 0.4, dampingFraction: 1) : nil, value: turn)
@@ -224,6 +225,7 @@ struct StandingCalendar<Detail: View>: View {
 struct RGB {
     var r, g, b: Double
     init(_ r: Double, _ g: Double, _ b: Double) { self.r = r; self.g = g; self.b = b }
+    init(hex: UInt32) { self.init(Double(hex >> 16 & 0xFF) / 255, Double(hex >> 8 & 0xFF) / 255, Double(hex & 0xFF) / 255) }
     init(_ c: Color) {
         let n = NSColor(c).usingColorSpace(.sRGB) ?? .white
         self.init(n.redComponent, n.greenComponent, n.blueComponent)
@@ -245,6 +247,7 @@ private struct Skyline: View, Animatable {
     let hover: Int?
     let ink: RGB
     let ground: RGB
+    let dark: Bool
 
     var animatableData: AnimatablePair<AnimatablePair<Double, Double>, AnimatablePair<Double, AnimatablePair<Double, Double>>> {
         get { AnimatablePair(AnimatablePair(t, turn), AnimatablePair(grow, AnimatablePair(popX, popY))) }
@@ -256,12 +259,21 @@ private struct Skyline: View, Animatable {
 
     static let weeks = 26, cell = 12.0, gap = 4.0, cap = 90.0
     static var step: Double { cell + gap }
-    /// The five steps of the key in minutes: none, then less to more; and each step's share of the ink.
+    /// The five steps of the key in minutes: none, then less to more.
     static func level(_ d: ReadingDay) -> Int {
         let m = d.minutes
         return m < 1 ? (d.ideas > 0 ? 1 : 0) : m < 10 ? 1 : m < 25 ? 2 : m < 45 ? 3 : 4
     }
-    static let shade = [0.08, 0.24, 0.44, 0.68, 1.0]
+    /// Each step's colour: an empty day a breath of ink on the page, then the icon's gradient (AppIcon's delta), peach
+    /// to coral and on toward plum. The more he read, the further a day stands from the page: darker on a light page,
+    /// brighter on a dark one, so there it runs the other way. The last step stops short of plum, at a wine: plum
+    /// itself reads as a different mark, not as more.
+    static func ramp(ink: RGB, ground: RGB, dark: Bool) -> [RGB] {
+        let peach = RGB(hex: dark ? 0xFFC9B5 : 0xF59B80), coral = RGB(hex: dark ? 0xF28E78 : 0xDA5F4C)
+        let wine = coral.mix(RGB(hex: dark ? 0xA45A82 : 0x6A2D58), 0.6)
+        let steps = dark ? [wine, coral, peach] : [peach, coral, wine]
+        return [ground.mix(ink, 0.08), ground.mix(steps[0], 0.5)] + steps
+    }
 
     struct Face {
         let path: Path
@@ -310,11 +322,11 @@ private struct Skyline: View, Animatable {
             let m = Calendar.current.component(.month, from: d.date)
             if m != last { last = m; months.append((d.date.formatted(.dateTime.month(.abbreviated)), proj(Double(d.week) * step, 7 * step + 16, 0).0)) }
         }
-        // Fit: centre what is drawn, and shrink it if it would spill.
+        // Fit: centre what is drawn, and shrink it if it would spill, leaving room for today's ring at the edge.
         let all = raw.flatMap(\.pts) + months.map(\.1)
         let minX = all.map(\.x).min() ?? 0, maxX = all.map(\.x).max() ?? 1
         let minY = all.map(\.y).min() ?? 0, maxY = all.map(\.y).max() ?? 1
-        let s = min((size.width - 4) / (maxX - minX), (size.height - 8) / (maxY - minY))
+        let s = min((size.width - 10) / (maxX - minX), (size.height - 10) / (maxY - minY))
         let dx = size.width / 2 - (minX + maxX) / 2 * s, dy = size.height / 2 - (minY + maxY) / 2 * s
         let place = { (p: CGPoint) in CGPoint(x: dx + p.x * s, y: dy + p.y * s) }
         // The flat calendar's rounded squares sharpen into boxes as it stands, so the bars stay crisp.
@@ -345,14 +357,16 @@ private struct Skyline: View, Animatable {
         Canvas { ctx, size in
             let (faces, months) = Self.layout(days, t: t, turn: turn, grow: grow, size: size)
             let black = RGB(0, 0, 0)
+            let ramp = Self.ramp(ink: ink, ground: ground, dark: dark)
             let today = days.count - 1
             let centre = faces.first { $0.day == today && $0.kind == 0 }
                 .map { CGPoint(x: $0.path.boundingRect.midX, y: $0.path.boundingRect.midY) } ?? .zero
             for f in faces {
-                let top = ground.mix(ink, Self.shade[Self.level(days[f.day])])
-                let lit = f.day == hover
+                let level = Self.level(days[f.day]), top = ramp[level]
+                // The day under the pointer goes halfway to the next step, so it stays in the gradient's family.
+                let lit = f.day == hover ? (level < 4 ? top.mix(ramp[level + 1], 0.5) : top.mix(dark ? RGB(1, 1, 1) : black, 0.15)) : nil
                 // Barely shaded: the front a touch darker than the top, an end a touch more.
-                let c = f.kind == 0 ? (lit ? top.mix(ink, 0.35) : top) : top.mix(black, f.kind == 1 ? (lit ? 0.02 : 0.07) : (lit ? 0.06 : 0.13))
+                let c = f.kind == 0 ? lit ?? top : (lit ?? top).mix(black, f.kind == 1 ? 0.07 : 0.13)
                 var g = ctx
                 if f.day == today, popX != 1 || popY != 1 {
                     // From a smaller square, never from nothing, scaled about its own centre, each axis on its own.
@@ -363,7 +377,12 @@ private struct Skyline: View, Animatable {
                 }
                 g.fill(f.path, with: .color(c.color))
                 if f.kind == 0, f.day == today, t < 0.5 {
-                    g.stroke(f.path, with: .color(ground.mix(ink, 0.6).color.opacity(1 - t * 2)), lineWidth: 1.5)
+                    // Today: a coral ring a little outside the square, as the chosen theme gets, so it reads on any
+                    // colour the day has. Grown about the square's centre, so it follows the square as it tips.
+                    let k = 1 + 6 / max(1, f.path.boundingRect.width)
+                    let ring = f.path.applying(CGAffineTransform(translationX: centre.x, y: centre.y)
+                        .scaledBy(x: k, y: k).translatedBy(x: -centre.x, y: -centre.y))
+                    g.stroke(ring, with: .color(RGB(hex: dark ? 0xF28E78 : 0xDA5F4C).color.opacity(1 - t * 2)), lineWidth: 1.5)
                 }
             }
             for (name, at) in months {

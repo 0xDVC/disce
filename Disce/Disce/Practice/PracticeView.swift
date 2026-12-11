@@ -148,8 +148,8 @@ struct PracticeSpace: View {
     @ViewBuilder private var controls: some View {
         GlassEffectContainer(spacing: 10) {
             if practice.queue.first == nil {
-                Button(action: leave) { Text("Back to the Book").frame(minWidth: 120).foregroundStyle(.background) }
-                    .buttonStyle(.glassProminent).tint(.primary)
+                Button(action: leave) { Text("Back to the Book").frame(minWidth: 120).foregroundStyle(.white) }
+                    .buttonStyle(.glassProminent).tint(.coralFill)
                     .keyboardShortcut(.return, modifiers: .command)
             } else if shown {
                 // The model's reading is a suggestion: its rating is the tinted one, and ⌘Return takes it.
@@ -160,8 +160,8 @@ struct PracticeSpace: View {
                     ForEach(Rating.allCases, id: \.self) { r in
                         let help = practice.preview(r).map { $0 == 1 ? "Again tomorrow" : "Again in \($0) days" } ?? ""
                         if r == suggested {
-                            Button { rate(r) } label: { Text(r.name).frame(minWidth: 92).foregroundStyle(.background) }
-                                .buttonStyle(.glassProminent).tint(.primary)
+                            Button { rate(r) } label: { Text(r.name).frame(minWidth: 92).foregroundStyle(.white) }
+                                .buttonStyle(.glassProminent).tint(.coralFill)
                                 .keyboardShortcut(KeyEquivalent(Character(String(r.rawValue))), modifiers: [])
                                 .help(help)
                         } else {
@@ -184,9 +184,9 @@ struct PracticeSpace: View {
                     Button(action: leave) { Text("Later").frame(minWidth: 72) }
                         .buttonStyle(.glass)
                     Button(action: check) {
-                        Text(empty && turns.isEmpty ? "Show Answer" : "Check").frame(minWidth: 120).foregroundStyle(.background)
+                        Text(empty && turns.isEmpty ? "Show Answer" : "Check").frame(minWidth: 120).foregroundStyle(.white)
                     }
-                    .buttonStyle(.glassProminent).tint(.primary)
+                    .buttonStyle(.glassProminent).tint(.coralFill)
                     .keyboardShortcut(.return, modifiers: .command)
                     // Never greyed: a disabled tinted capsule all but vanishes. Check waits on its own.
                 }
@@ -410,7 +410,7 @@ private struct KeptView: View {
                     .padding(.top, 10)
                     .fixedSize(horizontal: false, vertical: true)
                 StandingCalendar(days: halfYear(days), ink: RGB(model.settings.theme.ink(dark: model.dark)),
-                                 ground: RGB(model.paper), landed: { filled = true }) { d in
+                                 ground: RGB(model.paper), dark: model.dark, landed: { filled = true }) { d in
                     Memories(date: d, cards: days[d] ?? [], book: model.record.id, go: go)
                 }
                 .padding(.top, 40)
@@ -913,7 +913,7 @@ private struct CardView: View {
                             }
                             // The citation is the way back to the page, as in Ask.
                             Button(card.page.map { "Page \($0)" } ?? "Open in Book", action: open)
-                                .buttonStyle(.link).font(.system(size: 12))
+                                .buttonStyle(.coralLink).font(.system(size: 12))
                                 .focusEffectDisabled()
                                 .padding(.top, 2)
                         }
@@ -1013,7 +1013,7 @@ private struct CardView: View {
                 }
                 if g.tried.count >= 2 {
                     Button("Show Me") { name(true) }
-                        .buttonStyle(.link).font(.system(size: 12)).focusEffectDisabled()
+                        .buttonStyle(.coralLink).font(.system(size: 12)).focusEffectDisabled()
                         .padding(.top, 8)
                 }
                 HStack(spacing: 12) {
@@ -1061,7 +1061,7 @@ private struct CardView: View {
         HStack(spacing: 14) {
             ForEach(offers, id: \.self) { m in
                 Button(m == .simpler ? "Simpler Case" : "Explain It") { ask(m) }
-                    .buttonStyle(.link).font(.system(size: 12))
+                    .buttonStyle(.coralLink).font(.system(size: 12))
                     .focusEffectDisabled()
             }
         }
