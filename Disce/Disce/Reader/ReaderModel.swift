@@ -1274,7 +1274,8 @@ final class ReaderModel {
         guard let v = pdfView, let page = v.page(for: p, nearest: false),
               case let at = v.convert(p, to: page),
               let f = PDFFigures.find(on: page).first(where: { $0.area.contains(at) }) else { return nil }
-        let area = f.area.union(f.captionArea.insetBy(dx: -3, dy: -3)).intersection(page.bounds(for: .cropBox))
+        let crop = page.bounds(for: .cropBox)
+        let area = f.area.union(f.captionArea.insetBy(dx: -3, dy: -3)).intersection(crop)
         let from = pdfRect(area, on: page)
         guard area.width > 0, area.height > 0, from.width > 0 else { return nil }
         let wanted = from.width / area.width * 2 * (v.window?.backingScaleFactor ?? 2)
@@ -1287,8 +1288,11 @@ final class ReaderModel {
         ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
         // The area fills the picture to its last pixel, or a sliver of the white beneath shows along two edges.
         ctx.scaleBy(x: CGFloat(w) / area.width, y: CGFloat(h) / area.height)
-        ctx.translateBy(x: -area.minX, y: -area.minY)
-        ctx.clip(to: area)
+        // A page draws itself from its visible area's corner, which needn't be the PDF's own (some books' front
+        // matter starts at 45, 45), so the figure is placed from there.
+        let drawn = area.offsetBy(dx: -crop.minX, dy: -crop.minY)
+        ctx.translateBy(x: -drawn.minX, y: -drawn.minY)
+        ctx.clip(to: drawn)
         // A themed page tints what it draws, so the figure opens in the colours it has on the page.
         page.draw(with: .cropBox, to: ctx)
         guard let image = ctx.makeImage() else { return nil }

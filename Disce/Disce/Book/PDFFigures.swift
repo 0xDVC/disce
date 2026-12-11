@@ -1,8 +1,8 @@
 import CoreGraphics
 import PDFKit
 
-/// A figure on a PDF page: the area it covers and its caption's, in the page's own coordinates, and the caption as
-/// the PDF has it.
+/// A figure on a PDF page: the area it covers and its caption's (null when it has none), in the page's own
+/// coordinates, and the caption as the PDF has it.
 nonisolated struct PDFFigure: Equatable {
     let area: CGRect
     let captionArea: CGRect
@@ -15,10 +15,12 @@ nonisolated struct PDFFigure: Equatable {
 /// words inside figures by its full lines in paragraphs; then, beside each caption, whatever is drawn between it and
 /// the running text. What is drawn is read off the page rendered as a picture, as PDFigCapX does, so lines, shapes
 /// and embedded pictures count alike and no drawing commands need reading. Tables are words, readable where they
-/// are, so their captions only mark where a figure can't reach.
+/// are, so their captions only mark where a figure can't reach. A drawing with no caption is found from what is
+/// drawn alone (as PyMuPDF's cluster_drawings finds one): strokes and pictures close together, with the words on them.
 nonisolated enum PDFFigures {
-    /// The start of a caption, and the figure's name in it: "Figure 1.2", "Fig. 3a", "Table 4", not "Figure 1.19(b)".
-    static let caption = /^(Figure|FIGURE|Fig\.?|FIG\.?|Exhibit|EXHIBIT|Chart|Table|TABLE)\s*([A-Z]?\d+(?:[.\-–]\d+)*[a-z]?)(?=[\s:|—–♦•)-]|\.(?!\d)|$)/
+    /// The start of a caption, and the figure's name in it: "Figure 1.2", "Fig. 3a", "Table 4", not "Figure 1.19(b)";
+    /// or "Table . Truth table…", where the book's font left the number out of the text.
+    static let caption = /^(Figure|FIGURE|Fig\.?|FIG\.?|Exhibit|EXHIBIT|Chart|Table|TABLE)(?:\s*([A-Z]?\d+(?:[.\-–]\d+)*[a-z]?)(?=[\s:|—–♦•)-]|\.(?!\d)|$)|\s+(?=\.\s))/
 
     /// A line of the page's text, in points from the crop box's top-left corner.
     private struct Line {
@@ -29,9 +31,9 @@ nonisolated enum PDFFigures {
     static func find(on page: PDFPage) -> [PDFFigure] {
         let box = page.bounds(for: .cropBox)
         guard page.rotation == 0, box.width > 72, box.height > 72, box.width * box.height < 4_000_000,
-              let text = page.string, text.range(of: #"(?i)\bfig"#, options: .regularExpression) != nil,
               let ref = page.pageRef, let all = page.selection(for: box) else { return [] }
         func down(_ r: CGRect) -> CGRect { CGRect(x: r.minX - box.minX, y: box.maxY - r.maxY, width: r.width, height: r.height) }
+        func onPage(_ r: CGRect) -> CGRect { CGRect(x: box.minX + r.minX, y: box.maxY - r.maxY, width: r.width, height: r.height) }
         // PDFKit can break one line into pieces where the words are spaced wide; pieces on one baseline that nearly
         // touch are put back together.
         var lines: [Line] = []
@@ -50,6 +52,7 @@ nonisolated enum PDFFigures {
             } else { lines.append(piece) }
         }
         lines.sort { $0.r.minY < $1.r.minY }
+        guard !lines.isEmpty else { return [] }
 
         // The running text's size and measure: its lines are the long ones.
         let long = lines.filter { $0.text.count >= 30 }
@@ -91,7 +94,6 @@ nonisolated enum PDFFigures {
             }
             captions.append((!m.1.uppercased().hasPrefix("TABLE"), block))
         }
-        guard captions.contains(where: \.figure) else { return [] }
         let captionAreas = captions.map { $0.lines.map(\.r).reduce(CGRect.null) { $0.union($1) } }
 
         // Running text: paragraphs of two or more lines, at least half of them full; a lone line as wide as the
@@ -105,7 +107,8 @@ nonisolated enum PDFFigures {
                 return g > -bodyH * 0.4 && g <= bodyH * 0.8 && overlapX(l.r, last.r) > min(l.r.width, last.r.width) * 0.5
             }) { blocks[k].append(l) } else { blocks.append([l]) }
         }
-        // What is drawn: a pixel a point, inked where it differs from the paper.
+        // What is drawn: a pixel a point, inked where it differs from the paper by more than a code listing's pale
+        // ground, so a diagram's pale fills count.
         let h = Int(box.height.rounded(.up)), w = Int(box.width.rounded(.up))
         var pixels = [UInt8](repeating: 255, count: w * h)
         let drawn = pixels.withUnsafeMutableBytes { raw -> Bool in
@@ -119,7 +122,7 @@ nonisolated enum PDFFigures {
         var counts = [Int](repeating: 0, count: 256)
         for p in pixels { counts[Int(p)] += 1 }
         let paper = counts.indices.max { counts[$0] < counts[$1] }!
-        var ink = pixels.map { abs(Int($0) - paper) > 28 }
+        var ink = pixels.map { abs(Int($0) - paper) > 20 }
         // What is drawn other than words: lines, shapes, pictures.
         var shapes = ink
         for l in lines {
@@ -162,7 +165,9 @@ nonisolated enum PDFFigures {
         }
 
         var found: [(figure: PDFFigure, gap: CGFloat)] = []
-        for (c, cap) in zip(captionAreas, captions) where cap.figure {
+        /// What is drawn on either side of each table's caption: its rules and cells, kept clear of the drawings below.
+        var tables: [CGRect] = []
+        for (c, cap) in zip(captionAreas, captions) {
             // Its column: the page, less any paragraphs wholly to either side of the caption. The figure stops at
             // text across the column, not at words beside it, such as a screenshot's callouts.
             var lo: CGFloat = 0, hi = CGFloat(w)
@@ -201,12 +206,17 @@ nonisolated enum PDFFigures {
                 let start = up ? Int(c.minY) - first : first - Int(c.maxY)
                 return (min(first, last)...max(first, last), CGFloat(start))
             }
+            guard cap.figure else {
+                for up in [true, false] {
+                    if let (rows, _) = walk(up: up) { tables.append(CGRect(x: lo, y: CGFloat(rows.lowerBound), width: hi - lo, height: CGFloat(rows.count))) }
+                }
+                continue
+            }
             for up in [true, false] {
                 guard let (rows, gap) = walk(up: up), rows.count >= 18 else { continue }
                 var minX = x1, maxX = x0
                 for y in rows { for x in x0..<x1 where ink[y * w + x] { minX = min(minX, x); maxX = max(maxX, x) } }
                 guard maxX - minX >= 30 else { continue }
-                func onPage(_ r: CGRect) -> CGRect { CGRect(x: box.minX + r.minX, y: box.maxY - r.maxY, width: r.width, height: r.height) }
                 // A little paper round it, short of the words above and below.
                 let across = CGRect(x: CGFloat(minX), y: 0, width: CGFloat(maxX - minX + 1), height: 1)
                 var top = CGFloat(rows.lowerBound) - 4, bottom = CGFloat(rows.upperBound + 1) + 4
@@ -221,13 +231,72 @@ nonisolated enum PDFFigures {
             }
         }
         // Two captions can't claim one figure: the nearer keeps it.
-        return found.filter { f in
+        let captioned = found.filter { f in
             !found.contains { o in
                 o.figure != f.figure && o.gap < f.gap
                     && o.figure.area.intersection(f.figure.area).width * o.figure.area.intersection(f.figure.area).height
                         > min(o.figure.area.width * o.figure.area.height, f.figure.area.width * f.figure.area.height) * 0.5
             }
         }.map(\.figure)
+
+        // Drawings with no caption: strokes and pictures in clusters, each part within a few points of the next (on a
+        // grid of 3-point cells, two cells apart), with the words on them and right beside them (a diagram's
+        // labels). Not one too small to be more than an icon or so big it is the page (a scan, a backdrop), nor one
+        // that runs off the page's edge (a band, a chapter's banner) or sits in its running head or foot, nor one in
+        // a table (its rules), nor one round running text (a sidebar's box).
+        let cell = 3, gw = (w + cell - 1) / cell, gh = (h + cell - 1) / cell
+        var on = [Bool](repeating: false, count: gw * gh)
+        for y in 0..<h { for x in 0..<w where shapes[y * w + x] { on[y / cell * gw + x / cell] = true } }
+        var seen = on.map { !$0 }
+        var clusters: [CGRect] = []
+        for start in on.indices where !seen[start] {
+            seen[start] = true
+            var stack = [start], x0 = gw, y0 = gh, x1 = 0, y1 = 0
+            while let i = stack.popLast() {
+                let cx = i % gw, cy = i / gw
+                x0 = min(x0, cx); y0 = min(y0, cy); x1 = max(x1, cx); y1 = max(y1, cy)
+                for ny in max(0, cy - 2)...min(gh - 1, cy + 2) {
+                    for nx in max(0, cx - 2)...min(gw - 1, cx + 2) where !seen[ny * gw + nx] {
+                        seen[ny * gw + nx] = true
+                        stack.append(ny * gw + nx)
+                    }
+                }
+            }
+            // To the pixel: the cells round it are three points wide.
+            var px0 = w, py0 = h, px1 = 0, py1 = 0
+            for y in y0 * cell..<min(h, (y1 + 1) * cell) {
+                for x in x0 * cell..<min(w, (x1 + 1) * cell) where shapes[y * w + x] {
+                    px0 = min(px0, x); py0 = min(py0, y); px1 = max(px1, x); py1 = max(py1, y)
+                }
+            }
+            clusters.append(CGRect(x: px0, y: py0, width: px1 - px0 + 1, height: py1 - py0 + 1))
+        }
+        let proseLines = prose.joined().map(\.r)
+        let taken = captioned.map { down($0.area) } + captionAreas + tables
+        func area(_ r: CGRect) -> CGFloat { r.isNull ? 0 : r.width * r.height }
+        var drawings: [CGRect] = []
+        for c in clusters where c.width >= 24 && c.height >= 24 && area(c) >= 2500 && area(c) <= CGFloat(w * h) * 0.6
+            && c.minX > 1 && c.minY > 1 && c.maxX < CGFloat(w - 1) && c.maxY < CGFloat(h - 1)
+            && c.midY > box.height * 0.08 && c.midY < box.height * 0.92 {
+            guard !taken.contains(where: { $0.intersects(c) }),
+                  proseLines.filter({ area($0.intersection(c)) >= area($0) * 0.5 }).count < 2 else { continue }
+            var r = c
+            for (i, l) in lines.enumerated() where !used.contains(i) && !body.contains(l.r) && l.r.height <= bodyH * 2
+                && c.insetBy(dx: -6, dy: -6).intersects(l.r) { r = r.union(l.r) }
+            if let k = drawings.firstIndex(where: { $0.intersects(r) }) { drawings[k] = drawings[k].union(r) } else { drawings.append(r) }
+        }
+        // A little paper round each, short of any words not its own.
+        let uncaptioned = drawings.map { r in
+            var p = r.insetBy(dx: -4, dy: -4)
+            for l in lines.map(\.r) where p.intersects(l) && !r.intersects(l) {
+                if l.maxX <= r.minX { p = CGRect(x: l.maxX + 1, y: p.minY, width: p.maxX - l.maxX - 1, height: p.height) }
+                else if l.minX >= r.maxX { p.size.width = l.minX - 1 - p.minX }
+                else if l.maxY <= r.minY { p = CGRect(x: p.minX, y: l.maxY + 1, width: p.width, height: p.maxY - l.maxY - 1) }
+                else if l.minY >= r.maxY { p.size.height = l.minY - 1 - p.minY }
+            }
+            return PDFFigure(area: onPage(p).intersection(box), captionArea: .null, caption: "")
+        }
+        return captioned + uncaptioned
     }
 
     private static func median(_ v: [CGFloat]) -> CGFloat { percentile(v, 0.5) }
