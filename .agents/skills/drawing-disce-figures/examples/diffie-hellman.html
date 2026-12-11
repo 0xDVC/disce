@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diffie-Hellman key exchange</title>
+<link rel="stylesheet" href="../assets/figure.css">
+<script src="../assets/parts.js"></script>
+<script src="../assets/figure.js"></script>
+</head>
+<body>
+<article id="figure"></article>
+<script>
+	{
+		const P = DisceParts
+		const clamp = (x) => Math.max(0, Math.min(1, x))
+		const ease = (x) => x * x * (3 - 2 * x)
+		const lerp = (a, b, f) => a + (b - a) * f
+		const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹'
+		const sup = (n) => String(n).replace(/\d/g, (d) => SUP[d])
+		const pow = (b, e, m) => {
+			let r = 1
+			for (let i = 0; i < e; i++) r = (r * b) % m
+			return r
+		}
+		// A point a fraction f of the way along a path of straight legs.
+		function along(pts, f) {
+			const legs = pts.slice(1).map((q, i) => Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]))
+			let d = f * legs.reduce((a, b) => a + b, 0)
+			for (let i = 0; i < legs.length; i++) {
+				if (d <= legs[i] || i === legs.length - 1) {
+					const u = legs[i] ? Math.min(1, d / legs[i]) : 1
+					return [lerp(pts[i][0], pts[i + 1][0], u), lerp(pts[i][1], pts[i + 1][1], u)]
+				}
+				d -= legs[i]
+			}
+		}
+
+		// Section 8.2.2 and Problem P9, in the book's notation. p and g are public. Alice and Bob each keep a secret
+		// (SA, SB), send g to the power of it mod p (TA, TB), then raise what they receive to their own secret, which
+		// gives both the same key S. P9 asks the reader to work out p = 11 and g = 2 by hand, so this uses other numbers.
+		const p = 23, g = 5, sb = 15
+		const dh = {
+			source: 'Kurose and Ross · Section 8.2.2 · Problem P9',
+			title: 'Diffie-Hellman key exchange',
+			width: 440,
+			prompt: 'Trudy copies everything that crosses the network: p, g, T<sub>A</sub> and T<sub>B</sub>. What else does she need to work out Alice and Bob’s key?',
+			choices: [
+				'Nothing more: she can work it out from what she copied',
+				'One of their secret numbers, S<sub>A</sub> or S<sub>B</sub>',
+				'Both secret numbers, S<sub>A</sub> and S<sub>B</sub>',
+			],
+			right: 1,
+			why: [
+				'Alice makes the key from T<sub>B</sub> and her own secret, and Bob from T<sub>A</sub> and his. Neither secret crossed the network.',
+				'With S<sub>A</sub> she can do exactly what Alice does, raising T<sub>B</sub> to it mod p; with S<sub>B</sub>, what Bob does.',
+				'One is enough: with S<sub>A</sub> she can do exactly what Alice does, raising T<sub>B</sub> to it mod p.',
+			],
+			lesson: `The plainest way back from T<sub>A</sub> to a secret is to try exponents until g to that power mod p gives T<sub>A</sub>: with p = ${p}, at most ${p - 2} tries. Real systems use a p over 600 digits long, where every known method, even far cleverer ones than trying them all, is hopelessly slow.`,
+			quote: 'Diffie-Hellman is not as versatile as RSA in that it cannot be used to encrypt messages of arbitrary length; it can be used, however, to establish a symmetric session key, which is in turn used to encrypt messages.',
+			page: 624,
+			ask: { t: 0, say: 'Alice and Bob have never met and share no secret. Everything they send crosses the network, and Trudy copies all of it.' },
+			stepMs: 1500,
+			try: { label: 'Alice’s secret number', min: 1, max: p - 2, step: 1, value: 6, out: (v) => `${v}` },
+
+			vals() {
+				const sa = this.try.value, ta = pow(g, sa, p), tb = pow(g, sb, p)
+				return { sa, ta, tb, sAlice: pow(tb, sa, p), sBob: pow(ta, sb, p) }
+			},
+			get steps() {
+				const { sa, ta, tb, sAlice, sBob } = this.vals()
+				return [
+					{ say: `Alice and Bob agree in the open on p = ${p} and g = ${g}. Trudy sees both.`, ms: 900 },
+					{ say: `Alice picks a secret number, ${sa}, and keeps it. She sends ${g}${sup(sa)} mod ${p} = ${ta}, and Trudy copies it on the way.` },
+					{ say: `Bob picks his own secret, ${sb}, and sends ${g}${sup(sb)} mod ${p} = ${tb}. Trudy copies that too.` },
+					{ say: `Alice works out ${tb}${sup(sa)} mod ${p} = ${sAlice}, and Bob works out ${ta}${sup(sb)} mod ${p} = ${sBob}. Both have the key ${sAlice}, and it never crossed the network.`, ms: 900 },
+				]
+			},
+			doneT: () => 4,
+			doneSay() {
+				return this.steps[3].say
+			},
+
+			layout(w) {
+				const xA = 56, xB = w - 56, xT = w / 2, yG = 152, yT = 70
+				return { xA, xB, xT, yG, yT, wire: yG - 2, x0: xA + 16, x1: xB - 16, keep: yG - 48, key: yG - 74, h: yG + 36 }
+			},
+			marks(w) {
+				const { xA, xB, xT, yG, yT } = this.layout(w)
+				return [
+					{ x: xA, y: yG + 6, text: 'Alice', v: 'below' },
+					{ x: xB, y: yG + 6, text: 'Bob', v: 'below' },
+					{ x: xT, y: yT - 36, text: 'Trudy', v: 'above' },
+				]
+			},
+			draw(w, t) {
+				const { sa, ta, tb, sAlice, sBob } = this.vals()
+				const { xA, xB, xT, yG, yT, wire, x0, x1, keep, key, h } = this.layout(w)
+				const step = (k) => clamp(t - (k - 1))
+				// The wire between Alice and Bob, and Trudy's tap on it, land on the laptops' bases.
+				let out = P.cable(x0, wire, x1, wire) + P.cable(xT, wire, xT, yT)
+				out += P.laptop(xA, yG) + P.laptop(xB, yG) + P.laptop(xT, yT)
+				// Step 1: the public numbers, out in the open under the wire.
+				const a1 = ease(step(1))
+				out += P.chip(xT - 34, wire + 24, 'p', p, 'struct', a1) + P.chip(xT + 34, wire + 24, 'g', g, 'struct', a1)
+
+				// A public value leaves its sender along the wire, lifts off beside the receiver, and Trudy's copy rises
+				// up the tap to her side. Its secret appears first, over the sender's head.
+				const send = (u, from, to, sign, name, value) => {
+					const v = clamp((u - 0.3) / 0.55), e = ease(v), lift = ease(clamp((u - 0.85) / 0.15))
+					if (v <= 0) return ''
+					const x = lerp(from, to, e)
+					let s = P.chip(x, wire - 24 * lift, name, value, 'struct', clamp(v / 0.12))
+					const e0 = (xT - from) / (to - from)
+					if (e > e0) {
+						const [cx, cy] = along([[xT, wire], [xT, yT + 16], [xT + sign * 66, yT - 6]], (e - e0) / (1 - e0))
+						s = P.chip(cx, cy, name, value) + s
+					}
+					return s
+				}
+				const u2 = step(2), u3 = step(3)
+				out += P.chip(xA, keep, 'SA', sa, 'body', clamp(u2 / 0.3))
+				out += send(u2, x0 + 30, x1 - 32, -1, 'TA', ta)
+				out += P.chip(xB, keep, 'SB', sb, 'body', clamp(u3 / 0.3))
+				out += send(u3, x1 - 30, x0 + 32, 1, 'TB', tb)
+				// Step 4: each side makes the key from what it received and its own secret.
+				const a4 = ease(step(4))
+				out += P.chip(xA, key, 'S', sAlice, 'lit', a4) + P.chip(xB, key, 'S', sBob, 'lit', a4)
+				return { h, svg: out }
+			},
+		}
+
+		DisceFigure.mount(document.getElementById('figure'), dh)
+	}
+</script>
+</body>
+</html>
