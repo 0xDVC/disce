@@ -1,0 +1,140 @@
+/* Disce figure kit: the Show Me panel. Every colour comes from the reader theme set on <html data-theme>
+   (paper, paper-dark, sepia, sepia-dark, night), with the values of ReaderSettings.Theme in the app.
+   Figures never type a colour or a font of their own: they use these tokens. */
+:root {
+	--paper: #ffffff;
+	--ink: #111111;
+	--accent: #da5f4c; /* the icon's coral: the one lit part */
+	--accent-text: #c64f3c; /* coral as words: the page link */
+	--accent-fill: #c64f3c; /* under a white label: the one button to press next */
+	--up: 52%; /* how far a top face is mixed toward white */
+	--down: 9%; /* how far a shaded side is mixed toward black */
+	--shadow: 9%;
+	--serif: ui-serif, 'New York', 'Source Serif 4', Georgia, serif;
+	--sans: system-ui, -apple-system, 'SF Pro Text', Inter, 'Helvetica Neue', sans-serif;
+	--ease: cubic-bezier(0.32, 0.72, 0, 1);
+}
+:root[data-theme='sepia'] { --paper: #f8f1e3; --ink: #3b2f20; --accent-text: #b4442f; --accent-fill: #b4442f; }
+:root[data-theme='paper-dark'] { --paper: #1e1e1e; --ink: #e2e2e2; }
+:root[data-theme='sepia-dark'] { --paper: #29241d; --ink: #ddcfb6; }
+:root[data-theme='night'] { --paper: #121212; --ink: #cfcfcf; }
+:root[data-theme$='dark'], :root[data-theme='night'] {
+	--accent: #f28e78; --accent-text: #f28e78; --accent-fill: #e0634e;
+	--up: 9%; --down: 32%; --shadow: 45%;
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme]) {
+		--paper: #1e1e1e; --ink: #e2e2e2; --accent: #f28e78; --accent-text: #f28e78; --accent-fill: #e0634e;
+		--up: 9%; --down: 32%; --shadow: 45%;
+	}
+}
+:root {
+	/* Words and controls */
+	--ink-2: color-mix(in oklab, var(--ink) 64%, var(--paper));
+	--ink-3: color-mix(in oklab, var(--ink) 44%, var(--paper));
+	--fill: color-mix(in oklab, var(--ink) 6%, var(--paper));
+	--fill-hover: color-mix(in oklab, var(--ink) 10%, var(--paper));
+	--fill-press: color-mix(in oklab, var(--ink) 14%, var(--paper));
+	--current: color-mix(in oklab, var(--ink) 88%, var(--paper));
+	--focus: color-mix(in oklab, var(--accent) 55%, transparent);
+
+	/* The drawing. Structure is light grey with lighter tops and darker sides; the subject is darker;
+	   the one lit part is coral. Lines are thin and quiet. */
+	--face: color-mix(in oklab, var(--ink) 11%, var(--paper));
+	--top: color-mix(in oklab, var(--face), #fff var(--up));
+	--side: color-mix(in oklab, var(--face), #000 var(--down));
+	--body: color-mix(in oklab, var(--ink) 56%, var(--paper));
+	--body-top: color-mix(in oklab, var(--body), #fff 16%);
+	--body-side: color-mix(in oklab, var(--body), #000 14%);
+	--glass: color-mix(in oklab, var(--ink) 24%, var(--paper));
+	--deep: color-mix(in oklab, var(--body), #000 55%); /* glass, tyres, screens: darker than paint in every theme */
+	--edge: color-mix(in oklab, var(--ink) 34%, var(--paper));
+	--faint: color-mix(in oklab, var(--ink) 18%, var(--paper));
+	--lit: var(--accent);
+	--lit-top: color-mix(in oklab, var(--accent), #fff 22%);
+	--lit-side: color-mix(in oklab, var(--accent), #000 16%);
+	--lit-edge: color-mix(in oklab, var(--accent), #000 30%);
+	--halo: color-mix(in oklab, #000 var(--shadow), transparent);
+	--on-body: var(--paper); /* a value written on a body-tone chip */
+	--on-lit: #fff; /* a value written on the lit chip */
+}
+:root[data-theme$='dark'], :root[data-theme='night'] { --on-lit: var(--paper); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) { --on-lit: var(--paper); } }
+
+html, body { margin: 0; background: var(--paper); color: var(--ink); }
+body { font: 14px/21px var(--sans); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+button, input { font: inherit; color: inherit; }
+
+/* Four type styles and no more: the title, reading text in the serif (the question and the book's sentence), body
+   text, and small text for names and numbers. The meter is the drawing's own readout. */
+.fig { box-sizing: border-box; max-width: 640px; padding: 22px 20px 28px; }
+.fig [hidden] { display: none !important; }
+.fig sub { font-size: 0.72em; line-height: 0; }
+.fig p { margin: 0; }
+.fig-source { font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.fig-title { margin: 2px 0 0; font: 400 24px/29px var(--serif); letter-spacing: -0.2px; }
+
+.fig-stage { position: relative; margin: 16px 0 0; }
+.fig-stage svg { display: block; width: 100%; overflow: visible; }
+.fig-stage svg text { font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; }
+.fig-meter { position: absolute; transform: translate(-50%, -50%); font: 500 20px/24px var(--sans); letter-spacing: -0.3px; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap; }
+.fig-marks { position: absolute; inset: 0; pointer-events: none; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.fig-marks span { position: absolute; white-space: nowrap; }
+
+.fig-caption { min-height: 42px; margin-top: 12px !important; color: var(--ink-2); text-wrap: pretty; transition: opacity 200ms var(--ease), transform 200ms var(--ease); }
+.fig-caption.fig-out { opacity: 0; transform: translateY(2px); transition-duration: 120ms; }
+
+.fig-try { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; align-items: baseline; margin-top: 10px; font-size: 12px; line-height: 16px; }
+.fig-try label { color: var(--ink-2); }
+.fig-try output { font-variant-numeric: tabular-nums; }
+.fig-try input { grid-column: 1 / -1; -webkit-appearance: none; appearance: none; width: 100%; height: 22px; margin: 2px 0 0; background: transparent; border-radius: 11px; }
+.fig-try input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--ink-2) var(--p, 50%), var(--fill-press) var(--p, 50%)); }
+.fig-try input::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -8px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.14), 0 1px 4px rgb(0 0 0 / 0.2); }
+
+.fig-below { margin-top: 20px; display: grid; gap: 12px; }
+.fig-prompt { font: 400 17px/25px var(--serif); text-wrap: pretty; }
+.fig-choices { display: grid; gap: 6px; }
+.fig-choice {
+	appearance: none; border: 0; margin: 0; text-align: left; cursor: default;
+	display: flex; align-items: center; gap: 10px;
+	padding: 10px 14px; border-radius: 12px; background: var(--fill);
+	transition: transform 160ms var(--ease), background-color 120ms;
+	-webkit-tap-highlight-color: transparent;
+}
+.fig-choice[hidden] { display: none; }
+.fig-choice::before { content: ''; flex: none; width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ink-3); transition: box-shadow 160ms var(--ease); }
+.fig-choice[aria-checked='true'] { background: var(--fill-hover); }
+.fig-choice[aria-checked='true']:disabled { background: var(--fill); }
+.fig-choice[aria-checked='true']::before { box-shadow: inset 0 0 0 4.5px var(--ink); }
+@media (hover: hover) { .fig-choice:not(:disabled):hover { background: var(--fill-hover); } }
+.fig-choice:not(:disabled):active { transform: scale(0.98); background: var(--fill-press); }
+
+.fig-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-height: 32px; }
+.fig-count { margin: 0 6px; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.fig-btn {
+	appearance: none; border: 0; margin: 0; cursor: default;
+	height: 32px; padding: 0 16px; border-radius: 999px; background: var(--fill);
+	font-weight: 500; font-size: 13px; line-height: 32px;
+	transition: transform 160ms var(--ease), background-color 120ms, opacity 160ms;
+}
+@media (hover: hover) { .fig-btn:not(:disabled):hover { background: var(--fill-hover); } }
+.fig-btn:not(:disabled):active { transform: scale(0.96); }
+.fig-btn.primary { background: var(--accent-fill); color: #fff; }
+@media (hover: hover) { .fig-btn.primary:not(:disabled):hover { background: color-mix(in oklab, var(--accent-fill), #000 8%); } }
+.fig-btn.quiet { background: transparent; color: var(--ink-2); }
+.fig-btn:disabled { opacity: 0.35; }
+.fig-choice:focus-visible, .fig-btn:focus-visible, .fig-try input:focus-visible, .fig-page:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+
+.fig-reveal { display: grid; gap: 14px; margin-top: 4px; }
+.fig-why { text-wrap: pretty; }
+.fig-why b { font-weight: 600; }
+.fig-book { margin: 0; padding: 0; }
+.fig-book blockquote { margin: 0; font: 400 17px/25px var(--serif); text-wrap: pretty; }
+.fig-page { display: inline-block; margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--accent-text); text-decoration: none; }
+
+.fig-enter { animation: fig-rise 260ms var(--ease) both; }
+@keyframes fig-rise { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) {
+	.fig-enter { animation: none; }
+	.fig-caption, .fig-choice, .fig-choice::before, .fig-btn { transition: none; }
+}

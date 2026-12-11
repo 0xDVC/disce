@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disce figure parts</title>
+<link rel="stylesheet" href="../assets/figure.css">
+<script src="../assets/parts.js"></script>
+</head>
+<body>
+<!-- Every part in each tone, to look at before drawing with them. Open it with ?theme=night to see a dark theme. -->
+<article class="fig">
+	<p class="fig-source">Disce figure kit</p>
+	<h2 class="fig-title">Parts</h2>
+	<div class="fig-stage"><svg id="sheet"></svg></div>
+</article>
+<script>
+	{
+		const theme = new URLSearchParams(location.search).get('theme')
+		if (theme) document.documentElement.dataset.theme = theme
+		const P = DisceParts, tones = ['struct', 'body', 'lit']
+		let s = P.defs()
+		tones.forEach((t, i) => {
+			const y = 50 + i * 70
+			s += P.laptop(40, y, t) + P.router(110, y, t) + P.server(180, y, t) + P.linkSwitch(250, y, t) + P.box(300, y, 40, 14, 8, t)
+		})
+		const yR = 250
+		s += P.roadPath(`M10 ${yR}H330`, 22) + P.stopLine(150, yR, 0, 18) + P.kioskTop(130, yR - 20, 0)
+		tones.forEach((t, i) => (s += P.carTop(40 + i * 40, yR, 0, 25, t)))
+		s += P.carTop(230, yR, Math.PI, 25) + P.carTop(290, yR, -0.4, 25, 'lit')
+		const yC = 300
+		s += P.chip(50, yC, 'p', 23) + P.chip(130, yC, 'SA', 6, 'body') + P.chip(210, yC, 'TA', 8) + P.chip(285, yC, 'S', 2, 'lit')
+		const svg = document.getElementById('sheet')
+		svg.setAttribute('viewBox', '0 0 350 320')
+		svg.innerHTML = s
+	}
+</script>
+</body>
+</html>
