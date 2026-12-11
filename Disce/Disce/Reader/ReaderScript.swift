@@ -14,6 +14,9 @@ let S = {layout: 'two', size: 17, serif: true, lh: 1.45, bg: '#fff', fg: '#111',
 let page = 0, pages = 1, started = false, lastOffset = 0, pin = null;
 let anchorOffs = [], breaks = [], hlRanges = [];
 let anim = 0, sx = 0, raw = 0, vel = 0;
+/* Where the scrolled page was last put by the page itself or let go by the mouse: a scroll that ends anywhere else
+   is the reader's. */
+let still = -1, scrolling = false;
 const paged = () => S.layout !== 'scroll';
 const step = () => window.innerWidth + GAP;
 
@@ -133,9 +136,10 @@ function apply() {
   root.classList.toggle('paged', paged()); root.classList.toggle('scroll', !paged());
   sheet(); measure(); show(false);
 }
+function scrollPage(y) { window.scrollTo(0, y); still = window.scrollY; }
 function goRect(r) {
   if (paged()) { page = Math.floor((r.left + page * step() + 1) / step()); show(false); }
-  else window.scrollTo(0, Math.max(0, r.top + window.scrollY - 72));
+  else scrollPage(Math.max(0, r.top + window.scrollY - 72));
 }
 function goOffset(o) {
   const p = nodeAt(o); if (!p) { page = 0; show(false); return; }
@@ -156,8 +160,8 @@ function resolve(t) {
   return 0;
 }
 function go(t) {
-  if (t.kind === 'end') { if (paged()) { page = pages - 1; show(false); } else window.scrollTo(0, document.body.scrollHeight); }
-  else if (t.kind === 'start') { page = 0; show(false); window.scrollTo(0, 0); }
+  if (t.kind === 'end') { if (paged()) { page = pages - 1; show(false); } else scrollPage(document.body.scrollHeight); }
+  else if (t.kind === 'start') { page = 0; show(false); scrollPage(0); }
   else {
     const o = resolve(t); goOffset(o);
     // Headings from the contents, and bookmarks (a spot with no length); not highlights, which open their card.
@@ -394,7 +398,12 @@ T.settle = () => { if (paged() && sx) springHome(0); };
 
 window.addEventListener('resize', () => { if (!started) return; if (paged()) reflow(150); else keep(() => {}); });
 let scrollT;
-window.addEventListener('scroll', () => { if (!started || paged()) return; pin = null; clearTimeout(scrollT); scrollT = setTimeout(report, 150); });
+/* The reader scrolling moves the words out from under the capsule and card, so Swift closes them, once a scroll. */
+window.addEventListener('scroll', () => {
+  if (!started || paged()) return;
+  if (!scrolling && window.scrollY !== still) { scrolling = true; post({type: 'scrolled'}); }
+  pin = null; clearTimeout(scrollT); scrollT = setTimeout(() => { scrolling = false; report(); }, 150);
+});
 
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -528,7 +537,17 @@ document.addEventListener('contextmenu', e => {
   const s = getSelection();
   if (s.rangeCount && !s.isCollapsed && s.toString().trim()) post({type: 'context', x: e.clientX, y: e.clientY});
 });
-document.addEventListener('mouseup', e => { if (e.button !== 0 || e.ctrlKey || noteLink(e.target) || (figureAt(e.target) && getSelection().isCollapsed)) return; mx = e.clientX; my = e.clientY; setTimeout(() => sel(true), 0); });
+/* A single click that barely moves is a tap, however much WebKit selected under it: a trackpad tap
+   jitters a pixel or two, and a click in the margin selects up to the nearest line. */
+let dx = 0, dy = 0;
+document.addEventListener('mousedown', e => { dx = e.clientX; dy = e.clientY; });
+document.addEventListener('mouseup', e => {
+  still = window.scrollY;
+  if (e.button !== 0 || e.ctrlKey || noteLink(e.target) || (figureAt(e.target) && getSelection().isCollapsed)) return;
+  mx = e.clientX; my = e.clientY;
+  const tap = e.detail === 1 && !e.shiftKey && Math.hypot(mx - dx, my - dy) < 4;
+  setTimeout(() => { if (tap) getSelection().removeAllRanges(); sel(true); }, 0);
+});
 document.addEventListener('keyup', e => { if (e.shiftKey) sel(false); });
 
 const next = document.createElementNS('http://www.w3.org/1999/xhtml', 'button');

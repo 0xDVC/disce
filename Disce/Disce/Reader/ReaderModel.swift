@@ -151,7 +151,7 @@ final class ReaderModel {
     var asking = false
     /// The way the reader turned out of the last chapter, while the next one loads to slide in from that side.
     @ObservationIgnored private var entering: Int?
-    /// Each passage's questions this session and the book's answers, kept while the book is open.
+    /// Each passage's questions and the book's answers, kept with the book so he can read them again.
     private(set) var talks: [UUID: [AskTurn]] = [:]
     /// The passage whose answer is on its way.
     private(set) var thinking: UUID?
@@ -222,6 +222,7 @@ final class ReaderModel {
         }
         marks = ((try? Data(contentsOf: marksURL)).flatMap { try? JSONDecoder().decode([Highlight].self, from: $0) } ?? []).sorted(by: Highlight.inBook)
         bookmarks = (try? Data(contentsOf: bookmarksURL)).flatMap { try? JSONDecoder().decode([Bookmark].self, from: $0) } ?? []
+        talks = (try? Data(contentsOf: talksURL)).flatMap { try? JSONDecoder().decode([UUID: [AskTurn]].self, from: $0) } ?? [:]
         updateCurrentEntry(nil)
         _ = searchIndex()
         NotificationCenter.default.addObserver(forName: .disceGo, object: record.id, queue: .main) { [weak self] n in
@@ -396,6 +397,10 @@ final class ReaderModel {
             moved()
             library.setPosition(record.id, Position(spine: spine, offset: offset), progress: progress)
             revealPending()
+        case "scrolled":
+            // In the scroll layout the words slide out from under the capsule and card, so they close, as in a PDF.
+            if selection != nil { selection = nil }
+            if openMark != nil { openMark = nil }
         case "edge":
             let dir = m["dir"] as? Int ?? 1
             guard let epub, epub.spine.indices.contains(spine + dir) else { call("settle"); return }
@@ -573,6 +578,7 @@ final class ReaderModel {
             guard var turns = talks[h.id], !turns.isEmpty else { return }
             turns[turns.count - 1] = t ?? AskTurn(depth: depth, question: q, failed: true)
             talks[h.id] = turns
+            saveTalks()
             guard let t else { return }
             logEvent(.asked, at: Position(spine: h.spine, offset: h.start), ref: h.id,
                      ["depth": depth.rawValue, "question": q, "answer": t.answer, "quotes": t.cites.map(\.quote),
@@ -580,7 +586,7 @@ final class ReaderModel {
         }
     }
 
-    /// What he understood, in his own words, kept as the passage's note. The answers themselves are never kept.
+    /// What he understood, in his own words, kept as the passage's note.
     func keep(_ understood: String) {
         guard let ref = openMark, let h = mark(ref.id) else { return }
         let words = understood.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1321,6 +1327,13 @@ final class ReaderModel {
     }
 
     private var bookmarksURL: URL { marksURL.deletingPathExtension().appendingPathExtension("bookmarks.json") }
+    private var talksURL: URL { marksURL.deletingPathExtension().appendingPathExtension("talks.json") }
+
+    /// Every finished exchange; a question still waiting for its answer is saved once the answer comes.
+    private func saveTalks() {
+        let done = talks.mapValues { $0.filter { !$0.answer.isEmpty || $0.failed } }.filter { !$0.value.isEmpty }
+        if let data = try? JSONEncoder().encode(done) { try? data.write(to: talksURL, options: .atomic) }
+    }
 
     private func saveBookmarks() {
         if let data = try? JSONEncoder().encode(bookmarks) { try? data.write(to: bookmarksURL, options: .atomic) }

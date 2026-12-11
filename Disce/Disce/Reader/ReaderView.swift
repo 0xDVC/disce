@@ -800,6 +800,8 @@ struct AskCard: View {
             }
             .frame(maxHeight: max(110, min(400, room - 130)))
             .fixedSize(horizontal: false, vertical: true)
+            // Back to an earlier conversation, it opens at the last question, where he left off.
+            .onAppear { if let last = turns.last?.id { proxy.scrollTo(last, anchor: .top) } }
             .onChange(of: turns) {
                 // Each new question settles at the top, with its answer arriving under it.
                 // After this layout pass, so the scroll knows how tall the exchange has become.
@@ -1046,6 +1048,8 @@ struct PageLayer: View {
     var body: some View {
         GeometryReader { g in layer(g.size) }
             .coordinateSpace(.named("layer"))
+            // Hosted by AppKit, so it doesn't inherit the reader's color scheme; it takes the reader's own.
+            .environment(\.colorScheme, model.dark ? .dark : .light)
             .animation(.smooth(duration: 0.22), value: model.openMark)
             .animation(.smooth(duration: 0.24), value: model.asking)
     }
