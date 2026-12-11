@@ -540,7 +540,7 @@ struct PageArea: View {
                 if model.removed != nil {
                     HStack(spacing: 10) {
                         Text("Highlight removed").font(.system(size: 13))
-                        Button("Undo") { model.undoRemove() }.buttonStyle(.borderless).font(.system(size: 13, weight: .semibold))
+                        Button("Undo") { model.undoRemove() }.buttonStyle(.coralLink).font(.system(size: 13, weight: .semibold))
                     }
                     .padding(.horizontal, 16).frame(height: 36)
                     .glassEffect(.regular, in: .capsule)
@@ -884,7 +884,7 @@ struct AskCard: View {
                         Button { model.go(c) } label: {
                             Text(c.page.map { "Page \($0)" } ?? "In the Book").font(.system(size: 11, weight: .medium))
                         }
-                        .buttonStyle(.link).help(c.quote)
+                        .buttonStyle(.coralLink).help(c.quote)
                     }
                 }
                 .padding(.top, 6)
@@ -955,9 +955,9 @@ struct AskCard: View {
             }
             Button(action: send) {
                 Image(systemName: settling ? "checkmark" : "arrow.up").font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(ready ? AnyShapeStyle(.background) : AnyShapeStyle(.white.opacity(0.9)))
+                    .foregroundStyle(.white.opacity(ready ? 1 : 0.9))
                     .frame(width: 28, height: 28)
-                    .background(ready ? AnyShapeStyle(.primary) : AnyShapeStyle(.gray.opacity(0.32)), in: Circle())
+                    .background(ready ? AnyShapeStyle(Color.coralFill) : AnyShapeStyle(.gray.opacity(0.32)), in: Circle())
             }
             .buttonStyle(.plain)
             .help(settling ? "Keep as Note" : "Ask")
@@ -1026,7 +1026,7 @@ struct FootnoteCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ScrollView {
-                (Text(note.marker).foregroundStyle(Color.accentColor).fontWeight(.medium) + Text("  ") + Text(note.text))
+                (Text(note.marker).foregroundStyle(Color.coral).fontWeight(.medium) + Text("  ") + Text(note.text))
                     .font(.system(size: 14, design: .serif))
                     .lineSpacing(2)
                     .textSelection(.enabled)
@@ -1039,7 +1039,7 @@ struct FootnoteCard: View {
                 HStack {
                     Spacer()
                     Button("Go to Note") { model.goTo(note) }
-                        .buttonStyle(.link).font(.system(size: 12))
+                        .buttonStyle(.coralLink).font(.system(size: 12))
                         .focusEffectDisabled()
                 }
             }
