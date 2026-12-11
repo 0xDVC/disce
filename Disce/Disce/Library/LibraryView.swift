@@ -67,7 +67,7 @@ struct LibraryView: View {
             if dropping {
                 // Concentric with the window's corner, 8pt in from its edge.
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.accentColor.opacity(0.85), lineWidth: 2).padding(8).allowsHitTesting(false)
+                    .strokeBorder(Color.coral.opacity(0.85), lineWidth: 2).padding(8).allowsHitTesting(false)
                     .transition(.opacity)
             }
         }
@@ -109,9 +109,9 @@ struct LibraryView: View {
                 .padding(.top, 6)
                 .modifier(Arrive(on: settled, delay: 0.09))
             Button { OpenCommand.choose() } label: {
-                Text("Choose a Book\u{2026}").frame(minWidth: 132).foregroundStyle(.background)
+                Text("Choose a Book\u{2026}").frame(minWidth: 132).foregroundStyle(.white)
             }
-            .buttonStyle(.glassProminent).tint(.primary)
+            .buttonStyle(.glassProminent).tint(.coralFill)
             .controlSize(.large).buttonBorderShape(.capsule)
             // No ring on arrival: \u{2318}O and Return already reach it.
             .focusEffectDisabled()

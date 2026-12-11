@@ -249,10 +249,10 @@ struct ChapterCheckStep: View {
                 if step == .recall { step = .compare; typing = false }
                 else { done(words.trimmingCharacters(in: .whitespacesAndNewlines), got) }
             } label: {
-                Text(step == .recall ? "Compare with the Book" : "Continue").frame(minWidth: 72).foregroundStyle(.background)
+                Text(step == .recall ? "Compare with the Book" : "Continue").frame(minWidth: 72).foregroundStyle(.white)
             }
             .keyboardShortcut(.return, modifiers: .command)
-            .buttonStyle(.glassProminent).tint(.primary)
+            .buttonStyle(.glassProminent).tint(.coralFill)
         }
         }
         .controlSize(.large)
@@ -271,7 +271,7 @@ private struct IdeaRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Image(systemName: on ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 17))
-                    .foregroundStyle(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
+                    .foregroundStyle(on ? AnyShapeStyle(Color.coral) : AnyShapeStyle(.tertiary))
                     .contentTransition(.symbolEffect(.replace))
                 words.lineSpacing(3).multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
