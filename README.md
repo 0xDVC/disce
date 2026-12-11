@@ -16,4 +16,6 @@ open Disce.xcodeproj
 
 Run the `Disce` scheme. Run the tests with `xcodebuild -scheme Disce test`.
 
+To make a DMG others can download, run `scripts/release.sh <version> <build number>`. It builds without an Anthropic key, so readers add their own in Disce › Settings, and it notarises the DMG when `DEVELOPER_ID` is set.
+
 Books are copied into the app's sandboxed library (`~/Library/Containers/com.neilohene.disce`) and never leave the Mac.
