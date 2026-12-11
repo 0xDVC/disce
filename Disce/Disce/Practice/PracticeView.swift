@@ -66,6 +66,11 @@ struct PracticeSpace: View {
                 Group {
                     if !practice.loaded {
                         ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if let sent = practice.sentBack {
+                        ReadAgainStep(sent: sent, go: go)
+                            .transition(.asymmetric(
+                                insertion: .opacity.combined(with: .offset(y: 8)).animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2)),
+                                removal: .opacity.animation(.easeOut(duration: 0.12))))
                     } else if let card = practice.queue.first {
                         CardView(card: card, cue: novel ?? card.cue, finding: finding, mixed: !among.isEmpty,
                                  prompt: novel == nil ? practice.prompt(card) : among.isEmpty ? "Your answer" : "Which idea is at work, and how?",
@@ -130,7 +135,7 @@ struct PracticeSpace: View {
     private var title: some View {
         HStack(spacing: 4) {
             Text("Practice").foregroundStyle(.secondary).padding(.trailing, 4)
-            if !practice.queue.isEmpty {
+            if !practice.queue.isEmpty, practice.sentBack == nil {
                 // Only the numbers roll; "of" stays put.
                 Text("\(practice.done + 1)").contentTransition(.numericText(value: Double(practice.done)))
                 Text("of")
@@ -148,10 +153,35 @@ struct PracticeSpace: View {
     /// Glass capsules over the page, like the reader's own; the one to press next is the tinted one.
     @ViewBuilder private var controls: some View {
         GlassEffectContainer(spacing: 10) {
-            if practice.queue.first == nil {
-                Button(action: leave) { Text("Back to the Book").frame(minWidth: 120).foregroundStyle(.white) }
+            if let sent = practice.sentBack {
+                HStack(spacing: 10) {
+                    Button {
+                        withAnimation { practice.sentBack = nil }
+                        Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }
+                    } label: { Text(practice.queue.isEmpty ? "Not Now" : "Keep Practising").frame(minWidth: 72) }
+                        .buttonStyle(.glass)
+                    Button { if let c = sent.missed.first { go(c) } } label: {
+                        Text("Read It Again").frame(minWidth: 120).foregroundStyle(.white)
+                    }
                     .buttonStyle(.glassProminent).tint(.coralFill)
                     .keyboardShortcut(.return, modifiers: .command)
+                }
+            } else if practice.queue.first == nil {
+                // A chapter still waiting to be read again: the way back goes to its first missed passage.
+                let again = practice.readAgain(in: model.record.id)
+                HStack(spacing: 10) {
+                    if let again {
+                        Button(action: leave) { Text("Back to the Book").frame(minWidth: 72) }
+                            .buttonStyle(.glass)
+                        Button { go(again) } label: { Text("Read It Again").frame(minWidth: 120).foregroundStyle(.white) }
+                            .buttonStyle(.glassProminent).tint(.coralFill)
+                            .keyboardShortcut(.return, modifiers: .command)
+                    } else {
+                        Button(action: leave) { Text("Back to the Book").frame(minWidth: 120).foregroundStyle(.white) }
+                            .buttonStyle(.glassProminent).tint(.coralFill)
+                            .keyboardShortcut(.return, modifiers: .command)
+                    }
+                }
             } else if shown {
                 // The model's reading is a suggestion: its rating is the tinted one, and ⌘Return takes it.
                 // A right answer that gave way under pushback didn't hold: the suggestion steps down to the idea.
@@ -268,8 +298,10 @@ struct PracticeSpace: View {
             if familiar == nil { reached = v.showed }
             // Whether this reply got him closer decides how long the tutor keeps asking before it helps more.
             if !turns.isEmpty { turns[turns.count - 1].closer = v.closer; turns[turns.count - 1].why = v.why }
+            // Asked again after rereading, a miss gets the tutor: the passage alone didn't do it.
             let step = Tutoring.next(turns: turns, showed: v.showed, reply: turns.last?.reply ?? first,
-                                     missesInRow: practice.missesInRow, rightCold: rightCold, wrong: v.wrong ?? "")
+                                     missesInRow: practice.retests.contains(card.id) ? 0 : practice.missesInRow,
+                                     rightCold: rightCold, wrong: v.wrong ?? "")
             if v.showed == .terms, turns.isEmpty { rightCold += 1 }
             guard case .ask(let m) = step else { return reveal() }
             read = v
@@ -395,6 +427,49 @@ struct PracticeSpace: View {
     }
 }
 
+/// Two cold misses in a row: the questions he missed go back to the book with him. Questions met before reading steer
+/// attention to what answers them (the prequestion effect, Carpenter and Toftness), where rereading alone does little;
+/// asked again afterwards, cold, they show whether the reading did it.
+private struct ReadAgainStep: View {
+    let sent: Practice.SentBack
+    let go: (Card) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(chapterLabel(sent.title))
+                    .font(.system(size: 12)).foregroundStyle(.tertiary).lineLimit(1)
+                Text("Read it again")
+                    .font(.system(size: 30, design: .serif)).tracking(-0.4)
+                    .padding(.top, 10)
+                Text("More questions would only ask you to guess. Read it again with \(sent.missed.count == 1 ? "this" : "these") in mind; \(sent.missed.count == 1 ? "it comes" : "they come") back once you have.")
+                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                    .padding(.top, 10)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 20) {
+                    ForEach(sent.missed) { c in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(c.cue)
+                                .font(.system(size: 18, design: .serif)).lineSpacing(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Button(c.page.map { "Page \($0)" } ?? "Open in Book") { go(c) }
+                                .buttonStyle(.coralLink).font(.system(size: 12))
+                                .focusEffectDisabled()
+                        }
+                    }
+                }
+                .padding(.top, 28)
+            }
+            .frame(maxWidth: 520, alignment: .leading)
+            .padding(.horizontal, 40)
+            .padding(.top, 56)
+            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
 /// The end of the day's practice: what he has kept. Locket's memories: each month a calendar where the days he
 /// practised show what he recalled and open it; this book's chapters, each showing how many of its ideas he has; and
 /// what became of the ideas he missed, by the help that followed.
@@ -447,7 +522,10 @@ private struct KeptView: View {
         let n = practice.answeredToday
         let did = n == 0 ? "" : "You practised \(n) idea\(n == 1 ? "" : "s") today. "
         // Said plainly, never as a score: those questions wait until the chapter has been read again.
-        let waits = practice.setAside.map { "The rest of \u{201C}\($0)\u{201D} waits until you\u{2019}ve read it again. " } ?? ""
+        var seen = Set<String>()
+        let titles = practice.waiting.filter { $0.book == model.record.id && seen.insert($0.title).inserted }.map { "\u{201C}\($0.title)\u{201D}" }
+        let waits = titles.isEmpty ? "" : "The rest of \(ListFormatter.localizedString(byJoining: titles)) "
+            + (titles.count == 1 ? "waits until you\u{2019}ve read it again. " : "wait until you\u{2019}ve read them again. ")
         guard let next = practice.nextDue else { return did + waits }
         return did + waits + "The next one comes back \(next.formatted(.relative(presentation: .named)))."
     }

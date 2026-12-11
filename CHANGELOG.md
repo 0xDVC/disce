@@ -16,10 +16,13 @@ Unreleased to the version and date, and copy that section into the update's note
 - Ask reads back through what you've read: a question about this page can draw on an earlier chapter, and the
   answer says which one and links to it. When a later chapter takes the question up, the answer points there
   ("Comes back in…") without saying what it says.
+- Read It Again: missing two questions in a row in a chapter sends you back to the book with the questions you
+  missed. Once you've reread their passages, the page's foot offers them again, and the rest of the chapter opens.
 
 ### Changed
 - An empty Highlights & Bookmarks list is quieter: a faint highlighter, one line on how to highlight, and ⌘D shown
   as a key for bookmarking the page, in place of the large title.
+- Time spent in practice no longer counts as reading the page beneath it.
 
 ### Fixed
 - Turning a page, by swipe, key or click, moves the Contents marker while the new page slides in, not a moment

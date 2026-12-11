@@ -7,6 +7,8 @@ nonisolated struct Reading: Sendable {
         let from: Position
         let to: Position
         let seconds: Double
+        /// When it began: a chapter set aside is read again only by spells after it.
+        var at = Date.distantPast
     }
 
     /// A page of an EPUB holds about this many characters: a spell's last position is where its last page starts.

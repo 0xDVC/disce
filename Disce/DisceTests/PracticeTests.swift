@@ -30,6 +30,23 @@ struct PracticeTests {
         #expect(!pdf.has(p(40, 0)))
     }
 
+    @Test func `a chapter set aside comes back only through reading done after it, and each missed question once`() {
+        let p = { (s: Int, o: Int) in Position(spine: s, offset: o) }
+        let aside = EventLog.Aside(at: t0, book: "b", chapter: "b/Stocks", title: "Stocks",
+                                   missed: ["q1": p(2, 1_000), "q2": p(2, 9_000)])
+        // The whole chapter, read before it was set aside: that reading already failed him, so it doesn't count.
+        let before = Reading.Spell(from: p(2, 0), to: p(2, 10_000), seconds: 600, at: t0 - 60)
+        #expect(aside.again(aside.since([before], pdf: false), answers: []).isEmpty)
+        // Read again afterwards over the first passage only, at a reading pace.
+        let after = Reading.Spell(from: p(2, 500), to: p(2, 2_000), seconds: 120, at: t0 + 60)
+        #expect(Set(aside.again(aside.since([before, after], pdf: false), answers: []).keys) == ["q1"])
+        // The miss that set it aside doesn't count as asked again; an answer after the reread does.
+        let miss = EventLog.Answer(at: t0 - 1, book: "b", card: "q1", rating: .missed, seconds: 20)
+        let retried = EventLog.Answer(at: t0 + 300, book: "b", card: "q1", rating: .partly, seconds: 20)
+        #expect(Set(aside.again(aside.since([after], pdf: false), answers: [miss]).keys) == ["q1"])
+        #expect(aside.again(aside.since([after], pdf: false), answers: [miss, retried]).isEmpty)
+    }
+
     @Test func `new cards come from nearest his place: just read, then further back, then ahead`() {
         func at(_ id: String, _ spine: Int, _ offset: Int) -> Card {
             Card(id: id, book: "b", source: .concept, context: "", cue: "", prompt: "", answer: "", lead: nil, note: nil,
