@@ -1,0 +1,60 @@
+# Changelog
+
+Every change worth noticing in Disce goes here, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html): until 1.0, a minor version (0.3) can change anything.
+
+Add each change under **Unreleased** in the same commit that makes it, under one of: Added, Changed, Deprecated,
+Removed, Fixed, Security. Write it as a reader would notice it, not as the code changed. On release, rename
+Unreleased to the version and date, and copy that section into the update's notes, `Disce-<version>.md`.
+
+## [Unreleased]
+
+## [0.2] - 2026-12-11
+
+### Added
+- Disce › Settings (⌘,) takes your own Anthropic key and keeps it in the Mac's Keychain. Asking without a key
+  says so, and opens Settings.
+- `scripts/release.sh` builds a DMG to share, with no key inside; with a Developer ID it also notarises it.
+- Ask conversations are kept with each highlight and are there when you come back.
+- The Aa menu themes PDFs (Paper, Sepia, Night) and its size buttons zoom them; font choices are greyed out for PDFs.
+- Highlight (⌃⌘H) and Add Note (⌃⌘N) in the Edit menu, using the colour you used last.
+- A PDF's figures and drawings open large on a click, with their caption, as an EPUB's do.
+- Mark a book finished from the ⋯ menu under its cover, or by turning past its last page.
+- Flag a tutor message for what it did wrong: gave the idea away, ignored you, helped too soon, or kept asking.
+- "Kept in the note" shows at the page's foot when an Ask answer is saved to the note.
+
+### Changed
+- Highlights take Apple Books' colours for each theme, and appear, change and disappear instantly.
+- Highlights that overlap merge into one, keeping the older one's notes and conversation.
+- The tutor goes by your progress, answers only what you still claim, and explains a familiar case you got wrong.
+- The reading grid and buttons use the icon's coral; the streak is gone from the reading figures.
+- Disce builds in Swift 6.
+
+### Fixed
+- In scroll layout, a click no longer makes a highlight, and tapping a highlight opens its card instead of scrolling.
+- Clicking beside the page no longer selects a whole line.
+- The selection capsule and highlight card follow Dark Mode.
+- Scrolling closes an open highlight card in scroll layout.
+- A two-page PDF spread keeps its paper; a PDF page starts under the title.
+- Page-foot notices float clear of the window's edge.
+
+### Security
+- Shared builds no longer carry the Anthropic key inside the app.
+
+## [0.1] - 2026-12-10
+
+### Added
+- The reader: open an EPUB or PDF, read in one page, two pages or scroll, with search, bookmarks, footnotes and
+  figures opening in place, and printed page numbers for PDFs.
+- Highlights with a meaning and a note, anchored by their words, in EPUBs and PDFs alike.
+- Ask the book about a highlighted passage, answered from the book's own words with the pages they come from.
+- Practice from what you read: concept cards written a chapter ahead, spaced with FSRS, read by a model,
+  with a tutor, "Are you sure?" pushback, new cases, and chapter and section checks.
+- A library with named shelves, covers drawn as books, and how far into each book you are.
+- A reading calendar, a local event log of reading, and sounds.
+- A light and dark app icon, and Dark Mode.
+
+[Unreleased]: https://github.com/0xDVC/disce/compare/fc9bf53...HEAD
+[0.2]: https://github.com/0xDVC/disce/compare/ea74c57...fc9bf53
+[0.1]: https://github.com/0xDVC/disce/commits/ea74c57
