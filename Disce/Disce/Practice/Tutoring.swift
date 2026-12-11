@@ -37,6 +37,11 @@ nonisolated enum Tutoring {
         // After an explanation, the term named, the bridge or a pushback, the book's words come up whatever he wrote:
         // the card comes back tomorrow, when he says it unhelped.
         if [.explain, .name, .again, .pushback].contains(turns.last?.move) { return .reveal }
+        // After a case in a world he knows, `showed` is about that case. Reasoned out there, it bridges to the book's
+        // terms; got wrong there, it would only map his mistake onto them, so the explanation comes instead.
+        if turns.last?.move == .simpler {
+            switch showed { case .missing: return .ask(.explain); case .idea: return .ask(.bridge); case .terms: return .reveal }
+        }
         if showed == .terms {
             // Right cold: now and then, \u{201C}Are you sure?\u{201D}, so he can show it holds.
             return turns.isEmpty && rightCold % 3 == 0 ? .ask(.pushback) : .reveal

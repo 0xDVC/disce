@@ -79,7 +79,7 @@ extension Gateway {
            "showed": {"type": "string", "enum": ["missing", "idea", "terms"]},
            "quote": {"type": "string", "description": "Words copied exactly from the PASSAGE, never from the answer."},
            "missing": {"type": "string", "description": "What the answer left out, in a few words. Empty if nothing."},
-           "wrong": {"type": "string", "description": "A claim in the answer the passage contradicts, in his words. Empty if none."},
+           "wrong": {"type": "string", "description": "A claim in his LATEST REPLY (his answer, if nothing is earlier) the passage contradicts, in his words. Empty if none."},
            "closer": {"type": "boolean", "description": "Whether his LATEST REPLY got him closer to the idea than what he wrote before it."}}}
         """.utf8))
 
@@ -104,13 +104,15 @@ extension Gateway {
         "quote" is copied exactly from the PASSAGE, never from his answer: the passage's words that state the idea \
         your label is about. "missing" names the one part of the idea, as the PASSAGE states it, that the answer \
         most lacks, in at most six plain words, or is empty. A missing name for an idea he has explained is not \
-        missing: that is "idea". "wrong" is the one claim in his answer that contradicts the passage's point about \
+        missing: that is "idea". "wrong" is the one claim he holds that contradicts the passage's point about \
         this idea, in a few of his own words (the wrong thing named, the wrong direction, a wrong cause or \
         consequence), or is empty. Leaving something out is "missing", never "wrong", and so is a claim that is \
         true as far as it goes but vague (it keeps things steady, it helps you remember). A side detail the passage \
         doesn't settle (how fast, how exactly, an example of his own) is not "wrong" and doesn't stop an answer \
         being "idea".
-        The label is for all he has written. "closer" is about his LATEST REPLY alone: true if it adds a right piece \
+        The label is for all he has written; "wrong" and "closer" are about his LATEST REPLY alone. "wrong" is a \
+        claim he makes there, never one only in what he wrote earlier, which he may have dropped since. "closer" is \
+        true if his latest reply adds a right piece \
         of the idea he hadn't given before, or drops or corrects a wrong claim; false if it only repeats, guesses \
         without reasoning, asks, or wanders. False when there is nothing earlier.
         """
