@@ -26,6 +26,12 @@ Unreleased to the version and date, and copy that section into the update's note
   after it has stopped.
 - Swiping the library's shelf reaches every book you're reading, including one that joined the shelf after the
   library opened.
+- When a book on the library's shelf is finished or removed, the others close up at once on the shelf's own
+  spring, in place of a gap; the book you just opened turns to the front. The shelf no longer stalls while it
+  redraws its covers.
+- The library's shelf turns round its band at every speed instead of sliding covers across it, leaves your fingers
+  at the speed you threw it, and stops where it is when you catch it mid-turn, with a swipe, a drag, or just
+  fingers set on the trackpad. A book's window opened over the shelf no longer has its swipes turn the shelf.
 
 ## [0.2] - 2026-12-11
 
