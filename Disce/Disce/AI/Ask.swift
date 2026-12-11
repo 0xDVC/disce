@@ -25,8 +25,8 @@ nonisolated struct Cite: Codable, Sendable, Hashable {
 }
 
 /// One question about a passage and the book's answer to it.
-nonisolated struct AskTurn: Identifiable, Sendable, Equatable {
-    let id = UUID()
+nonisolated struct AskTurn: Identifiable, Codable, Sendable, Equatable {
+    var id = UUID()
     let depth: Depth
     let question: String
     var answer = ""
