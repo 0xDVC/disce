@@ -534,6 +534,7 @@ final class PagedPDFView: PDFView {
     func turn(_ dir: Int) {
         guard paged, scaleFactor <= scaleFactorForSizeToFit * 1.01,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            if dir > 0, !canGoToNextPage { model?.reachedEnd() }
             dir > 0 ? goToNextPage(nil) : goToPreviousPage(nil)
             return
         }
@@ -547,6 +548,7 @@ final class PagedPDFView: PDFView {
         }
         guard let doc = document else { return }
         let next = from + dir * perSpread
+        if dir > 0, next >= doc.pageCount { model?.reachedEnd(); return }
         guard next >= 0, next < doc.pageCount, buildStage(from: from) else { return }
         turn = dir
         springTo(-CGFloat(dir) * bounds.width, velocity: 0)
