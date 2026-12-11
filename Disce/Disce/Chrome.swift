@@ -91,9 +91,11 @@ final class ChromeView: NSView {
                 MainActor.assumeIsolated { self?.quiet() }
             },
             NotificationCenter.default.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: w, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.quiet(); self?.set(true) }
-                // The toolbar's window is built as full screen settles.
-                DispatchQueue.main.async { [weak self] in self?.clearFullScreenBar() }
+                MainActor.assumeIsolated {
+                    self?.quiet(); self?.set(true)
+                    // The toolbar's window is built as full screen settles.
+                    DispatchQueue.main.async { [weak self] in self?.clearFullScreenBar() }
+                }
             },
             NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: w, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.quiet() }
