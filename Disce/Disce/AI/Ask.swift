@@ -22,6 +22,17 @@ nonisolated struct Cite: Codable, Sendable, Hashable {
     let spine: Int
     let offset: Int
     let page: String?
+    /// The chapter, when the words come from an earlier one rather than from around his passage.
+    var chapter: String? = nil
+}
+
+/// Where a later chapter takes up what he asked about. Ask points there and never reads it to him: having the
+/// answer handed over before he reaches it takes away the work that makes it stick.
+nonisolated struct Signpost: Codable, Sendable, Hashable {
+    let chapter: String
+    let spine: Int
+    let offset: Int
+    let page: String?
 }
 
 /// One question about a passage and the book's answer to it.
@@ -33,13 +44,19 @@ nonisolated struct AskTurn: Identifiable, Codable, Sendable, Equatable {
     var cites: [Cite] = []
     /// General knowledge that makes the book's point clearer, always kept apart from the book's own answer.
     var beyond = ""
+    /// Where the book comes back to it later, if it does.
+    var ahead: Signpost?
     /// The model couldn't be used or its reply failed the checks.
     var failed = false
 }
 
 nonisolated extension Grounding {
-    /// The longest stretch of book Ask sends: the selected words' surroundings, well inside one request.
-    static let askText = 9_000
+    /// How much of the book Ask sends, well inside one request: the selected words' surroundings, and as much again
+    /// from earlier in the book.
+    static let askText = 5_000
+    static let askEarlier = 5_000
+    /// The book's chapter names, so the model knows where each passage sits and what the book's shape is.
+    static let askOutline = 1_200
 
     /// The passages around `i`, nearest first in both directions, kept in reading order, until `most` characters.
     static func around(_ passages: [Passage], at i: Int, most: Int = askText) -> [Passage] {
@@ -56,7 +73,7 @@ nonisolated extension Grounding {
 
     /// The model's answer, kept only when it rests on the book: every quote is found word for word in a passage it was
     /// given (and the ones that aren't are dropped), at least one is left, and the answer is the length asked for.
-    static func ask(_ data: Data, depth: Depth, passages: [(text: String, at: Passage)]) -> (answer: String, cites: [Cite], beyond: String)? {
+    static func ask(_ data: Data, depth: Depth, passages: [(text: String, at: Passage, earlier: Bool)]) -> (answer: String, cites: [Cite], beyond: String)? {
         struct Filled: Decodable { let answer: String; let quotes: [String]; let beyond: String }
         guard let f = try? JSONDecoder().decode(Filled.self, from: data) else { return nil }
         let answer = f.answer.split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -67,7 +84,8 @@ nonisolated extension Grounding {
             guard let p = passages.first(where: { quoted(q, in: $0.text) }) else { continue }
             let r = locate(q, in: p.at.text)
             let cite = Cite(quote: squash(q).trimmingCharacters(in: CharacterSet(charactersIn: "\"\u{201C}\u{201D} ")),
-                            spine: p.at.spine, offset: p.at.start + (r?.location ?? 0), page: p.at.page)
+                            spine: p.at.spine, offset: p.at.start + (r?.location ?? 0), page: p.at.page,
+                            chapter: p.earlier ? p.at.chapter : nil)
             if !cites.contains(where: { $0.quote == cite.quote }) { cites.append(cite) }
         }
         guard !cites.isEmpty else { return nil }
@@ -80,9 +98,9 @@ extension Gateway {
     nonisolated static let askForm = Form(name: "ask_answer", description: "An answer from the book.", schema: Data("""
         {"type": "object", "required": ["answer", "quotes", "beyond"], "additionalProperties": false,
          "properties": {
-           "answer": {"type": "string", "description": "The answer, from the BOOK TEXT only."},
+           "answer": {"type": "string", "description": "The answer, from the book's text given only."},
            "quotes": {"type": "array", "items": {"type": "string"},
-                      "description": "One to three stretches copied exactly from the BOOK TEXT that the answer rests on."},
+                      "description": "One to three stretches copied exactly from the book's text given that the answer rests on."},
            "beyond": {"type": "string", "description": "General knowledge beyond the book, tied to its point; usually empty."}}}
         """.utf8))
 
@@ -91,9 +109,14 @@ extension Gateway {
     /// info on the web\u{201D}, and \u{201C}what you're trying to read is the book\u{201D}.
     nonisolated static let askRules = """
         You help one learner understand a passage he selected in the book he is reading. The book leads: answer from \
-        the BOOK TEXT given, the way its author means it, not from what you know of the subject.
-        - "quotes": one to three short stretches, each at most 30 words, copied exactly from the BOOK TEXT, that \
-        your answer rests on. Where the answer uses them, put the same words inside \u{201C}curly quotes\u{201D}.
+        the book's text given (BOOK TEXT, around his passage, and EARLIER IN THE BOOK, which he has already read), \
+        the way its author means it, not from what you know of the subject.
+        - When an earlier passage answers part of his question, or the passage builds on it, use it and say where in \
+        a few words, such as \u{201C}as chapter 2 put it\u{201D}. Use it only when it bears on his question.
+        - The BOOK OUTLINE only shows where things sit. Never answer from chapter names, and never tell him what a \
+        chapter he hasn't reached says.
+        - "quotes": one to three short stretches, each at most 30 words, copied exactly from BOOK TEXT or EARLIER IN \
+        THE BOOK, that your answer rests on. Where the answer uses them, put the same words inside \u{201C}curly quotes\u{201D}.
         - "beyond": only when something outside the book makes the book's point clearer (a term the book assumes, \
         a real case), one or two sentences of general knowledge, tied to what the book says. If the world disagrees \
         with the book or has moved past it, say so here. Otherwise leave it empty. Never put outside knowledge in "answer".
@@ -109,12 +132,16 @@ extension Gateway {
 
     /// The book's answer to a question about his passage, or nil when the model can't be used or its reply fails
     /// the checks twice.
-    func ask(_ depth: Depth, question: String, selected: String, around: [Passage], before: [AskTurn]) async -> AskTurn? {
-        let book = around.map { (text: Self.shown($0, in: around), at: $0) }
+    func ask(_ depth: Depth, question: String, selected: String, around: [Passage], earlier read: [Passage] = [],
+             outline: String = "", before: [AskTurn]) async -> AskTurn? {
+        let book = around.map { (text: Self.shown($0, in: around), at: $0, earlier: false) }
+        var back = read.map { (text: Self.shown($0, in: read), at: $0, earlier: true) }
         let earlier = before.filter { !$0.failed }.map { "He asked: \($0.question)\nYou answered: \($0.answer)" }.joined(separator: "\n\n")
-        let text = """
+        func request() -> String {
+            """
             Depth: \(depth.rawValue)
-
+            \(outline.isEmpty ? "" : "\nBOOK OUTLINE (he is reading the chapter marked >):\n\(outline)\n")\
+            \(back.isEmpty ? "" : "\nEARLIER IN THE BOOK (he has read these):\n" + back.map { "[\(Self.place($0.at))]\n\($0.text)" }.joined(separator: "\n\n") + "\n")
             BOOK TEXT (\(around.first?.chapter ?? "the book")):
             \(book.map(\.text).joined(separator: "\n\n"))
 
@@ -123,13 +150,25 @@ extension Gateway {
             \(earlier.isEmpty ? "" : "\nEARLIER, ABOUT THIS PASSAGE:\n\(earlier)\n")
             HIS QUESTION: \(question)
             """
+        }
+        // A long conversation about the passage leaves less room: earlier passages go, furthest back first.
+        var text = request()
+        while text.count + Self.askRules.count > Self.mostText, !back.isEmpty {
+            back.removeFirst()
+            text = request()
+        }
         for _ in 0..<2 {
             guard let data = try? await fill(Self.askForm, tier: .live, system: Self.askRules, text: text) else { return nil }
-            if let a = Grounding.ask(data, depth: depth, passages: book) {
+            if let a = Grounding.ask(data, depth: depth, passages: book + back) {
                 return AskTurn(depth: depth, question: question, answer: a.answer, cites: a.cites, beyond: a.beyond)
             }
         }
         return nil
+    }
+
+    /// Where an earlier passage is, as its label says it: "Chapter 2: Caches · page 40".
+    nonisolated static func place(_ p: Passage) -> String {
+        p.chapter + (p.page.map { " \u{00B7} page \($0)" } ?? "")
     }
 
     /// A passage as the model reads it: one line, and a PDF page's line-end hyphens mended by the words around it.

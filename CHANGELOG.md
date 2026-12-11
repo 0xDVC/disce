@@ -13,6 +13,9 @@ Unreleased to the version and date, and copy that section into the update's note
 ### Added
 - Disce updates itself: it checks for a new version once a day, shows what changed, and installs it on request.
   Disce › Check for Updates… asks now. Updates are signed, and only the changed parts are downloaded.
+- Ask reads back through what you've read: a question about this page can draw on an earlier chapter, and the
+  answer says which one and links to it. When a later chapter takes the question up, the answer points there
+  ("Comes back in…") without saying what it says.
 
 ### Changed
 - An empty Highlights & Bookmarks list is quieter: a faint highlighter, one line on how to highlight, and ⌘D shown

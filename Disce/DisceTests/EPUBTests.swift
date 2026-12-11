@@ -155,6 +155,38 @@ struct EPUBTests {
         #expect(await index.search("zebra ").hits.isEmpty)
     }
 
+    @Test func `Ask reads earlier chapters he has read, and only points to a later one that shares the question`() async {
+        // Each passage padded past a stray running head's length with words no question here uses.
+        let pad = " Rivers run to the sea, and the sea is never full."
+        let p = { (key: Int, text: String) in Passage(spine: key, start: 0, text: text + pad, chapter: "C\(key)", chapterKey: key, page: nil) }
+        let index = SearchIndex([
+            p(0, "A cache keeps recent data close to the processor."),
+            Passage(spine: 1, start: 0, text: "Cache, 3, 9. Memory, 12." + pad, chapter: "Index", chapterKey: 1, page: nil),
+            p(2, "The memory hierarchy runs from registers through the cache to main memory."),
+            p(3, "His passage: virtual memory gives each program its own pages."),
+            p(4, "Cache. Cache. Cache."),
+            p(5, "Cache misses and virtual memory meet in the TLB."),
+        ])
+        let r = await index.related(to: "Why does the cache matter for memory?", from: Position(spine: 3, offset: 0),
+                                    to: Position(spine: 3, offset: 0), chapterKey: 3, most: 5_000)
+        // Before his passage and not the book's index; in reading order.
+        #expect(r.earlier.map(\.chapter) == ["C0", "C2"])
+        #expect(r.ahead?.chapter == "C5")
+        // A later chapter that shares only "cache", however often, isn't worth sending him to.
+        let one = await SearchIndex([p(0, "Memory and the cache."), p(1, "His passage."), p(2, "Cache. Cache. Cache.")])
+            .related(to: "Why does the cache matter for memory?", from: Position(spine: 1, offset: 0),
+                     to: Position(spine: 1, offset: 0), chapterKey: 1, most: 5_000)
+        #expect(one.ahead == nil)
+
+        // A PDF page is cut to about a page around the question's word, and still says where it is in the page.
+        let filler = String(repeating: "Words that say nothing in particular. ", count: 80)
+        let page = Passage(spine: 9, start: 100, text: filler + "The TLB caches address translations. " + filler,
+                           chapter: "C9", chapterKey: 9, page: "40")
+        let cut = SearchIndex.excerpt(page, around: ["tlb"])
+        #expect(cut.text.count <= SearchIndex.excerptLength && cut.text.contains("The TLB caches"))
+        #expect((page.text as NSString).substring(with: NSRange(location: cut.start - 100, length: (cut.text as NSString).length)) == cut.text)
+    }
+
     @Test func `a saved index opens again without rebuilding`() async throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

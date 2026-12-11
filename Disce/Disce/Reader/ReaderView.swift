@@ -1092,16 +1092,29 @@ struct AskCard: View {
                     .modifier(Rising())
                     .padding(.top, 10)
                 // Where it stands in the book: a page for each of the book's words it rests on.
-                HStack(spacing: 6) {
+                HStack(spacing: 12) {
                     // One link per page: two quotes from the same page go to the first.
-                    ForEach(t.cites.filter { c in t.cites.first { $0.page == c.page } == c }, id: \.self) { c in
+                    ForEach(t.cites.filter { c in t.cites.first { $0.page == c.page && $0.chapter == c.chapter } == c }, id: \.self) { c in
                         Button { model.go(c) } label: {
-                            Text(c.page.map { "Page \($0)" } ?? "In the Book").font(.system(size: 11, weight: .medium))
+                            // Words from an earlier chapter say which: that's where he read them.
+                            let where_ = [c.chapter, c.page.map { "Page \($0)" }].compactMap { $0 }.joined(separator: " \u{00B7} ")
+                            Text(where_.isEmpty ? "In the Book" : where_)
+                                .font(.system(size: 11, weight: .medium)).lineLimit(1).truncationMode(.middle)
                         }
                         .buttonStyle(.coralLink).help(c.quote)
                     }
                 }
                 .padding(.top, 6)
+                // Where the book takes the question up later: a pointer, never a preview.
+                if let a = t.ahead {
+                    Button { model.go(a) } label: {
+                        Label("Comes back in \(a.chapter)\(a.page.map { ", page \($0)" } ?? "")", systemImage: "arrow.turn.down.right")
+                            .font(.system(size: 11)).lineLimit(1).truncationMode(.middle)
+                    }
+                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                    .help("The book returns to this later. Ask won\u{2019}t say what it says there.")
+                    .padding(.top, 4)
+                }
                 if wider.contains(t.id) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Beyond the book \u{00B7} general knowledge").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
