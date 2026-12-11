@@ -366,7 +366,8 @@ final class ReaderModel {
 
     func pdfPageChanged() {
         guard let pdfView, let pdf, let p = pdfView.currentPage else { return }
-        if pdf.index(for: p) != page { pdfMoved() }
+        // A page turn closes the figure open on the page before, as on a book's page.
+        if pdf.index(for: p) != page { pdfMoved(); figure = nil; figureOpen = false }
         page = pdf.index(for: p)
         spine = page
         if let e = endAt, e.spine != page { endAt = nil }
@@ -1202,9 +1203,43 @@ final class ReaderModel {
 
     /// One drawn line of a highlight, in the page layer's coordinates.
     func pdfRect(_ a: PDFAnnotation) -> CGRect {
-        guard let v = pdfView, let page = a.page else { return .zero }
-        let r = v.convert(a.bounds, from: page)
+        guard let page = a.page else { return .zero }
+        return pdfRect(a.bounds, on: page)
+    }
+
+    /// A box on a page, in the page layer's coordinates.
+    func pdfRect(_ r: CGRect, on page: PDFPage) -> CGRect {
+        guard let v = pdfView else { return .zero }
+        let r = v.convert(r, from: page)
         return v.isFlipped ? r : CGRect(x: r.minX, y: v.bounds.height - r.maxY, width: r.width, height: r.height)
+    }
+
+    /// The figure under a point on a PDF page (`PDFFigures`), with its caption, drawn as the page shows them and
+    /// sharp at twice their size on screen. The caption comes as printed: a PDF's text for one can lose its numbers
+    /// and symbols to the font (\u{201C}Figure 1.1\u{201D} reads back as \u{201C}Fig63e .\u{201D}).
+    private func pdfFigure(at p: NSPoint) -> Figure? {
+        guard let v = pdfView, let page = v.page(for: p, nearest: false),
+              case let at = v.convert(p, to: page),
+              let f = PDFFigures.find(on: page).first(where: { $0.area.contains(at) }) else { return nil }
+        let area = f.area.union(f.captionArea.insetBy(dx: -3, dy: -3)).intersection(page.bounds(for: .cropBox))
+        let from = pdfRect(area, on: page)
+        guard area.width > 0, area.height > 0, from.width > 0 else { return nil }
+        let wanted = from.width / area.width * 2 * (v.window?.backingScaleFactor ?? 2)
+        let scale = min(wanted, (40_000_000 / (area.width * area.height)).squareRoot())
+        let w = Int((area.width * scale).rounded(.up)), h = Int((area.height * scale).rounded(.up))
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.setFillColor(.white)
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        // The area fills the picture to its last pixel, or a sliver of the white beneath shows along two edges.
+        ctx.scaleBy(x: CGFloat(w) / area.width, y: CGFloat(h) / area.height)
+        ctx.translateBy(x: -area.minX, y: -area.minY)
+        ctx.clip(to: area)
+        // A themed page tints what it draws, so the figure opens in the colours it has on the page.
+        page.draw(with: .cropBox, to: ctx)
+        guard let image = ctx.makeImage() else { return nil }
+        return Figure(image: NSImage(cgImage: image, size: from.size), caption: "", from: from)
     }
 
     /// A PDF highlight just drawn comes up from nothing in a few steps, since PDFKit draws annotations without
@@ -1286,7 +1321,8 @@ final class ReaderModel {
         return nil
     }
 
-    /// The mouse came up on a PDF page: words selected show the capsule; a click on a highlight opens its card.
+    /// The mouse came up on a PDF page: words selected show the capsule; a click on a highlight opens its card, and
+    /// one on a figure opens the figure.
     func pdfMouseUp(at p: NSPoint) {
         guard let v = pdfView, let pdf else { return }
         if let picked = v.currentSelection, let sel = wholeWords(picked, in: pdf), let raw = sel.string,
@@ -1302,7 +1338,11 @@ final class ReaderModel {
             return
         }
         selection = nil
-        guard let (id, r) = pdfMark(at: p) else { openMark = nil; return }
+        guard let (id, r) = pdfMark(at: p) else {
+            openMark = nil
+            if let f = pdfFigure(at: p) { figureOpen = false; figure = f }
+            return
+        }
         // The card hangs from the line clicked, which matters when a highlight runs over two pages.
         markRect = r
         openMark = MarkRef(id: id)
