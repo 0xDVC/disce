@@ -353,6 +353,12 @@ struct OrbitShelf: View {
         .onKeyPress(.return) { open(shown.id); return .handled }
         .onHover { inside = $0 }
         .onAppear { turn = 0; focused = true; listen() }
+        // The swipe listener keeps the shelf it was made with, so a book starting or finishing makes it anew; a band
+        // that lost books comes back to its last one.
+        .onChange(of: books.map(\.id)) {
+            if !wraps, turn > last { turn = last }
+            listen()
+        }
         .onDisappear { if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil }
     }
 
@@ -429,7 +435,7 @@ struct OrbitShelf: View {
     /// Two-finger swipes on the trackpad turn the band 1:1 while the pointer is over it; a swipe that starts
     /// mostly up or down is left to the library's scroll.
     private func listen() {
-        guard monitor == nil else { return }
+        if let monitor { NSEvent.removeMonitor(monitor) }
         let swipe = swipe
         monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in
             // The system's own coast after a lift: the shelf has already thrown itself, so it ignores this.
