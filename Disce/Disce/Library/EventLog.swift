@@ -30,6 +30,9 @@ final class EventLog {
         /// the place is the first passage he missed there, and `data` has the chapter's title and each card he missed
         /// with where it sits.
         case setAside
+        /// A Show Me figure's question answered: `ref` is the figure, `data` whether it was the first pick, whether
+        /// it was right, and the level the figure was written at.
+        case figured
     }
 
     struct Event: Equatable {

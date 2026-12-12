@@ -6,6 +6,8 @@ struct ReaderView: View {
     @State private var showType = false
     @State private var pane: SidebarPane = .contents
     @State private var columns: NavigationSplitViewVisibility = .all
+    /// The sidebar folded away to give an open Show Me figure the room, and comes back when it closes.
+    @State private var foldedForShowMe = false
     @Environment(\.openWindow) private var openWindow
     @Environment(\.controlActiveState) private var active
 
@@ -32,6 +34,25 @@ struct ReaderView: View {
                     if model.practicing { PracticeSpace(model: model).transition(.opacity) }
                 }
                 .animation(.easeOut(duration: 0.2), value: model.practicing)
+                // Show Me opens beside the page, as Books' notes do, and can be widened.
+                .inspector(isPresented: Binding(get: { model.showing != nil }, set: { if !$0 { model.closeShowMe() } })) {
+                    // The figure runs up under the title bar as the page does, and fades out beneath its buttons.
+                    ShowMePane(model: model)
+                        .ignoresSafeArea(edges: .top)
+                        .overlay(alignment: .top) { BarFade(paper: model.paper).ignoresSafeArea(edges: .top) }
+                        .background(model.paper)
+                        .inspectorColumnWidth(min: 380, ideal: 460, max: 760)
+                        // The pane's own button, at the toolbar's trailing end over it, only while it's open.
+                        .toolbar {
+                            if model.showing != nil {
+                                ToolbarItem(placement: .primaryAction) {
+                                    Button { model.closeShowMe() } label: { Image(systemName: "sidebar.trailing") }
+                                        .help("Hide Show Me")
+                                        .accessibilityLabel("Hide Show Me")
+                                }
+                            }
+                        }
+                }
                 .toolbar {
                     // As in Books: one button for the sidebar, and beside it a chevron for how the book is shown.
                     // The toolbar holds only what reading needs right now. Library lives in the Window menu
@@ -79,6 +100,11 @@ struct ReaderView: View {
         .focusedSceneValue(\.reader, model)
         // ⌘F opens the sidebar if it was hidden, since that is where search lives.
         .onChange(of: model.searchRequest) { columns = .all }
+        // A figure needs the room more than Contents does while it's open.
+        .onChange(of: model.showing == nil) { _, closed in
+            if !closed, columns != .detailOnly { foldedForShowMe = true; withAnimation { columns = .detailOnly } }
+            else if closed, foldedForShowMe { foldedForShowMe = false; withAnimation { columns = .all } }
+        }
         .onAppear { Library.shared.opener = { openWindow(value: $0) } }
         // Reading time counts only while this window is the one in front.
         .onChange(of: active, initial: true) { model.setActive(active == .key) }
@@ -510,8 +536,24 @@ struct MarkRow: View {
 
 // MARK: - Page
 
+/// Where scrolling words pass under the title bar: solid paper under the buttons so no line shows through them, then
+/// a short fade into the page.
+struct BarFade: View {
+    let paper: Color
+
+    var body: some View {
+        let bar = PageArea.bar
+        LinearGradient(stops: [.init(color: paper, location: bar / (bar + 24)), .init(color: paper.opacity(0), location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+            .frame(height: bar + 24)
+            .allowsHitTesting(false)
+    }
+}
+
 struct PageArea: View {
     @Bindable var model: ReaderModel
+    /// The title bar's height: the page, and the Show Me pane beside it, run up under it.
+    nonisolated static let bar: CGFloat = 52
 
     var body: some View {
         GeometryReader { geo in
@@ -519,7 +561,7 @@ struct PageArea: View {
             let side = paged ? max(40, geo.size.width * 0.085) : 0
             // The page runs up under the title bar: a page of text starts just below its buttons, and a scrolling
             // book passes beneath them and fades out into the paper.
-            let bar: CGFloat = 52
+            let bar = Self.bar
             ZStack(alignment: .topLeading) {
                 model.paper.ignoresSafeArea()
                 Group {
@@ -533,14 +575,7 @@ struct PageArea: View {
                 // without covering the last line; it nearly matches the margin above.
                 .padding(.bottom, paged ? 44 : model.pdf != nil && model.settings.layout == .two ? 12 : 0)
 
-                if model.settings.layout == .scroll {
-                    // Solid under the buttons so no line shows through them, then a short fade into the page.
-                    LinearGradient(stops: [.init(color: model.paper, location: bar / (bar + 24)),
-                                           .init(color: model.paper.opacity(0), location: 1)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(height: bar + 24)
-                        .allowsHitTesting(false)
-                }
+                if model.settings.layout == .scroll { BarFade(paper: model.paper) }
 
                 if paged {
                     turnZone(-1).frame(width: side, height: geo.size.height)
@@ -1337,6 +1372,15 @@ struct PageLayer: View {
             }
             .allowsHitTesting(false)
             .position(x: r.midX, y: r.midY)
+        // Show Me marks in a PDF page's margin, out of the way while a swipe slides pictures of the pages.
+        if !model.sliding {
+            ForEach(model.showMarks) { m in
+                ShowMeMark(mark: m, paper: model.paper) { model.openShowMe(m.id) }
+                    .hitFrame(hits, "show \(m.id)")
+                    .position(m.at)
+                    .transition(.scale(scale: 0.5).combined(with: .opacity).animation(.spring(duration: 0.32, bounce: 0.2)))
+            }
+        }
         // A figure sits above everything else on the page while it's open.
         if let f = model.figure {
             FigureZoom(model: model, figure: f, size: size)

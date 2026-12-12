@@ -7,7 +7,7 @@
 #   MID_S   timed figures: seconds after Check for the mid-run shot; pick a moment the run holds on (default 5)
 #   DONE_S  timed figures: seconds after Check when the run has finished (default 10)
 # A stepped figure (one with steps) is shot after each step instead, and MID_S and DONE_S are ignored.
-# Writes OUTDIR/{wide,side}-ask.png, -retry.png (when PICK is wrong), -run.png (timed) or -step-N.png (stepped),
+# Runs Disce's check (assets/check.js) on the figure and prints what it finds, then writes OUTDIR/{wide,side}-ask.png, -retry.png (when PICK is wrong), -run.png (timed) or -step-N.png (stepped),
 # -done.png, then side-done-night.png and wide-ask-night.png, and prints any page errors.
 set -euo pipefail
 if [ $# -lt 2 ] || [ "$1" = "--help" ]; then sed -n '2,11p' "$0"; exit 1; fi
@@ -51,6 +51,20 @@ shoot() { # width tag
 	fi
 	agent-browser screenshot --full "$OUT/$TAG-done.png" >/dev/null
 }
+# Disce's own check, the one every figure its model writes must pass, on the figure's script.
+KIT=$(cd "$(dirname "$0")/.." && pwd)
+SCRIPT_JSON=$(python3 -I -c '
+import json, sys
+h = open(sys.argv[1]).read()
+try: print(json.dumps(h.split("((P) => {\n")[1].split("\n\t})(DisceParts))")[0]))
+except IndexError: print("null")' "$FIG")
+if [ "$SCRIPT_JSON" = null ]; then
+	echo "Check: skipped, since the page doesn't mount its figure as ((P) => { … })(DisceParts)."
+else
+	open_fig 760
+	agent-browser eval "document.head.insertAdjacentHTML('beforeend', '<style>.fig { max-width: none }</style>'); $(cat "$KIT/assets/check.js"); JSON.stringify(DisceCheck($SCRIPT_JSON))" |
+		python3 -I -c 'import json, sys; p = json.loads(json.loads(sys.stdin.read())); print("Check: passes." if not p else "Check:\n" + "\n".join("- " + x for x in p))'
+fi
 shoot 680 wide
 shoot 400 side
 agent-browser eval "document.documentElement.dataset.theme = 'night'; 1" >/dev/null

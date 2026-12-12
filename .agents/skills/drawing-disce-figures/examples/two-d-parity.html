@@ -11,8 +11,8 @@
 <body>
 <article id="figure"></article>
 <script>
-	{
-		const P = DisceParts
+	// The figure is a function of the parts library P that returns the figure object: the form Disce's model writes.
+	DisceFigure.mount(document.getElementById('figure'), ((P) => {
 		const clamp = (x) => Math.max(0, Math.min(1, x))
 		const ease = (x) => x * x * (3 - 2 * x)
 		const lerp = (a, b, f) => a + (b - a) * f
@@ -54,48 +54,48 @@
 			source: 'Kurose and Ross · Section 6.2.1 · Figure 6.5',
 			title: 'Two-dimensional parity',
 			width: 400,
-			prompt: 'If the bit that flips on the way is the parity bit at the end of row 2, what does the receiver find?',
+			prompt: 'If the parity bit at the end of row 2 flips on the way, which lines does the receiver find odd?',
 			choices: [
-				'Nothing odd: the checks are over the data, so a parity bit can flip unseen',
-				'Only row 2 is odd, so it knows the error is in row 2 but not which bit',
-				'Row 2 is odd and so is the column of row parities, crossing at that bit',
+				'None: parity bits aren’t counted',
+				'Only row 2',
+				'Row 2 and the parity column',
 			],
 			right: 2,
 			hint: [
-				'The receiver counts each row whole, its last bit included. What does a flip at the end of row 2 do to that row’s count?',
-				'The row parities sit in a column of their own, at the right. Which bit keeps that column’s count even?',
+				'The receiver counts each row whole, its last bit included. What does that flip do to row 2’s count?',
+				'The row parities sit in a column of their own, at the right. Which bit keeps that column even?',
 				null,
 			],
 			why: [
-				'Every row is counted whole, its parity bit included, so row 2 goes odd. The column of row parities goes odd too, and the two cross at the bit that flipped.',
-				'The column of row parities is checked as well: the corner bit keeps its count even. It goes odd when row 2’s parity bit flips, and crosses row 2 at that bit.',
-				'The corner bit keeps the column of row parities even, so it goes odd too, and crosses row 2 at the parity bit. The receiver fixes that bit, and the data was never wrong.',
+				'Every row is counted whole, parity bit included, so row 2 goes odd, and so does the parity column beside it.',
+				'The corner bit keeps the parity column even too, so it goes odd as well, crossing row 2 at the flipped bit.',
+				'The corner bit keeps the parity column even, so it goes odd too and crosses row 2 at the flipped bit, which gets fixed.',
 			],
-			lesson: 'The corner, the last of the i + j + 1 parity bits, checks the others, so the receiver can find and fix any single flip without asking for the frame again: forward error correction, or FEC.',
+			lesson: 'The corner bit checks the other parity bits, so the receiver can find and fix any single flip itself: forward error correction.',
 			quote: 'Although our discussion has focused on the original d bits of information, a single error in the parity bits themselves is also detectable and correctable.',
 			page: 457,
-			ask: { t: 2, say: `Figure 6.4’s ${D.length} bits, folded four by four as in Figure 6.5. Every row and every column, its parity bit included, has an even number of ones, and the corner bit keeps the parity bits even too.` },
+			ask: { t: 2, say: 'Every row and column, parity bit included, has an even number of ones.' },
 			try: { label: 'Which bit flips', min: 0, max: (N + 1) * (N + 1) - 1, step: 1, value: 1 * (N + 1) + N, out: (v) => named(at(v)) },
 
 			get steps() {
 				const one = ones(D) - D[X.r * N + X.c] + (1 - D[X.r * N + X.c]) + (ones(D) % 2)
 				const x = received(X), R = x.rows[0], C = x.cols[0]
 				return [
-					{ say: `First, the plain way, as in Figure 6.4: one parity bit for all ${D.length}. One bit flips on the way, and the receiver counts ${one} ones, an odd number: a bit flipped, but it can’t tell which of the ${D.length + 1}.`, ms: 1600 },
-					{ say: `Fold the same ${D.length} bits into ${N} rows of ${N}. The sender gives each row and each column a parity bit, and one more over those: ${2 * N + 1} in all.`, ms: 2200 },
-					{ say: `The same bit flips. The receiver counts the ones in every row, parity bit included: each is even but row ${R + 1}, which has ${ones(x.g[R])}.`, ms: 2400 },
-					{ say: `Then every column: only column ${C + 1} is odd. Row ${R + 1} and column ${C + 1} cross at one bit, the one that flipped, and the receiver flips it back.`, ms: 2600 },
+					{ say: `One parity bit for all ${D.length}: a bit flips, and the receiver counts ${one} ones, odd. Something flipped, but which of ${D.length + 1}?`, ms: 1600 },
+					{ say: `Fold the bits into ${N} rows of ${N}. Each row and column gets a parity bit, and the corner checks those.`, ms: 2200 },
+					{ say: `The same bit flips. The receiver counts every row, parity bit included: all even but row ${R + 1}.`, ms: 2400 },
+					{ say: `Then every column: only column ${C + 1} is odd. They cross at the flipped bit, and the receiver flips it back.`, ms: 2600 },
 					{ say: this.doneSay(), ms: 1800 },
 				]
 			},
 			doneT: () => 5,
 			doneSay() {
 				const f = at(this.try.value), { rows, cols } = received(f), R = rows[0], C = cols[0]
-				const tail = 'They cross at the parity bit, so the receiver fixes that, and the data was never wrong.'
-				if (f.r < N && f.c < N) return `Now the bit in row ${R + 1}, column ${C + 1} flips. Row ${R + 1} and column ${C + 1} go odd and cross at it, and the receiver flips it back.`
-				if (f.r < N) return `Now row ${R + 1}’s parity bit flips. Row ${R + 1} goes odd, and so does the column of row parities, which the corner bit keeps even. ${tail}`
-				if (f.c < N) return `Now column ${C + 1}’s parity bit flips. Column ${C + 1} goes odd, and so does the row of column parities, which the corner bit keeps even. ${tail}`
-				return `Now the corner bit flips. The row of column parities and the column of row parities both go odd, and they cross at the corner. The data was never wrong.`
+				const tail = 'The data was never wrong.'
+				if (f.r < N && f.c < N) return `Now row ${R + 1}, column ${C + 1} flips. Both go odd and cross at it, and the receiver flips it back.`
+				if (f.r < N) return `Now row ${R + 1}’s parity bit flips. Row ${R + 1} and the parity column go odd, crossing at it. ${tail}`
+				if (f.c < N) return `Now column ${C + 1}’s parity bit flips. Column ${C + 1} and the parity row go odd, crossing at it. ${tail}`
+				return `Now the corner bit flips. The parity row and parity column go odd and cross there. ${tail}`
 			},
 
 			layout(w) {
@@ -120,8 +120,8 @@
 				const gone = 1 - seg(t, 1.1, 1.3)
 				return [
 					{ x: lx(D.length) + s / 2, y: ly + s / 2 + 5, text: 'Parity bit', align: 'end', v: 'below', a: gone },
-					{ x: gx(N), y: gy(0) - T / 2 - 8, text: 'Row parity', v: 'above', a: seg(t, 1.8, 1.95) },
-					{ x: gx(0) - T / 2 - 12, y: gy(N), text: 'Column parity', align: 'end', a: seg(t, 1.86, 2) },
+					{ x: gx(N), y: gy(0) - T / 2 - 8, text: 'Parity column', v: 'above', a: seg(t, 1.8, 1.95) },
+					{ x: gx(0) - T / 2 - 12, y: gy(N), text: 'Parity row', align: 'end', a: seg(t, 1.86, 2) },
 				]
 			},
 
@@ -190,8 +190,8 @@
 			},
 		}
 
-		DisceFigure.mount(document.getElementById('figure'), fig)
-	}
+		return fig
+	})(DisceParts))
 </script>
 </body>
 </html>

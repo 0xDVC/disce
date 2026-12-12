@@ -18,6 +18,10 @@ Unreleased to the version and date, and copy that section into the update's note
   ("Comes back in…") without saying what it says.
 - Read It Again: missing two questions in a row in a chapter sends you back to the book with the questions you
   missed. Once you've reread their passages, the page's foot offers them again, and the rest of the chapter opens.
+- Show Me, in any book: turn it on in Settings (⌘,), and as you read, Disce writes a figure you can
+  work for the mechanism each section is about, a section ahead of you and pitched at how your answers have gone.
+  A coral mark eases in beside the passage, and opens the figure in a pane on the right that folds the sidebar away.
+  Each figure asks what happens, never for a sum, in a few plain words, and its names stay clear of what they name.
 
 ### Changed
 - An empty Highlights & Bookmarks list is quieter: a faint highlighter, one line on how to highlight, and ⌘D shown

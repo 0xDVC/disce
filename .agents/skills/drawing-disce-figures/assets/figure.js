@@ -10,12 +10,48 @@
 	const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
 	const ease = (x) => 1 - Math.pow(1 - x, 3)
 
+	// How much two boxes cover each other, in square pixels. Boxes that only touch don't.
+	const overlap = (a, b) => {
+		const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
+		return w > 1 && h > 1 ? w * h : 0
+	}
+
+	// What text laid over the drawing must not cover, as boxes in the stage's pixels: every value written in it (a chip
+	// or bit tile with its text, or a text on its own), with its words, and every part small enough to read as an
+	// object. A shadow, a line, a road or a backdrop isn't one.
+	function solidsIn(svg, o, W, H) {
+		const out = [], seen = new Set(), box = new Map()
+		const rect = (el) => box.get(el) || box.set(el, el.getBoundingClientRect()).get(el)
+		const small = (el) => rect(el).width <= W * 0.5 && rect(el).height <= H * 0.6
+		const add = (el, text, bare) => {
+			if (seen.has(el)) return
+			seen.add(el)
+			const r = rect(el)
+			if (r.width >= 2 && r.height >= 2) out.push({ x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height, text, bare })
+		}
+		// bare: text standing on its own, such as an axis name, rather than a value on a chip or tile.
+		for (const t of svg.querySelectorAll('text')) {
+			const host = t.closest('g[filter]')
+			const el = host && small(host) ? host : t
+			add(el, el.textContent.trim() || '…', el === t)
+		}
+		for (const el of svg.querySelectorAll('g[filter], rect, ellipse, circle, polygon, path[fill]')) {
+			if (el.closest('defs, mask, clipPath, pattern, marker')) continue
+			const host = el.tagName === 'g' ? null : el.closest('g[filter]')
+			if (host && small(host)) continue // part of a part already counted whole
+			if ((el.getAttribute('filter') || '').includes('fig-soft') || el.getAttribute('fill') === 'none') continue
+			if (small(el)) add(el, null)
+		}
+		return out
+	}
+
 	function mount(root, f) {
 		const stepped = Array.isArray(f.steps)
 		const n = stepped ? f.steps.length : 0
-		root.classList.add('fig')
+		// The panel eases in when it opens instead of popping in once its page has loaded.
+		root.classList.add('fig', 'fig-enter')
 		root.innerHTML = `
-			<p class="fig-source">${f.source}</p>
+			${f.source ? `<p class="fig-source">${f.source}</p>` : ''}
 			<h2 class="fig-title">${f.title}</h2>
 			<div class="fig-stage"><svg role="img"></svg><div class="fig-marks" aria-hidden="true"></div>${f.meter ? '<b class="fig-meter" aria-hidden="true"></b>' : ''}</div>
 			<p class="fig-caption" aria-live="polite"></p>
@@ -57,22 +93,65 @@
 			svg.setAttribute('height', h * k)
 			svg.setAttribute('aria-label', `${f.title}. ${S.said}`)
 			svg.innerHTML = DisceParts.defs() + body
+			const items = []
 			// The meter is the figure's one live number, such as its clock. It sits in an empty part of the drawing.
 			if (f.meter) {
 				const m = $('.fig-meter'), at = f.meterAt(dw)
 				m.textContent = f.meter(S.t, S.phase, S.phase === 'run' && !S.hold)
-				Object.assign(m.style, { left: `${at.x * k}px`, top: `${at.y * k}px` })
+				items.push({ el: m, key: '\u0000meter', x: at.x * k, y: at.y * k, ax: 0.5, ay: 0.5 })
 			}
 			// Marks are the few names that belong beside a part, such as "First booth": text outside the drawing,
 			// placed at (x, y) in the drawing's units with its middle (or start or end) on x. Its middle sits on y, or
 			// its bottom with v: 'above' or its top with v: 'below'. The text keeps its size when the drawing scales
 			// down, so anchor it on the side away from the drawing. A mark whose part comes and goes fades with it (a).
-			if (f.marks)
-				$('.fig-marks').innerHTML = f
-					.marks(dw, S.t, S.phase)
-					.filter((m) => (m.a ?? 1) > 0)
-					.map((m) => `<span style="left:${m.x * k}px;top:${m.y * k}px;opacity:${m.a ?? 1};transform:translate(${{ start: 0, middle: -50, end: -100 }[m.align || 'middle']}%, ${{ above: -100, below: 0 }[m.v] ?? -50}%)">${m.text}</span>`)
-					.join('')
+			if (f.marks) {
+				const marks = f.marks(dw, S.t, S.phase).filter((m) => (m.a ?? 1) > 0)
+				const box = $('.fig-marks')
+				box.innerHTML = marks.map((m) => `<span style="opacity:${m.a ?? 1}">${m.text}</span>`).join('')
+				marks.forEach((m, i) =>
+					items.push({ el: box.children[i], key: m.text, x: m.x * k, y: m.y * k, ax: { start: 0, middle: 0.5, end: 1 }[m.align || 'middle'], ay: { above: 1, below: 0 }[m.v] ?? 0.5 }),
+				)
+			}
+			return settle(items, w, h * k, k)
+		}
+
+		// The meter and the marks are text laid over the drawing at the points the figure gives, worked out from its
+		// numbers by a model that can't see it. Where a spot covers a value, a part or another name, or runs off the
+		// stage, the text moves to the nearest clear spot around the same point, first away from its part. It keeps a
+		// spot it moved to while that stays clear, so a name beside a moving part doesn't flick between two places.
+		const spots = new Map()
+		const STEPS = [4, 8, 12, 18, 26, 36, 48, 64]
+		function settle(items, W, H, k) {
+			const o = svg.getBoundingClientRect()
+			const solids = solidsIn(svg, o, W, H)
+			// Every size is read before anything moves, so the page lays out once.
+			const sized = items.map((it) => ({ ...it, w: it.el.offsetWidth, h: it.el.offsetHeight }))
+			const taken = solids.slice(), placed = []
+			for (const it of sized) {
+				const base = { x: it.x - it.ax * it.w, y: it.y - it.ay * it.h, w: it.w, h: it.h }
+				const away = it.ay === 1 ? [0, -1] : it.ay === 0 ? [0, 1] : it.ax === 0 ? [1, 0] : it.ax === 1 ? [-1, 0] : [0, -1]
+				const dirs = [away, [0, -1], [0, 1], [-1, 0], [1, 0], [-0.7, -0.7], [0.7, -0.7], [-0.7, 0.7], [0.7, 0.7]]
+				const at = (d) => ({ ...base, x: base.x + d[0], y: base.y + d[1] })
+				const inside = (r) => r.x >= 0 && r.x + r.w <= W && r.y >= -8 && r.y + r.h <= H + 8
+				const cover = (r) => taken.reduce((a, s) => a + overlap(r, s), 0) + (inside(r) ? 0 : 1e6)
+				const last = spots.get(it.key)
+				let shift = [0, 0], best = cover(base)
+				if (best > 0 && last && cover(at(last)) === 0) (shift = last), (best = 0)
+				for (const d of STEPS) {
+					if (best === 0) break
+					for (const [dx, dy] of dirs) {
+						const c = cover(at([dx * d, dy * d]))
+						if (c < best) (best = c), (shift = [dx * d, dy * d])
+						if (c === 0) break
+					}
+				}
+				spots.set(it.key, shift)
+				const r = at(shift)
+				taken.push(r)
+				placed.push({ text: it.el.textContent, ...r, crowded: best > 0 })
+				Object.assign(it.el.style, { left: `${r.x}px`, top: `${r.y}px` })
+			}
+			return { W, H, k, solids, placed }
 		}
 
 		function setActions() {
@@ -97,6 +176,8 @@
 		// A wrong first answer gets its hint and one more pick, before anything runs: a hint and a second try teach
 		// more than being handed the answer. Only one more, since with three choices a third would be forced.
 		function check() {
+			// Each answer goes out to whoever hosts the figure, so Disce can keep it with the rest of his answers.
+			root.dispatchEvent(new CustomEvent('figure:answered', { bubbles: true, detail: { first: S.phase === 'ask', right: S.pick === f.right } }))
 			if (S.phase === 'ask' && S.pick !== f.right && f.hint?.[S.pick]) {
 				S.phase = 'retry'
 				S.tried = S.pick
@@ -105,11 +186,15 @@
 				reveal.hidden = false
 				enter(reveal)
 				setChoices()
-				return setActions()
+				setActions()
+				return bring(actions)
 			}
 			run()
 		}
 
+		// In a pane narrower than the figure is tall, what just changed can be out of sight: the hint and its Check
+		// below the fold, or the drawing scrolled away when the run starts. Scroll only as far as it takes.
+		const bring = (el) => el.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' })
 		const enter = (el) => {
 			el.classList.remove('fig-enter')
 			void el.offsetWidth
@@ -121,7 +206,7 @@
 			const right = S.pick === f.right
 			reveal.innerHTML = `
 				<p class="fig-why"><b>${right ? 'Right.' : 'Not quite.'}</b> ${f.why[S.pick]} ${f.lesson}</p>
-				<figure class="fig-book"><blockquote>“${f.quote}”</blockquote><a class="fig-page" href="#page-${f.page}" data-page="${f.page}">Page ${f.page}</a></figure>`
+				<figure class="fig-book"><blockquote>“${f.quote}”</blockquote><a class="fig-page" href="#page-${f.page ?? ''}">${f.page != null ? `Page ${f.page}` : 'In the book'}</a></figure>`
 			reveal.hidden = false
 			enter(reveal)
 			// The one value to change sits under the drawing it changes and the sentence that describes it.
@@ -132,6 +217,8 @@
 				enter(tryBox)
 				fill(tryBox.querySelector('input'))
 			}
+			// Once the slider is in, since it sits above the verdict and pushes it down.
+			bring(reveal.firstElementChild)
 		}
 
 		// Each run replays the question's own case, so the verdict below it stays true; the slider explores after it.
@@ -149,6 +236,7 @@
 			reveal.hidden = true
 			tryBox.hidden = true
 			setChoices()
+			bring($('.fig-stage'))
 			if (stepped) return go(1)
 			setActions()
 			say(f.runSay)
@@ -262,7 +350,14 @@
 		setChoices()
 		setActions()
 		paint()
+		// For a check: draws any moment at once and says what then sits on the stage.
+		return {
+			show(t, phase) {
+				Object.assign(S, { t, phase })
+				return paint()
+			},
+		}
 	}
 
-	window.DisceFigure = { mount }
+	window.DisceFigure = { mount, overlap }
 })()

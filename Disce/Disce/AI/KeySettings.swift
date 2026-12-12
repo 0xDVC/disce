@@ -34,6 +34,7 @@ struct KeySettings: View {
     @State private var key = Keychain.key ?? ""
     @State private var saved = Keychain.key ?? ""
     @State private var failed = false
+    @AppStorage(FigureWriter.key) private var showMe = false
 
     var body: some View {
         Form {
@@ -50,6 +51,14 @@ struct KeySettings: View {
                     }
                 }
                 .font(.callout)
+            }
+            Section {
+                Toggle("Write Show Me figures as I read", isOn: $showMe)
+                    // Open books start writing from where they are, or stop.
+                    .onChange(of: showMe) { NotificationCenter.default.post(name: .disceFigures, object: nil) }
+            } footer: {
+                Text("For the mechanism a section is about, Disce writes a figure you can work, a section ahead of your reading and pitched at your level. A coral mark beside the passage opens it. Each figure is one long request to the careful model, so it uses more of the key\u{2019}s credit than Ask.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()

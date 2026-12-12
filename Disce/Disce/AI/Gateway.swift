@@ -77,12 +77,15 @@ actor Gateway {
     }
 
     /// Asks the model to fill in `form`, and returns what it filled in as JSON for the caller to decode and check.
-    func fill(_ form: Form, tier: Tier, system: String, text: String) async throws -> Data {
-        guard text.count + system.count <= Self.mostText else { throw Refusal.tooLong(text.count + system.count) }
+    /// `tokens` raises the reply's length for a form that holds a lot, such as a figure's script.
+    func fill(_ form: Form, tier: Tier, system: String, text: String, tokens: Int? = nil) async throws -> Data {
+        // The limit is on the book's text. The system is Disce's own fixed instructions, which for a figure carry the
+        // whole figure skill.
+        guard text.count <= Self.mostText else { throw Refusal.tooLong(text.count) }
         try await confirm()
         let head: [String: Any] = [
             "model": tier.model,
-            "max_tokens": tier == .ahead ? 4096 : 1024,
+            "max_tokens": tokens ?? (tier == .ahead ? 4096 : 1024),
             "system": system,
             "messages": [["role": "user", "content": text]],
         ]
@@ -91,8 +94,9 @@ actor Gateway {
         // missing, so the grader decided whether he got closer before it had labelled what he showed.
         let body = try JSONSerialization.data(withJSONObject: head).dropLast()
             + Data(#","output_config":{"format":{"type":"json_schema","schema":"#.utf8) + form.schema + Data("}}}".utf8)
-        // A job run ahead reads a whole section with the careful model; it may take minutes, and nobody is waiting.
-        let (data, _) = try await send("POST", "/v1/messages", body: body, timeout: tier == .ahead ? 300 : 60)
+        // A job run ahead reads a whole section with the careful model; it may take minutes, and nobody is waiting. A
+        // long reply, such as a figure's script after the thinking that works it out, takes longer still.
+        let (data, _) = try await send("POST", "/v1/messages", body: body, timeout: tokens != nil ? 600 : tier == .ahead ? 300 : 60)
         guard let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let content = reply["content"] as? [[String: Any]],
               let text = content.first(where: { $0["type"] as? String == "text" })?["text"] as? String,

@@ -51,6 +51,17 @@ function sheet() {
   html.paged body{height:100vh!important;overflow:visible!important;box-sizing:border-box;padding:0!important;
     column-count:${cols};column-gap:${GAP}px;column-fill:auto}
   html.scroll body{box-sizing:border-box;max-width:calc(36em + 16%);padding:76px 8% 48px!important;margin:0 auto!important}
+  .disce-show{all:unset;box-sizing:border-box;display:inline-block;position:relative;width:.92em;height:.92em;margin-left:.25em;
+    vertical-align:middle;border-radius:50%;background:${S.link};cursor:default;opacity:0;transform:scale(.5);
+    transition:transform 320ms cubic-bezier(.32,.72,0,1),opacity 200ms cubic-bezier(.32,.72,0,1)}
+  .disce-show::after{content:'';position:absolute;inset:0;background:${S.bg};-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.2 4.7v6.6c0 .5.5.8.9.5l5-3.3a.6.6 0 0 0 0-1l-5-3.3c-.4-.3-.9 0-.9.5z'/%3E%3C/svg%3E") center/100% no-repeat}
+  .disce-show.in{opacity:1;transform:none}
+  .disce-show.in::before{content:'';position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 1.5px ${S.link};
+    animation:disce-ring 1.1s cubic-bezier(.23,1,.32,1) 260ms both}
+  @keyframes disce-ring{from{opacity:.7;transform:scale(1)}to{opacity:0;transform:scale(2.2)}}
+  @media (hover:hover){.disce-show.in:hover{transform:scale(1.12)}}
+  .disce-show.in:active{transform:scale(.92)}
+  @media (prefers-reduced-motion:reduce){.disce-show{transform:none;transition:opacity 160ms}.disce-show.in::before{animation:none;opacity:0}}
   .disce-next{display:none}
   html.scroll .disce-next{display:block;margin:48px auto 0;padding:8px 16px;border:0;border-radius:999px;background:rgba(118,118,128,.12);
     color:inherit;font:500 13px -apple-system,system-ui;opacity:.7;cursor:default}`;
@@ -284,6 +295,7 @@ T.start = o => {
   breaks = [...document.querySelectorAll('[role~="doc-pagebreak"],[id^="pg_"]')]
     .map(el => [textAfter(el), el.getAttribute('aria-label') || el.getAttribute('title') || el.id.replace(/^pg_/, '')]);
   spots = new Map();
+  showList = o.showMe || []; showMarks();
   setHighlights(o.highlights);
   anchor(o.bookmarks || [], fullText());
   pin = o.entry ?? null; go(o.target); started = true; report();
@@ -336,6 +348,30 @@ T.spot = (o, text) => {
     }
   });
 };
+/* Show Me: a coral mark after the sentence where a figure's mechanism starts. It holds no text, so offsets and
+   highlights don't move; it eases in, with one ring, the first time it comes into view. */
+let showList = [];
+const seen = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { e.target.classList.add('in'); seen.unobserve(e.target); } });
+function showMarks() {
+  for (const b of document.querySelectorAll('.disce-show')) b.remove();
+  for (const s of showList) {
+    const p = nodeEnd(s.at); if (!p) continue;
+    // After the sentence's own full stop or closing quote, which the saved place stops short of.
+    while (p[1] < p[0].length && /[.?!,;:)\]"'\u201D\u2019]/.test(p[0].data[p[1]])) p[1]++;
+    const b = document.createElementNS('http://www.w3.org/1999/xhtml', 'button');
+    b.className = 'disce-show'; b.dataset.id = s.id; b.title = 'Show Me: ' + s.title; b.setAttribute('aria-label', b.title);
+    const r = document.createRange(); r.setStart(p[0], p[1]); r.insertNode(b);
+    seen.observe(b);
+  }
+}
+T.showMe = list => { showList = list; if (started) keep(showMarks); };
+/* The page about to narrow for the Show Me pane keeps the figure's sentence in view, not the first word on screen. */
+T.hold = o => { lastOffset = o; };
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('.disce-show'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  post({type: 'showMe', id: b.dataset.id});
+}, true);
 T.reveal = id => { const h = hlRanges.find(x => x[0] === id); if (h) post({type: 'tapHighlight', id, rect: box(h[1])}); };
 T.clearSelection = () => getSelection().removeAllRanges();
 /* A key or a click turns a page on the same spring as a swipe that let go, from wherever the page is now and at
@@ -509,7 +545,8 @@ let dx = 0, dy = 0;
 document.addEventListener('mousedown', e => { dx = e.clientX; dy = e.clientY; });
 document.addEventListener('mouseup', e => {
   still = window.scrollY;
-  if (e.button !== 0 || e.ctrlKey || noteLink(e.target) || (figureAt(e.target) && getSelection().isCollapsed)) return;
+  if (e.button !== 0 || e.ctrlKey || noteLink(e.target) || (figureAt(e.target) && getSelection().isCollapsed)
+      || (e.target.closest && e.target.closest('.disce-show'))) return;
   mx = e.clientX; my = e.clientY;
   const tap = e.detail === 1 && !e.shiftKey && Math.hypot(mx - dx, my - dy) < 4;
   setTimeout(() => { if (tap) getSelection().removeAllRanges(); sel(true); }, 0);

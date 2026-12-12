@@ -77,7 +77,7 @@ button, input { font: inherit; color: inherit; }
 .fig-stage { position: relative; margin: 16px 0 0; }
 .fig-stage svg { display: block; width: 100%; overflow: visible; }
 .fig-stage svg text { font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; }
-.fig-meter { position: absolute; transform: translate(-50%, -50%); font: 500 20px/24px var(--sans); letter-spacing: -0.3px; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap; }
+.fig-meter { position: absolute; font: 500 20px/24px var(--sans); letter-spacing: -0.3px; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap; }
 .fig-marks { position: absolute; inset: 0; pointer-events: none; font-size: 12px; line-height: 16px; color: var(--ink-3); }
 .fig-marks span { position: absolute; white-space: nowrap; }
 
@@ -111,6 +111,9 @@ button, input { font: inherit; color: inherit; }
 @media (hover: hover) { .fig-choice:not(:disabled):hover { background: var(--fill-hover); } }
 .fig-choice:not(:disabled):active { transform: scale(0.98); background: var(--fill-press); }
 
+/* What scrolls into view stops short of the pane's edges. */
+.fig-stage { scroll-margin-top: 16px; }
+.fig-why, .fig-actions { scroll-margin-bottom: 24px; }
 .fig-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-height: 32px; }
 .fig-count { margin: 0 6px; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .fig-btn {
@@ -125,6 +128,8 @@ button, input { font: inherit; color: inherit; }
 @media (hover: hover) { .fig-btn.primary:not(:disabled):hover { background: color-mix(in oklab, var(--accent-fill), #000 8%); } }
 .fig-btn.quiet { background: transparent; color: var(--ink-2); }
 .fig-btn:disabled { opacity: 0.35; }
+/* A primary button that can't be pressed yet is grey, as a Mac's is, rather than a faded coral that reads as pink. */
+.fig-btn.primary:disabled { opacity: 1; background: var(--fill); color: var(--ink-3); }
 .fig-choice:focus-visible, .fig-btn:focus-visible, .fig-try input:focus-visible, .fig-page:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
 
 .fig-reveal { display: grid; gap: 14px; margin-top: 4px; }

@@ -11,8 +11,8 @@
 <body>
 <article id="figure"></article>
 <script>
-	{
-		const P = DisceParts
+	// The figure is a function of the parts library P that returns the figure object: the form Disce's model writes.
+	DisceFigure.mount(document.getElementById('figure'), ((P) => {
 		const num = (x) => (+x.toFixed(1)).toLocaleString('en-GB')
 
 		// Section 1.4.1. Ten cars; the booth serves one car every s seconds, so car k (from 0) leaves it at (k + 1)·s/60
@@ -21,25 +21,25 @@
 			source: 'Kurose and Ross · Section 1.4.1 · Figure 1.17',
 			title: 'The caravan',
 			width: 560,
-			prompt: 'Now the cars drive at 1,000 km/h, and the booth takes a minute per car. When the first car reaches the next booth, where is the last car?',
-			choices: ['Right behind it: the caravan travels together', 'Still waiting at the first booth', 'Halfway down the road'],
+			prompt: 'Now the booth takes a minute a car, and the drive six minutes. When the first car arrives, where’s the last?',
+			choices: ['Right behind it, the caravan moves together', 'Still waiting at the first booth', 'Halfway down the road'],
 			right: 1,
 			hint: [
-				'Ten cars at a minute each keep the booth busy for 10 minutes. How long does the 100 km drive take at 1,000 km/h?',
+				'Watch the booth: it lets one car out a minute. How long until all ten are through?',
 				null,
-				'A car only leaves the booth once it has been served. When is the last car served, and when does the first one reach the next booth?',
+				'A car only drives once the booth has let it go. Has the last car been let go yet?',
 			],
 			why: [
-				'A caravan travels together only when the drive takes much longer than the booth. Here the ten cars need 10 minutes at the booth and only 6 on the road.',
-				'Ten cars now need 10 minutes at the booth, longer than the 6-minute drive, so the first car arrives while the last is still waiting.',
-				'It hasn’t left yet: the first car arrives at 7 minutes, and the last only leaves the booth at 10.',
+				'The caravan only moves together when the drive is the slow part. Here the booth is: all ten need ten minutes there, the drive six.',
+				'All ten need ten minutes at the booth, longer than the six-minute drive, so the first car arrives while the last still waits.',
+				'It hasn’t left yet: the first car arrives after seven minutes, and the last only leaves the booth at ten.',
 			],
 			lesson: 'Getting through the booth is the transmission delay; the drive is the propagation delay.',
 			quote: 'In this case, the first few cars in the caravan will arrive at the second tollbooth before the last cars in the caravan leave the first tollbooth.',
 			page: 38,
-			ask: { t: 62, say: 'The book’s caravan: 12 seconds a car at the booth and an hour on the road, so all ten are lined up at the next booth after 62 minutes.' },
+			ask: { t: 62, say: 'The book’s caravan, 12 seconds a car at the booth and an hour’s drive, arrives together.' },
 			runSay: 'The booth takes the first car.',
-			try: { label: 'Seconds per car at the booth', min: 6, max: 90, step: 6, value: 60, out: (v) => `${v} s`, set: () => (caravan.moved = true) },
+			try: { label: 'Booth time per car', min: 6, max: 90, step: 6, value: 60, out: (v) => `${v} s`, set: () => (caravan.moved = true) },
 			moved: false,
 			onRun() {
 				this.moved = false
@@ -72,7 +72,7 @@
 				const { s } = this.params('run'), first = this.first()
 				return [
 					{ at: s / 60, ms: 1300, say: `${num(s / 60)} min: the first car leaves the booth, and the second pulls up.` },
-					{ at: first, ms: 2600, say: `${num(first)} min: the first car reaches the next booth. The last car ${this.where(first)}.` },
+					{ at: first, ms: 2600, say: `${num(first)} min: the first car arrives. The last car ${this.where(first)}.` },
 				]
 			},
 			arrived(t, phase) {
@@ -115,7 +115,7 @@
 				const { sA, xB, yT, yB, rw } = this.layout(w)
 				return [
 					{ x: sA + 24, y: yT - rw / 2 - 2, text: 'First booth', align: 'start', v: 'above' },
-					{ x: xB + 24, y: yB + rw / 2 + 2, text: 'Next booth, 100 km on', align: 'start', v: 'below' },
+					{ x: xB + 24, y: yB + rw / 2 + 2, text: 'Next booth', align: 'start', v: 'below' },
 				]
 			},
 			meterAt(w) {
@@ -146,8 +146,8 @@
 			},
 		}
 
-		DisceFigure.mount(document.getElementById('figure'), caravan)
-	}
+		return caravan
+	})(DisceParts))
 </script>
 </body>
 </html>
