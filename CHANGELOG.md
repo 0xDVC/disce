@@ -40,6 +40,9 @@ Unreleased to the version and date, and copy that section into the update's note
 - Show Me starts writing as soon as a book opens on its cover, not only after the first page turn.
 - A name or number on a Show Me figure moves off the curves and axes it used to sit across, and Disce sends a
   figure back to be rewritten when there's no clear spot for one.
+- A book that keeps several chapters in one file, as Project Gutenberg's do, is read chapter by chapter: search
+  groups its results under the right chapter, and Ask, practice and Show Me work on one chapter at a time, where
+  everything used to fall under its first heading.
 - A paper from a conference's proceedings shows the page numbers printed on it (Firecracker's run from 419) in
   Contents, search and Show Me, including a PDF that leaves its own page labels empty.
 - Turning a page, by swipe, key or click, moves the Contents marker while the new page slides in, not a moment

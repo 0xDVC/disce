@@ -53,6 +53,8 @@ nonisolated struct BookText {
     let text: NSString
     let blocks: [Int]
     let pages: [PageAt]
+    /// Where each element with an id starts in `text`.
+    var ids: [String: Int] = [:]
 
     struct PageAt {
         let offset: Int
@@ -72,6 +74,7 @@ nonisolated extension EPUBBook {
         var count = 0
         var blocks: [Int] = []
         var pages: [BookText.PageAt] = []
+        var ids: [String: Int] = [:]
         func walk(_ n: XNode) {
             for p in n.parts {
                 switch p {
@@ -82,6 +85,7 @@ nonisolated extension EPUBBook {
                     if c.name == "style" || c.name == "script" { continue }
                     if Self.blockNames.contains(c.name) { blocks.append(count) }
                     let id = c.attr("id") ?? ""
+                    if !id.isEmpty, ids[id] == nil { ids[id] = count }
                     if (c.attr("role") ?? "").contains("doc-pagebreak") || id.hasPrefix("pg_") {
                         pages.append(.init(offset: count, label: c.attr("aria-label") ?? c.attr("title") ?? String(id.dropFirst(3))))
                     }
@@ -90,22 +94,31 @@ nonisolated extension EPUBBook {
             }
         }
         walk(body)
-        return BookText(text: text as NSString, blocks: blocks, pages: pages)
+        return BookText(text: text as NSString, blocks: blocks, pages: pages, ids: ids)
     }
 
-    /// Every non-empty block of the book (or of the spine files in `files`), in reading order, under the chapter its
-    /// file belongs to.
+    /// Every non-empty block of the book (or of the spine files in `files`), in reading order, under the chapter it
+    /// belongs to.
     func passages(_ files: Range<Int>? = nil) -> [Passage] {
         var out: [Passage] = []
         var lastPage: String?
         for s in files?.clamped(to: spine.indices) ?? spine.indices {
             let t = plainText(s)
-            // The entry that opens this file names it; a file with none belongs to the one before.
-            let head = contents.first { !$0.detected && $0.spine == s } ?? contents.last { !$0.detected && $0.spine < s }
+            // The entry that opens this file names it; a file with none belongs to the one before. A book that keeps
+            // several chapters in one file (Project Gutenberg's do) points its contents at their places in it, so a
+            // chapter as high in the contents as the file's first starts where its id is. A section deeper than
+            // that stays in its chapter.
+            let opening = contents.first { !$0.detected && $0.spine == s }
+            let starts = contents.compactMap { e -> (at: Int, entry: ContentsEntry)? in
+                guard !e.detected, e.spine == s, let opening, e.depth <= opening.depth, case .id(let id) = e.target,
+                      let at = t.ids[id] else { return nil }
+                return (at, e)
+            }
             let cuts = [0] + t.blocks + [t.text.length]
             for (a, b) in zip(cuts, cuts.dropFirst()) where b > a {
                 let piece = t.text.substring(with: NSRange(location: a, length: b - a))
                 guard piece.contains(where: { !$0.isWhitespace }) else { continue }
+                let head = starts.last { $0.at <= a }?.entry ?? opening ?? contents.last { !$0.detected && $0.spine < s }
                 out.append(Passage(spine: s, start: a, text: piece, chapter: head?.title ?? title, chapterKey: head?.id ?? -1,
                                    page: t.pages.last { $0.offset <= a }?.label ?? lastPage))
             }
