@@ -15,8 +15,10 @@ import WebKit
 /// The list is `[{"name": "Raft", "file": "/path/raft.pdf", "find": ["leader election"], "sample": 4, "write": 2}]`.
 /// `find` takes the sections whose title or text holds each phrase; without it, `sample` sections (4) are spread
 /// through the book. At most `write` figures (2) are written per book, at level `TEST_RUNNER_DISCE_FIGURE_LEVEL` (1).
-/// It writes `scorecard.md`, `results.json` and each figure's pictures to the app container's tmp folder,
-/// `disce-figure-eval/`. Run it before and after changing the figure skill or its prompts.
+/// Each figure that passes is judged as written, then the look-back runs on it, and what the look-back changed is
+/// played and judged again, so its effect shows on the same figures. It writes `scorecard.md`, `sections.json`,
+/// `figures.json` and each figure's pictures to the app container's tmp folder, `disce-figure-eval/`. Run it before
+/// and after changing the figure skill or its prompts.
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["DISCE_FIGURE_EVAL"] != nil))
 struct FigureEval {
     nonisolated struct Source: Decodable, Sendable {
@@ -87,7 +89,18 @@ struct FigureEval {
         var words: Words?
         var played: Played?
         var judged: Judged?
+        /// The look-back on the same figure: what it found, its cost, and when it changed the script, the new script
+        /// played and judged again.
+        var found: [String] = []
+        var lookSeconds = 0
+        var lookInput = 0
+        var lookOutput = 0
+        var looked = ""
+        var lookedPlayed: Played?
+        var lookedJudged: Judged?
         var passed: Bool { !script.isEmpty }
+        /// The verdict on the figure a reader gets: the looked-back one when the look-back changed it.
+        var final: Judged? { lookedJudged ?? judged }
     }
 
     /// Every request a gateway sends, with its tokens, so each call's cost is known.
@@ -165,11 +178,13 @@ struct FigureEval {
                         fig.title = show.title
                         fig.quote = show.quote
                         fig.script = show.script
+                        let name = "\(s.name)-\(figures.count + 1)"
                         let player = Player()
                         fig.words = await player.words(show)
-                        fig.played = await player.play(show, right: fig.words?.right ?? 0, name: "\(s.name)-\(figures.count + 1)")
+                        fig.played = await player.play(show, right: fig.words?.right ?? 0, name: name)
                         player.close()
-                        await Self.judgeFigure(&fig, chunk)
+                        fig.judged = await Self.judgeFigure(fig, fig.words, fig.played, chunk)
+                        await Self.lookBack(&fig, show, pick, chunk, writer, meter, name)
                     }
                 } else {
                     fig.problems = ["The request failed."]
@@ -178,6 +193,24 @@ struct FigureEval {
             }
         }
         return (sections, figures)
+    }
+
+    /// The look-back on a figure already judged, and the judge again on what it changed.
+    static func lookBack(_ fig: inout Figure, _ show: ShowMe, _ pick: FigureWriter.Pick, _ chunk: Chunk, _ writer: FigureWriter, _ meter: Meter, _ name: String) async {
+        let before = meter.calls.count, start = Date()
+        let (looked, found) = await writer.lookBack(show, pick, in: chunk, level: level)
+        let calls = meter.calls.dropFirst(before)
+        fig.lookSeconds = Int(Date().timeIntervalSince(start))
+        fig.lookInput = calls.map(\.input).reduce(0, +)
+        fig.lookOutput = calls.map(\.output).reduce(0, +)
+        fig.found = found
+        guard looked.script != show.script else { return }
+        fig.looked = looked.script
+        let player = Player()
+        let words = await player.words(looked)
+        fig.lookedPlayed = await player.play(looked, right: words?.right ?? 0, name: name + "-looked")
+        player.close()
+        fig.lookedJudged = await judgeFigure(fig, words, fig.lookedPlayed, chunk)
     }
 
     // MARK: Playing a figure
@@ -244,6 +277,9 @@ struct FigureEval {
             p.hint = await text(".fig-why")
             await click(".fig-choice[data-i=\"\(right)\"]")
             await click("[data-act=check]")
+            // The run's first caption crossfades in over the question's. Reading before it lands, and going on to the
+            // next step, lost every stepped figure's first step (run of 12 Dec: 9 of 9).
+            await wait(500)
             // Up to a minute: every step, or the whole run with its holds.
             for _ in 0..<240 {
                 if await has("[data-act=continue]") { break }
@@ -345,8 +381,8 @@ struct FigureEval {
         (sec.call, sec.should, sec.why) = (c.call, c.should, c.why)
     }
 
-    static func judgeFigure(_ fig: inout Figure, _ chunk: Chunk) async {
-        guard let w = fig.words, let p = fig.played else { return }
+    static func judgeFigure(_ fig: Figure, _ words: Words?, _ played: Played?, _ chunk: Chunk) async -> Judged? {
+        guard let w = words, let p = played else { return nil }
         let letters = ["A", "B", "C", "D"]
         let choices = w.choices.enumerated().map { "\(letters[$0])) \($1)\($0 == w.right ? " (right)" : "")" }
         let hints = w.hint.enumerated().compactMap { i, h in h.map { "\(letters[i]): \($0)" } }
@@ -370,8 +406,8 @@ struct FigureEval {
             Slider: \(w.slider ?? "none")
             """
         let images = p.pictures.compactMap { try? Data(contentsOf: out.appending(path: $0)) }
-        guard let d = try? await judge.fill(figureForm, tier: .ahead, system: figureRubric, text: text, images: images) else { return }
-        fig.judged = try? JSONDecoder().decode(Judged.self, from: d)
+        guard let d = try? await judge.fill(figureForm, tier: .ahead, system: figureRubric, text: text, images: images) else { return nil }
+        return try? JSONDecoder().decode(Judged.self, from: d)
     }
 
     // MARK: The eval
@@ -425,6 +461,12 @@ struct FigureEval {
             "- Passed figures the judge would ship: \(pct(judged.filter(\.ship).count, judged.count)).",
         ]
         for (name, key) in Judged.criteria { md.append("  - \(name): \(pct(judged.filter { $0[keyPath: key].pass }.count, judged.count))") }
+        // The same figures after the look-back, each judged again only when the look-back changed it.
+        let after = passed.compactMap(\.final), changed = passed.filter { !$0.looked.isEmpty }
+        md.append("- After the look-back, the judge would ship: \(pct(after.filter(\.ship).count, after.count)). It found something in \(passed.filter { !$0.found.isEmpty }.count) figures and changed \(changed.count); the rest of what it found failed the check or came without a script.")
+        for (name, key) in Judged.criteria { md.append("  - \(name): \(pct(after.filter { $0[keyPath: key].pass }.count, after.count))") }
+        let lookIn = passed.map(\.lookInput).reduce(0, +), lookOut = passed.map(\.lookOutput).reduce(0, +)
+        if !passed.isEmpty { md.append("- Look-back: \(lookIn) in, \(lookOut) out; \(passed.map(\.lookSeconds).reduce(0, +) / passed.count) s a figure on average.") }
         md.append("- Writer tokens: \(writerIn) in, \(writerOut) out, over \(figures.map(\.requests).reduce(0, +)) figure requests. Judge: \(judgeCalls.map(\.input).reduce(0, +)) in, \(judgeCalls.map(\.output).reduce(0, +)) out.")
         if !figures.isEmpty { md.append("- Time to write a figure: \(figures.map(\.seconds).reduce(0, +) / figures.count) s on average, longest \(figures.map(\.seconds).max() ?? 0) s.") }
         for book in books {
@@ -441,6 +483,14 @@ struct FigureEval {
                     md.append("\nShip: \(j.ship ? "yes" : "no"). " + Judged.criteria.map { "\($0.0) \(j[keyPath: $0.1].pass ? "✓" : "✗")" }.joined(separator: ", "))
                     for (name, key) in Judged.criteria where !j[keyPath: key].pass { md.append("- \(name): \(j[keyPath: key].why)") }
                     md.append("- Notes: \(j.notes)")
+                }
+                if f.passed {
+                    md.append("\nLook-back, \(f.lookSeconds) s: \(f.found.isEmpty ? "found nothing." : f.found.joined(separator: " "))")
+                    if let p = f.lookedPlayed { md.append("\n" + p.pictures.map { "![\($0)](\($0))" }.joined(separator: " ")) }
+                    if let j = f.lookedJudged {
+                        md.append("\nAfter: ship \(j.ship ? "yes" : "no"). " + Judged.criteria.map { "\($0.0) \(j[keyPath: $0.1].pass ? "✓" : "✗")" }.joined(separator: ", "))
+                        for (name, key) in Judged.criteria where !j[keyPath: key].pass { md.append("- \(name): \(j[keyPath: key].why)") }
+                    }
                 }
             }
         }
