@@ -33,6 +33,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - Show Me figures that Disce writes say the value a question starts from before asking about a change to it, draw
   only the connections the book describes, keep a caption and the drawing on the same moment, write small counts
   as words, and name the book's idea in their lesson without its formulas.
+- Show Me leaves out sections that tour several things side by side, or only name an idea another section
+  explains. When a section builds through several demonstrations to one point, its figure shows that point.
 
 ### Fixed
 - In a two-column PDF, a Show Me mark beside the right column sits in the right margin, not on the left column's
