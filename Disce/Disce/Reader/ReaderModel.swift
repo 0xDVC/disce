@@ -1727,7 +1727,7 @@ final class ReaderModel {
     private var settingsJSON: [String: Any] {
         let c = settings.theme.css(dark: dark)
         return ["layout": settings.layout.rawValue, "size": settings.size, "serif": settings.serif, "lh": settings.lineHeight,
-                "bg": c.bg, "fg": c.fg, "link": c.link,
+                "bg": c.bg, "fg": c.fg, "link": c.link, "dark": dark,
                 "marks": Dictionary(uniqueKeysWithValues: Meaning.allCases.map { m in
                     let (hex, a) = m.ink(settings.theme, dark: dark)
                     return (m.rawValue, "rgba(\(hex >> 16 & 0xFF),\(hex >> 8 & 0xFF),\(hex & 0xFF),\(a))")
