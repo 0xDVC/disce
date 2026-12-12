@@ -297,7 +297,7 @@ actor FigureWriter {
         try? JSONEncoder().encode(saved).write(to: Self.file(folder, book: book), options: .atomic)
     }
 
-    private func plan(_ chunk: Chunk) async throws -> [Pick] {
+    func plan(_ chunk: Chunk) async throws -> [Pick] {
         let data = try await gateway.fill(Gateway.planForm, tier: .ahead, system: FigureKit.planRules, text: "Section: \(chunk.section)\n\n\(chunk.text)")
         return Self.picks(data, in: chunk)
     }
@@ -305,7 +305,7 @@ actor FigureWriter {
     /// A planned figure written, quoted and run: the figure when the check passed, or what the check found. A figure
     /// that fails goes back once with what failed, since most failures are a crowded spot or a long sentence that a
     /// rewrite fixes, and throwing the figure away would waste the long request that wrote it.
-    private func write(_ p: Pick, in chunk: Chunk, level: Int) async throws -> (ShowMe?, [String]) {
+    func write(_ p: Pick, in chunk: Chunk, level: Int) async throws -> (ShowMe?, [String]) {
         let text = """
             Section: \(chunk.section)
             The learner's level: \(level)
