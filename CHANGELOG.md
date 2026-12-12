@@ -29,7 +29,7 @@ Unreleased to the version and date, and copy that section into the update's note
 - Time spent in practice no longer counts as reading the page beneath it.
 
 ### Fixed
-- Closing a book now gives back the memory it used, and Show Me stops writing figures for it, even one it had started.
+- Closing a book now gives back the memory it used, and Show Me stops requesting more figures for it.
 - Turning a page, by swipe, key or click, moves the Contents marker while the new page slides in, not a moment
   after it has stopped.
 - Swiping the library's shelf reaches every book you're reading, including one that joined the shelf after the
