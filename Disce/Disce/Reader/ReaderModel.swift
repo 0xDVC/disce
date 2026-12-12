@@ -279,7 +279,8 @@ final class ReaderModel {
         NotificationCenter.default.addObserver(forName: .disceFigures, object: nil, queue: .main) { [weak self] n in
             let book = n.object as? String
             MainActor.assumeIsolated {
-                guard let self, book == nil || book == self.record.id else { return }
+                // A book whose window has closed writes no more figures.
+                guard let self, !self.closed, book == nil || book == self.record.id else { return }
                 self.showMes = FigureWriter.figures(FigureWriter.shared.folder, book: self.record.id)
                 self.placeShowMarks()
                 self.call("showMe", self.showMeJSON)
