@@ -53,6 +53,8 @@ nonisolated struct BookText {
     let text: NSString
     let blocks: [Int]
     let pages: [PageAt]
+    /// Where each element with an id starts in `text`.
+    var ids: [String: Int] = [:]
 
     struct PageAt {
         let offset: Int
@@ -72,6 +74,7 @@ nonisolated extension EPUBBook {
         var count = 0
         var blocks: [Int] = []
         var pages: [BookText.PageAt] = []
+        var ids: [String: Int] = [:]
         func walk(_ n: XNode) {
             for p in n.parts {
                 switch p {
@@ -82,6 +85,7 @@ nonisolated extension EPUBBook {
                     if c.name == "style" || c.name == "script" { continue }
                     if Self.blockNames.contains(c.name) { blocks.append(count) }
                     let id = c.attr("id") ?? ""
+                    if !id.isEmpty, ids[id] == nil { ids[id] = count }
                     if (c.attr("role") ?? "").contains("doc-pagebreak") || id.hasPrefix("pg_") {
                         pages.append(.init(offset: count, label: c.attr("aria-label") ?? c.attr("title") ?? String(id.dropFirst(3))))
                     }
@@ -90,22 +94,31 @@ nonisolated extension EPUBBook {
             }
         }
         walk(body)
-        return BookText(text: text as NSString, blocks: blocks, pages: pages)
+        return BookText(text: text as NSString, blocks: blocks, pages: pages, ids: ids)
     }
 
-    /// Every non-empty block of the book (or of the spine files in `files`), in reading order, under the chapter its
-    /// file belongs to.
+    /// Every non-empty block of the book (or of the spine files in `files`), in reading order, under the chapter it
+    /// belongs to.
     func passages(_ files: Range<Int>? = nil) -> [Passage] {
         var out: [Passage] = []
         var lastPage: String?
         for s in files?.clamped(to: spine.indices) ?? spine.indices {
             let t = plainText(s)
-            // The entry that opens this file names it; a file with none belongs to the one before.
-            let head = contents.first { !$0.detected && $0.spine == s } ?? contents.last { !$0.detected && $0.spine < s }
+            // The entry that opens this file names it; a file with none belongs to the one before. A book that keeps
+            // several chapters in one file (Project Gutenberg's do) points its contents at their places in it, so a
+            // chapter as high in the contents as the file's first starts where its id is. A section deeper than
+            // that stays in its chapter.
+            let opening = contents.first { !$0.detected && $0.spine == s }
+            let starts = contents.compactMap { e -> (at: Int, entry: ContentsEntry)? in
+                guard !e.detected, e.spine == s, let opening, e.depth <= opening.depth, case .id(let id) = e.target,
+                      let at = t.ids[id] else { return nil }
+                return (at, e)
+            }
             let cuts = [0] + t.blocks + [t.text.length]
             for (a, b) in zip(cuts, cuts.dropFirst()) where b > a {
                 let piece = t.text.substring(with: NSRange(location: a, length: b - a))
                 guard piece.contains(where: { !$0.isWhitespace }) else { continue }
+                let head = starts.last { $0.at <= a }?.entry ?? opening ?? contents.last { !$0.detected && $0.spine < s }
                 out.append(Passage(spine: s, start: a, text: piece, chapter: head?.title ?? title, chapterKey: head?.id ?? -1,
                                    page: t.pages.last { $0.offset <= a }?.label ?? lastPage))
             }
@@ -157,18 +170,20 @@ nonisolated func pdfPassages(_ pdf: PDFDocument, title: String, pages range: Ran
 
 /// The page number printed on each page of a PDF. A PDF that numbers its own pages keeps its numbers.
 /// One that doesn't (its pages are just 1, 2, 3\u{2026}) gets them from the numbers in its running heads and feet,
-/// so \u{201C}p. 396\u{201D} matches the paper book. Pages before page 1, such as the cover, get none.
+/// so \u{201C}p. 396\u{201D} matches the paper book. Pages before page 1, such as the cover, get none. A paper from a
+/// conference's proceedings starts past page 1 (Firecracker starts on 419), so its numbers run ahead of its pages.
 nonisolated func printedPageLabels(_ pdf: PDFDocument) -> [String?] {
     let n = pdf.pageCount
-    let own = (0..<n).map { pdf.page(at: $0)?.label }
-    guard own.indices.allSatisfy({ own[$0] == String($0 + 1) }) else { return own }
+    // Some PDFs label every page with an empty string, which numbers nothing.
+    let own = (0..<n).map { pdf.page(at: $0)?.label.flatMap { $0.isEmpty ? nil : $0 } }
+    guard own.indices.allSatisfy({ own[$0] == nil || own[$0] == String($0 + 1) }) else { return own }
     // Reading 40 pages spread through the book is enough to see the offset, and costs a fraction of reading them all.
     var edges: [Int: String] = [:]
     for i in stride(from: 0, to: n, by: max(1, n / 40)) {
         let lines = (pdf.page(at: i)?.string ?? "").split(whereSeparator: \.isNewline).filter { $0.contains { !$0.isWhitespace } }
         if let first = lines.first, let last = lines.last { edges[i] = first + "\n" + last }
     }
-    guard let offset = printedPageOffset(edges), offset > 0 else { return own }
+    guard let offset = printedPageOffset(edges), offset != 0 else { return own }
     return (0..<n).map { (i: Int) -> String? in
         let printed = i + 1 - offset
         return printed >= 1 ? String(printed) : nil
@@ -196,7 +211,7 @@ nonisolated func printedPageOffset(_ edges: [Int: String]) -> Int? {
 /// while you type, and a word that isn't in the book is searched as the nearest word that is.
 actor SearchIndex {
     /// Bump when passages, tokenizing or the tables change; older saved indexes are then rebuilt on open.
-    nonisolated static let format: Int32 = 3
+    nonisolated static let format: Int32 = 4
 
     private let db: OpaquePointer?
     private let passages: [Passage]

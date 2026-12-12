@@ -40,7 +40,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_ENTITLEMENTS: Disce/Disce.entitlements
-    # The model key and the zero-retention account come from Secrets.xcconfig, which is never committed.
+    # The model keys and the zero-retention account come from Secrets.xcconfig, which is never committed.
     configFiles:
       Debug: Config.xcconfig
       Release: Config.xcconfig
@@ -48,6 +48,7 @@ targets:
       path: Disce/Info.plist
       properties:
         DisceAnthropicKey: $(DISCE_ANTHROPIC_KEY)
+        DisceOpenRouterKey: $(DISCE_OPENROUTER_KEY)
         DisceZeroRetentionOrg: $(DISCE_ZERO_RETENTION_ORG)
         DisceAllowThirtyDayRetention: $(DISCE_ALLOW_30_DAY_RETENTION)
         # Sparkle: where updates are announced, the key their signatures must match, and checks once a day without

@@ -37,6 +37,10 @@ function sheet() {
   /* A footnote kept beside its marker opens in place, as in Books, so the page doesn't read it a second time. */
   aside:is([epub|type~="footnote"],[epub|type~="endnote"],[epub|type~="rearnote"],[epub\\:type~="footnote"],
     [epub\\:type~="endnote"],[role~="doc-footnote"],[role~="doc-endnote"]){display:none!important}
+  ${S.dark ? `/* A book's boxes are drawn for a white page. On a dark one their light fill would sit under light words and
+     their black rules would vanish, so the fill goes and the rules take the words' colour, faintly. */
+  body :not(img,svg,video,.disce-show,.disce-next){background-color:transparent!important;
+    border-color:color-mix(in srgb,${S.fg} 30%,transparent)!important}` : ''}
   body a,body a *{color:inherit!important;text-decoration:none}
   body :is(sup,.en-ref,[role~="doc-noteref"]) a,body a[role~="doc-noteref"],body sup a *{color:${S.link}!important}
   img,svg,video{max-width:100%!important;height:auto;max-height:${paged() ? 'calc(100vh - 2em)' : '80vh'}!important;object-fit:contain;break-inside:avoid}

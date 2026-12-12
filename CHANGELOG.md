@@ -22,13 +22,40 @@ Unreleased to the version and date, and copy that section into the update's note
   work for the mechanism each section is about, a section ahead of you and pitched at how your answers have gone.
   A coral mark eases in beside the passage, and opens the figure in a pane on the right that folds the sidebar away.
   Each figure asks what happens, never for a sum, in a few plain words, and its names stay clear of what they name.
+- Disce can use models through OpenRouter as well as Anthropic: in Settings, pick OpenRouter, add its key, and
+  choose a quick model (Ask, the tutor, the grader) and a careful one (Show Me and questions written ahead) from
+  OpenRouter's own list, searchable and priced, or keep the Claude models it starts with. The list holds only
+  models that keep nothing you send and can fill in Disce's forms. Both keys stay saved, so switching back to
+  Anthropic is one choice.
+- Settings takes effect as you change it, with no Save button, and checks each change at once: a key with both
+  models, a model as you pick it. A row that fails says why, such as a spent usage limit.
 
 ### Changed
 - An empty Highlights & Bookmarks list is quieter: a faint highlighter, one line on how to highlight, and ⌘D shown
   as a key for bookmarking the page, in place of the large title.
 - Time spent in practice no longer counts as reading the page beneath it.
+- Show Me figures look like an Apple app's. The drawing sits on a rounded card with its caption and slider, and
+  its parts are drawn in soft tones without dark outlines. The live number is large with its unit small beside
+  it, the answers are one grouped list with Mac radio buttons, and a green tick or a light bulb leads the verdict.
+- Show Me figures that Disce writes say the value a question starts from before asking about a change to it, draw
+  only the connections the book describes, keep a caption and the drawing on the same moment, write small counts
+  as words, and name the book's idea in their lesson without its formulas.
+- Show Me leaves out sections that tour several things side by side, or only name an idea another section
+  explains. When a section builds through several demonstrations to one point, its figure shows that point.
 
 ### Fixed
+- In a two-column PDF, a Show Me mark beside the right column sits in the right margin, not on the left column's
+  words.
+- Show Me starts writing as soon as a book opens on its cover, not only after the first page turn.
+- A name or number on a Show Me figure moves off the curves and axes it used to sit across, and Disce sends a
+  figure back to be rewritten when there's no clear spot for one.
+- A Show Me figure for a long section is no longer thrown away when it needs its one rewrite: the rewrite used to
+  be refused as too long.
+- A book that keeps several chapters in one file, as Project Gutenberg's do, is read chapter by chapter: search
+  groups its results under the right chapter, and Ask, practice and Show Me work on one chapter at a time, where
+  everything used to fall under its first heading.
+- A paper from a conference's proceedings shows the page numbers printed on it (Firecracker's run from 419) in
+  Contents, search and Show Me, including a PDF that leaves its own page labels empty.
 - Closing a book now gives back the memory it used, and Show Me stops requesting more figures for it.
 - Turning a page, by swipe, key or click, moves the Contents marker while the new page slides in, not a moment
   after it has stopped.
@@ -40,6 +67,15 @@ Unreleased to the version and date, and copy that section into the update's note
 - The library's shelf turns round its band at every speed instead of sliding covers across it, leaves your fingers
   at the speed you threw it, and stops where it is when you catch it mid-turn, with a swipe, a drag, or just
   fingers set on the trackpad. A book's window opened over the shelf no longer has its swipes turn the shelf.
+- After the Mac switches to Dark Mode or the theme changes, turning a PDF page slides in the page in the new
+  colours, in place of a light page that turned dark once it landed. This holds in every open PDF, not only the
+  first to notice the change, and two PDFs open in different themes, such as one on Paper and one on Night, each
+  keep their own: a page turn in one used to draw its pages in the other's colours.
+- Turning onto the last page of a PDF with an odd number of pages, in the two-page layout, no longer quits Disce.
+- In Dark Mode, a book's shaded boxes, such as Thinking in Systems' "Think About This", lose their light fill
+  and keep a faint outline, so their words are readable. Light themes keep the book's own shading.
+- In a running Show Me figure, a caption shows only while the run pauses on its moment and clears when the
+  figure moves on, so it never names a number the drawing has already passed.
 
 ## [0.2] - 2026-12-11
 

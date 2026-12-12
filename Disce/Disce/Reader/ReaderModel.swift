@@ -247,8 +247,8 @@ final class ReaderModel {
             contents = book.contents
             pageLabels = []
         case .pdf:
-            guard let doc = PDFDocument(data: data) else { throw ImportError.damaged }
-            doc.delegate = ThemedPages.shared
+            guard let doc = ThemedDocument(data: data) else { throw ImportError.damaged }
+            doc.delegate = doc
             epub = nil
             pdf = doc
             scheme = nil
@@ -440,17 +440,23 @@ final class ReaderModel {
     @ObservationIgnored private var showLines: [String: PDFSelection] = [:]
 
     /// Puts each mark on the PDF pages in view in the page's own margin, halfway between its edge and the text,
-    /// level with the first line of the sentence where the figure's mechanism starts.
+    /// level with the first line of the sentence where the figure's mechanism starts. A line in a two-column page's
+    /// right column gets its mark in the right margin, so the mark never sits on the left column's words.
     private func placeShowMarks() {
         guard let pdfView, let pdf, !showMes.isEmpty || !showMarks.isEmpty else { return }
         var out: [ShowMark] = []
         for pg in pdfView.visiblePages {
             let i = pdf.index(for: pg)
             for s in showMes where s.spine == i {
-                if showLines[s.id] == nil { showLines[s.id] = Self.selection(s.opens, near: s.offset, on: pg)?.selectionsByLine().first }
+                if showLines[s.id] == nil, let first = Self.selection(s.opens, near: s.offset, on: pg)?.selectionsByLine().first {
+                    // The whole line the sentence starts on, edge to edge of its column, even when it starts mid-line.
+                    let b = first.bounds(for: pg)
+                    showLines[s.id] = pg.selectionForLine(at: CGPoint(x: b.midX, y: b.midY)) ?? first
+                }
                 guard let line = showLines[s.id] else { continue }
                 let r = pdfRect(line), edge = pdfRect(pg.bounds(for: pdfView.displayBox), on: pg)
-                out.append(ShowMark(id: s.id, title: s.title, at: CGPoint(x: (edge.minX + r.minX) / 2, y: r.midY)))
+                let x = r.minX > edge.midX ? (r.maxX + edge.maxX) / 2 : (edge.minX + r.minX) / 2
+                out.append(ShowMark(id: s.id, title: s.title, at: CGPoint(x: x, y: r.midY)))
             }
         }
         if out != showMarks { showMarks = out }
@@ -702,8 +708,9 @@ final class ReaderModel {
         }
     }
 
-    /// The section whose figures were last asked for, so turning pages inside it asks nothing again.
-    @ObservationIgnored private var figureEntry: Int?
+    /// The section whose figures were last asked for, so turning pages inside it asks nothing again. It is `.none`
+    /// until the first ask, so a book opened on its cover, before any section (`currentEntry` nil), still asks.
+    @ObservationIgnored private var figureEntry: Int?? = .none
     /// Goes with this reader's figure requests, so closing the window stops them.
     @ObservationIgnored private let figureReader = FigureWriter.Closing()
 
@@ -835,11 +842,11 @@ final class ReaderModel {
             talks[h.id] = turns
             saveTalks()
             guard let t else { return }
-            let retention = await Gateway.shared.config.retention
+            let config = await Gateway.shared.config
             logEvent(.asked, at: Position(spine: h.spine, offset: h.start), ref: h.id,
                      ["depth": depth.rawValue, "question": q, "answer": t.answer, "quotes": t.cites.map(\.quote),
                       "beyond": t.beyond, "earlier": earlier.map(Gateway.place), "ahead": t.ahead?.chapter ?? "",
-                      "model": Gateway.Tier.live.model, "retention": retention])
+                      "model": config.quick, "retention": config.retention])
         }
     }
 
@@ -1733,7 +1740,7 @@ final class ReaderModel {
     private var settingsJSON: [String: Any] {
         let c = settings.theme.css(dark: dark)
         return ["layout": settings.layout.rawValue, "size": settings.size, "serif": settings.serif, "lh": settings.lineHeight,
-                "bg": c.bg, "fg": c.fg, "link": c.link,
+                "bg": c.bg, "fg": c.fg, "link": c.link, "dark": dark,
                 "marks": Dictionary(uniqueKeysWithValues: Meaning.allCases.map { m in
                     let (hex, a) = m.ink(settings.theme, dark: dark)
                     return (m.rawValue, "rgba(\(hex >> 16 & 0xFF),\(hex >> 8 & 0xFF),\(hex & 0xFF),\(a))")

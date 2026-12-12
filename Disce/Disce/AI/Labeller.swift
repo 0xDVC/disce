@@ -139,7 +139,7 @@ extension Gateway {
                 if var l = Grounding.label(data, passage: passage) {
                     // A first answer has nothing to be closer than.
                     if earlier.isEmpty { l.closer = nil }
-                    return .model(l, model: Tier.live.model, retention: config.retention)
+                    return .model(l, model: config.quick, retention: config.retention)
                 }
                 failed = "reply failed the checks"
             } catch Gateway.Refusal.badReply {

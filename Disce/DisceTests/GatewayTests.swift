@@ -2,23 +2,32 @@ import Foundation
 import Testing
 @testable import Disce
 
-/// Stands in for the network: answers the account check with `org`, and a message with `reply` as the tool's input.
+/// Stands in for the network: answers the account check with `org`, and a message with `reply` as what the model
+/// filled in, in Anthropic's shape or OpenRouter's. With `error`, it refuses every request with that message.
 private actor Fake: Transport {
     let org: String?
     let reply: [String: Any]
+    let error: String?
     private(set) var sent: [URLRequest] = []
 
-    init(org: String?, reply: [String: Any] = [:]) {
+    init(org: String?, reply: [String: Any] = [:], error: String? = nil) {
         self.org = org
         self.reply = reply
+        self.error = error
     }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         sent.append(request)
         let headers = org.map { ["anthropic-organization-id": $0] } ?? [:]
-        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: headers)!
-        let body: Any = request.url!.path == "/v1/models" ? ["data": []]
-            : ["content": [["type": "text", "text": String(decoding: try JSONSerialization.data(withJSONObject: reply), as: UTF8.self)]]]
+        let response = HTTPURLResponse(url: request.url!, statusCode: error == nil ? 200 : 404, httpVersion: nil, headerFields: headers)!
+        let text = String(decoding: try JSONSerialization.data(withJSONObject: reply), as: UTF8.self)
+        let body: Any = if let error { ["error": ["message": error, "code": 404]] } else {
+            switch request.url!.path {
+            case "/v1/models": ["data": []]
+            case "/api/v1/chat/completions": ["choices": [["message": ["role": "assistant", "content": text]]]]
+            default: ["content": [["type": "text", "text": text]]]
+            }
+        }
         return (try JSONSerialization.data(withJSONObject: body), response)
     }
 
@@ -263,6 +272,44 @@ struct GatewayTests {
             try await gateway.fill(Gateway.labelForm, tier: .live, system: "", text: String(repeating: "a", count: Gateway.mostText + 1))
         }
         #expect(await fake.sent.count == before)
+
+        // A figure's script sent back to be fixed is the model's own work, not more of the book: with a long section
+        // it goes through, after the section.
+        let section = String(repeating: "a", count: 11_000), script = String(repeating: "b", count: 7_000)
+        _ = try await gateway.fill(Gateway.labelForm, tier: .ahead, system: "", text: section, own: script)
+        let sent = try json(#require(await fake.lastBody))
+        #expect((sent["messages"] as? [[String: Any]])?.first?["content"] as? String == section + "\n\n" + script)
+    }
+
+    @Test func `through OpenRouter, every request asks for zero retention, carries the form, and goes to the tier's model`() async throws {
+        let f = Fake(org: nil, reply: ["showed": "idea", "missing": "", "quote": "x"])
+        // A zero-retention Anthropic account set beside it must not send the OpenRouter key to Anthropic to be checked.
+        let config = ModelConfig(key: "sk-or-test", zeroRetentionOrg: "org-zdr", provider: .openRouter, quick: "moonshotai/kimi-k3", careful: "")
+        let gateway = Gateway(config: config, transport: f)
+        _ = try await gateway.fill(Gateway.labelForm, tier: .live, system: "Rules.", text: passage)
+        _ = try await gateway.fill(Gateway.labelForm, tier: .ahead, system: "Rules.", text: passage)
+        let sent = await f.sent
+        #expect(sent.map(\.url!.absoluteString) == Array(repeating: "https://openrouter.ai/api/v1/chat/completions", count: 2))
+        #expect(sent.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer sk-or-test" && $0.value(forHTTPHeaderField: "x-api-key") == nil })
+        let bodies = try sent.map { try json(#require($0.httpBody)) }
+        // An empty careful model falls back to Opus, by OpenRouter's name for it.
+        #expect(bodies.map { $0["model"] as? String } == ["moonshotai/kimi-k3", "anthropic/claude-opus-5.5"])
+        for b in bodies {
+            #expect(b["provider"] as? [String: Bool] == ["zdr": true, "require_parameters": true])
+            let format = try #require((b["response_format"] as? [String: Any])?["json_schema"] as? [String: Any])
+            #expect(format["strict"] as? Bool == true)
+            #expect(NSDictionary(dictionary: try #require(format["schema"] as? [String: Any])).isEqual(to: try json(Gateway.labelForm.schema)))
+            let messages = try #require(b["messages"] as? [[String: Any]])
+            #expect(messages.map { $0["role"] as? String } == ["system", "user"])
+            #expect(messages.map { $0["content"] as? String } == ["Rules.", passage])
+        }
+        // A provider that takes the form only as a hint may fence the object; what's inside still counts.
+        #expect(Gateway.object("```json\n{\"a\": 1}\n```") == Data(#"{"a": 1}"#.utf8))
+        #expect(Gateway.object("Sorry, I can't fill that in.") == nil)
+
+        // Settings' check says why a model can't answer, in OpenRouter's words.
+        let why = "No endpoints found matching your data policy (Zero data retention)."
+        #expect(await Gateway(config: config, transport: Fake(org: nil, error: why)).check(.ahead) == why)
     }
 
     // A section as the reader script counts it: the second paragraph starts at 120, and its quote sits after a
@@ -276,6 +323,35 @@ struct GatewayTests {
         Passage(spine: 4, start: 400, text: "24 K Congestion window 16 K 8 K Time Figure 3.53 \u{2666} Additive-increase, multiplicative-decrease",
                 chapter: "3.7 TCP Congestion Control", chapterKey: 9, page: "265"),
     ]
+
+    @Test func `Settings offers only models a zero-retention endpoint serves with forms, at that endpoint's price`() throws {
+        let all = ["max_tokens", "response_format", "structured_outputs", "temperature"]
+        let models = try JSONSerialization.data(withJSONObject: ["data": [
+            ["id": "acme/sage-2", "name": "Acme: Sage 2", "created": 200, "pricing": ["prompt": "0.000001", "completion": "0.000005"]],
+            ["id": "acme/sage-1", "name": "Acme: Sage 1", "created": 100, "pricing": ["prompt": "0.0000002", "completion": "0.000001"]],
+            ["id": "acme/keeper", "name": "Acme: Keeper", "created": 300, "pricing": ["prompt": "0.000001", "completion": "0.000002"]],
+            ["id": "acme/loose", "name": "Acme: Loose", "created": 400, "pricing": ["prompt": "0.000001", "completion": "0.000002"]],
+            ["id": "acme/bare", "name": "Bare", "created": 60, "pricing": ["prompt": "0.000001", "completion": "0.000002"]],
+            ["id": "bolt/one", "name": "Bolt One", "created": 50, "pricing": ["prompt": "0", "completion": "0"]],
+        ]])
+        let zdr = try JSONSerialization.data(withJSONObject: ["data": [
+            // Sage 2's zero-retention endpoints cost more than its headline price, and the cheaper of them is what shows.
+            ["model_id": "acme/sage-2", "supported_parameters": all, "pricing": ["prompt": "0.000003", "completion": "0.000015"]],
+            ["model_id": "acme/sage-2", "supported_parameters": all, "pricing": ["prompt": "0.000002", "completion": "0.00001"]],
+            ["model_id": "acme/sage-1", "supported_parameters": all, "pricing": ["prompt": "0.0000002", "completion": "0.000001"]],
+            // Its only zero-retention endpoint can't hold a reply to a form, so a request would be refused.
+            ["model_id": "acme/loose", "supported_parameters": ["max_tokens", "response_format"], "pricing": ["prompt": "0.000001", "completion": "0.000002"]],
+            ["model_id": "acme/bare", "supported_parameters": all, "pricing": ["prompt": "0.000001", "completion": "0.000002"]],
+            ["model_id": "bolt/one", "supported_parameters": all, "pricing": ["prompt": "0", "completion": "0"]],
+        ]])
+        let list = ModelCatalog.parse(models: models, zeroRetention: zdr)
+        // Keeper has no zero-retention endpoint at all.
+        #expect(list.map(\.id) == ["acme/sage-2", "acme/sage-1", "acme/bare", "bolt/one"])
+        #expect(list.map(\.name) == ["Sage 2", "Sage 1", "Bare", "Bolt One"])
+        // A model OpenRouter names without its maker goes under the maker its ID shares with the others.
+        #expect(list.map(\.maker) == ["Acme", "Acme", "Acme", "Bolt"])
+        #expect(abs(list[0].input - 2) < 1e-9 && abs(list[0].output - 10) < 1e-9)
+    }
 
     @Test func `concepts are written by Opus and kept only when code can place their quote in the book`() async throws {
         let quote = "When a loss is detected, the sender halves its congestion window."

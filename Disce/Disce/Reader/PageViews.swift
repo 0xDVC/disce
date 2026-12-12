@@ -2,6 +2,7 @@ import CoreImage
 import AppKit
 import PDFKit
 import SwiftUI
+import Synchronization
 import WebKit
 
 /// The EPUB page: a web view that only ever shows one spine file, laid out by `readerScript`.
@@ -346,10 +347,14 @@ final class PagedPDFView: PDFView {
     var paged = false
     weak var model: ReaderModel?
 
-    /// The theme's colours on the pages: each page draws itself in them (`ThemedPage`), so a change redraws them.
+    /// The theme's colours on the pages: each page draws itself in its document's (`ThemedDocument`), so a change
+    /// redraws them. The strip's pictures were drawn in the old colours, so they go too, and the next turn would
+    /// otherwise slide in a light page that turns dark as it lands.
     func tint(_ theme: ReaderSettings.Theme, dark: Bool) {
-        guard ThemedPage.look.theme != theme || ThemedPage.look.dark != dark else { return }
-        ThemedPage.look = (theme, dark)
+        guard let doc = document as? ThemedDocument, doc.look.theme != theme || doc.look.dark != dark else { return }
+        doc.look = (theme, dark)
+        drawn = [:]
+        DispatchQueue.main.async { [weak self] in self?.drawAhead() }
         func redraw(_ v: NSView) { v.needsDisplay = true; v.layer?.setNeedsDisplay(); v.subviews.forEach(redraw) }
         redraw(self)
         layoutDocumentView()
@@ -408,7 +413,9 @@ final class PagedPDFView: PDFView {
         guard let doc = document, drawnSize != .zero else { return }
         let shown = firstOfCurrent(), scale = window?.backingScaleFactor ?? 2
         let size = CGSize(width: drawnSize.width / scale, height: drawnSize.height / scale)
-        for f in [shown + perSpread, shown - perSpread] where f >= 0 {
+        // At the last spread there's none after it: a lone last page of a two-page spread would otherwise ask for
+        // the pages from one past the end.
+        for f in [shown + perSpread, shown - perSpread] where f >= 0 && f < doc.pageCount {
             for i in f..<min(f + perSpread, doc.pageCount) where drawn[i] == nil {
                 guard let page = doc.page(at: i) else { continue }
                 // Each page keeps its own shape at the shared height.
@@ -661,11 +668,11 @@ final class PagedPDFView: PDFView {
 /// as printed into a picture at the screen's own resolution, tinted (`Theme.pdfFilters`), and put in its place:
 /// sharp at any size, in every layout, and in the pictures a page turn slides.
 nonisolated final class ThemedPage: PDFPage {
-    nonisolated(unsafe) static var look: (theme: ReaderSettings.Theme, dark: Bool) = (.paper, false)
     private static let images = CIContext()
 
     override func draw(with box: PDFDisplayBox, to context: CGContext) {
-        let filters = Self.look.theme.pdfFilters(dark: Self.look.dark)
+        guard let look = (document as? ThemedDocument)?.look else { return super.draw(with: box, to: context) }
+        let filters = look.theme.pdfFilters(dark: look.dark)
         guard !filters.isEmpty else { return super.draw(with: box, to: context) }
         let clip = context.boundingBoxOfClipPath
         let area = (clip.isNull || clip.isInfinite || clip.width > 1e6 ? bounds(for: box) : clip).integral
@@ -692,7 +699,7 @@ nonisolated final class ThemedPage: PDFPage {
         context.draw(out, in: CGRect(x: area.minX, y: area.minY, width: CGFloat(w) / scale, height: CGFloat(h) / scale))
         // PDFKit lays a highlight on by multiplying, which can't lighten a dark page; there it's screened on instead.
         context.saveGState()
-        context.setBlendMode(Self.look.dark || Self.look.theme == .night ? .screen : .multiply)
+        context.setBlendMode(look.dark || look.theme == .night ? .screen : .multiply)
         for a in annotations where a is MarkAnnotation && a.bounds.intersects(area) {
             context.setFillColor(a.color.cgColor)
             context.fill(a.bounds)
@@ -709,8 +716,18 @@ nonisolated final class MarkAnnotation: PDFAnnotation {
     }
 }
 
-/// Makes every page of a PDF the reader opens a `ThemedPage`.
-nonisolated final class ThemedPages: NSObject, PDFDocumentDelegate {
-    nonisolated(unsafe) static let shared = ThemedPages()
+/// A PDF the reader opens. Its pages are `ThemedPage`s, drawn in the colours of the window showing it: each window
+/// can have its own theme, and with one set of colours for every PDF, a page turn in a Paper window drew its pages
+/// in a Night window's colours. Being its own delegate, it makes its pages itself.
+nonisolated final class ThemedDocument: PDFDocument, PDFDocumentDelegate {
+    typealias Look = (theme: ReaderSettings.Theme, dark: Bool)
+
+    /// PDFKit draws pages on its own threads while the window changes the colours.
+    private let held = Mutex<Look>((.paper, false))
+    var look: Look {
+        get { held.withLock { $0 } }
+        set { held.withLock { $0 = newValue } }
+    }
+
     func classForPage() -> AnyClass { ThemedPage.self }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 import Testing
 @testable import Disce
 
@@ -212,6 +213,62 @@ struct EPUBTests {
         ]
         #expect(printedPageOffset(edges) == 28)
         #expect(printedPageOffset([0: "Cover", 1: "12 Title\nx"]) == nil)
+    }
+
+    @Test func `chapters that share one file each hold their own passages, and a section inside a chapter stays in it`() throws {
+        // As Project Gutenberg builds a book: every chapter in one file, the contents pointing at their places in it.
+        let opf = """
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:title>Candle</dc:title></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+            <item id="all" href="all.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="all"/></spine></package>
+            """
+        let nav = """
+            <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>
+            <li><a href="all.xhtml#pre">Preface</a></li>
+            <li><a href="all.xhtml#l1">Lecture I</a><ol><li><a href="all.xhtml#flame">The Flame</a></li></ol></li>
+            <li><a href="all.xhtml#l2">Lecture II</a></li></ol></nav></body></html>
+            """
+        let all = """
+            <html xmlns="http://www.w3.org/1999/xhtml"><body><p>Title page.</p><h2 id="pre">Preface</h2><p>Why these lectures.</p>
+            <h2 id="l1">Lecture I</h2><p>A candle burns.</p><h3 id="flame">The Flame</h3><p>Its brightness.</p>
+            <h2 id="l2">Lecture II</h2><p>Water from the flame.</p></body></html>
+            """
+        let b = try EPUBBook(data: zip([("mimetype", "application/epub+zip"), ("META-INF/container.xml", container),
+                                        ("OEBPS/package.opf", opf), ("OEBPS/nav.xhtml", nav), ("OEBPS/all.xhtml", all)]))
+        let chapter = Dictionary(b.passages().map { (squash($0.text), $0.chapter) }, uniquingKeysWith: { a, _ in a })
+        #expect(chapter["Title page."] == "Preface")
+        #expect(chapter["Why these lectures."] == "Preface")
+        #expect(chapter["A candle burns."] == "Lecture I")
+        #expect(chapter["Its brightness."] == "Lecture I")
+        #expect(chapter["Water from the flame."] == "Lecture II")
+        // The book's usual shape is untouched: Stocks is a section of chapter two's file, so it stays in A Zoo.
+        #expect(try EPUBBook(data: book()).passages().first { squash($0.text) == "Stocks" }?.chapter == "A Zoo")
+    }
+
+    @Test func `a proceedings paper takes the page numbers printed on it, even when its PDF labels every page empty`() {
+        // Firecracker's PDF: a cover, then pages printed 419 onwards, and an empty string for every page's label.
+        let pages = ["Cover"] + (419...422).map { "Firecracker\nThe text of the page.\nUSENIX Association \($0)" }
+        func stream(_ body: String) -> String { "<< /Length \(body.utf8.count) >>\nstream\n\(body)\nendstream" }
+        var objects = [
+            "<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << >>] >> >>",
+            "<< /Type /Pages /Kids [\(pages.indices.map { "\(4 + 2 * $0) 0 R" }.joined(separator: " "))] /Count \(pages.count) >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>",
+        ]
+        for (i, page) in pages.enumerated() {
+            objects.append("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 600] /Resources << /Font << /F1 3 0 R >> >> /Contents \(5 + 2 * i) 0 R >>")
+            objects.append(stream(page.split(separator: "\n").enumerated().map { k, line in "BT /F1 10 Tf 40 \(560 - k * 240) Td (\(line)) Tj ET" }.joined(separator: "\n")))
+        }
+        var pdf = "%PDF-1.4\n", offsets: [Int] = []
+        for (i, o) in objects.enumerated() {
+            offsets.append(pdf.utf8.count)
+            pdf += "\(i + 1) 0 obj\n\(o)\nendobj\n"
+        }
+        let xref = pdf.utf8.count
+        pdf += "xref\n0 \(objects.count + 1)\n0000000000 65535 f \n" + offsets.map { String(format: "%010ld 00000 n \n", $0) }.joined()
+        pdf += "trailer\n<< /Size \(objects.count + 1) /Root 1 0 R >>\nstartxref\n\(xref)\n%%EOF\n"
+        let doc = PDFDocument(data: Data(pdf.utf8))!
+        #expect(doc.page(at: 1)?.label == "")
+        #expect(Array(printedPageLabels(doc)[1...]) == ["419", "420", "421", "422"])
     }
 
     @Test func `a note marker opens its note, and an ordinary link does not`() throws {
