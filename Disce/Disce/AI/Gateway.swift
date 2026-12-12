@@ -77,12 +77,16 @@ actor Gateway {
     }
 
     /// Asks the model to fill in `form`, and returns what it filled in as JSON for the caller to decode and check.
-    /// `tokens` raises the reply's length for a form that holds a lot, such as a figure's script.
-    func fill(_ form: Form, tier: Tier, system: String, text: String, tokens: Int? = nil) async throws -> Data {
+    /// `tokens` raises the reply's length for a form that holds a lot, such as a figure's script. `cancelled` is asked
+    /// just before the book's text goes out: work for a window that has closed by then sends nothing.
+    func fill(_ form: Form, tier: Tier, system: String, text: String, tokens: Int? = nil,
+              cancelled: @escaping @Sendable () -> Bool = { false }) async throws -> Data {
         // The limit is on the book's text. The system is Disce's own fixed instructions, which for a figure carry the
         // whole figure skill.
         guard text.count <= Self.mostText else { throw Refusal.tooLong(text.count) }
         try await confirm()
+        // The account check can take a while; the window may have closed meanwhile.
+        guard !cancelled() else { throw CancellationError() }
         let head: [String: Any] = [
             "model": tier.model,
             "max_tokens": tokens ?? (tier == .ahead ? 4096 : 1024),
