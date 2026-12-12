@@ -1111,7 +1111,7 @@ struct AskCard: View {
                 .frame(maxWidth: 300, alignment: .trailing)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             if t.failed && !ModelConfig.hasKey {
-                SettingsLink { Text("Add your Anthropic key in Settings to ask the book.") }
+                SettingsLink { Text("Add a key in Settings to ask the book.") }
                     .buttonStyle(.link).font(.system(size: 13)).padding(.top, 10)
             } else if t.failed {
                 Text("Couldn\u{2019}t answer this from the book just now.")

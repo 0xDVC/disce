@@ -354,7 +354,7 @@ actor FigureWriter {
             var saved = Self.load(folder, book: r.book)
             if saved[chunk.key] == nil {
                 guard Self.on, let picks = try? await plan(chunk) else { return }
-                saved[chunk.key] = Saved(picks: picks, model: Gateway.Tier.ahead.model, retention: await gateway.config.retention)
+                saved[chunk.key] = Saved(picks: picks, model: await gateway.config.careful, retention: await gateway.config.retention)
                 store(saved, book: r.book)
             }
             for pick in saved[chunk.key]?.left ?? [] {
