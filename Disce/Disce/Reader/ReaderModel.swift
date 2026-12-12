@@ -704,8 +704,8 @@ final class ReaderModel {
 
     /// The section whose figures were last asked for, so turning pages inside it asks nothing again.
     @ObservationIgnored private var figureEntry: Int?
-    /// This reader's figure requests, so closing the window stops them.
-    @ObservationIgnored private let figureReader = UUID()
+    /// Goes with this reader's figure requests, so closing the window stops them.
+    @ObservationIgnored private let figureReader = FigureWriter.Closing()
 
     /// Show Me figures for the section he's in and the next, once he has turned them on, pitched at his level now.
     private func writeFiguresAhead() {
@@ -1256,8 +1256,8 @@ final class ReaderModel {
     /// The window closed or the app quit.
     func close() {
         guard !closed else { return }
-        let reader = figureReader
-        Task { await FigureWriter.shared.stop(reader: reader) }
+        // At once, not through the writer, which may be busy with this book's work.
+        figureReader.close()
         setActive(false)
         if opened { logEvent(.closed) }
         closed = true
