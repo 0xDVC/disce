@@ -1,25 +1,34 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import Disce
 
-/// Stands in for the network: passes the account check, then answers each message with the next of `replies`, and
-/// tells `onMessage` how many messages have been sent, so a test can close the reader while a request is out.
+/// Stands in for the network: passes the account check, then answers each message with the next of `replies`. It tells
+/// `onCheck` when the account is being checked and `onMessage` how many messages have been sent, so a test can close
+/// the reader while a request is out.
 private actor Scripted: Transport {
     private var replies: [Data]
-    private let onMessage: @Sendable (Int) -> Void
+    private var onMessage: @Sendable (Int) async -> Void
+    private let onCheck: @Sendable () -> Void
     private(set) var messages = 0
 
-    init(_ replies: [Data], onMessage: @escaping @Sendable (Int) -> Void = { _ in }) {
+    init(_ replies: [Data], onCheck: @escaping @Sendable () -> Void = {}, onMessage: @escaping @Sendable (Int) async -> Void = { _ in }) {
         self.replies = replies
+        self.onCheck = onCheck
         self.onMessage = onMessage
     }
+
+    func whenSent(_ hook: @escaping @Sendable (Int) async -> Void) { onMessage = hook }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
                                        headerFields: ["anthropic-organization-id": "org-zdr"])!
-        guard request.url!.path != "/v1/models" else { return (try JSONSerialization.data(withJSONObject: ["data": []]), response) }
+        guard request.url!.path != "/v1/models" else {
+            onCheck()
+            return (try JSONSerialization.data(withJSONObject: ["data": []]), response)
+        }
         messages += 1
-        onMessage(messages)
+        await onMessage(messages)
         let text = String(decoding: replies.isEmpty ? Data("{}".utf8) : replies.removeFirst(), as: UTF8.self)
         return (try JSONSerialization.data(withJSONObject: ["content": [["type": "text", "text": text]]]), response)
     }
@@ -49,10 +58,10 @@ private actor Scripted: Transport {
         return replies.map { try! JSONSerialization.data(withJSONObject: $0) }
     }
 
-    private static func writer(_ transport: Scripted) -> (FigureWriter, URL) {
+    private static func writer(_ transport: Scripted, isOn: @escaping @Sendable () -> Bool = { true }) -> (FigureWriter, URL) {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         let gateway = Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: transport)
-        return (FigureWriter(gateway: gateway, folder: folder, isOn: { true }), folder)
+        return (FigureWriter(gateway: gateway, folder: folder, isOn: isOn), folder)
     }
 
     @Test func `an open reader plans, writes, and rewrites a figure that fails the check`() async throws {
@@ -83,7 +92,7 @@ private actor Scripted: Transport {
     @Test func `closing while a figure is being written sends no rewrite, and leaves the figure to write again`() async throws {
         let reader = FigureWriter.Closing()
         // The window closes once the figure's request is out.
-        let transport = Scripted(Self.replies()) { if $0 == 2 { reader.close() } }
+        let transport = Scripted(Self.replies(), onMessage: { if $0 == 2 { reader.close() } })
         let (writer, folder) = Self.writer(transport)
         await writer.prepare(.init(book: "b", level: 1, reader: reader) { Chunk.cut(Self.section) })
 
@@ -99,5 +108,45 @@ private actor Scripted: Transport {
         reader.close()
         await writer.prepare(.init(book: "b", level: 1, reader: reader) { Chunk.cut(Self.section) })
         #expect(await transport.messages == 0)
+    }
+
+    @Test func `closing while the account is checked sends no book text`() async {
+        let reader = FigureWriter.Closing()
+        let transport = Scripted(Self.replies(), onCheck: { reader.close() })
+        let (writer, folder) = Self.writer(transport)
+        await writer.prepare(.init(book: "b", level: 1, reader: reader) { Chunk.cut(Self.section) })
+
+        #expect(await transport.messages == 0)
+        #expect(FigureWriter.load(folder, book: "b").isEmpty)
+    }
+
+    @Test func `closing and then turning Show Me off while a figure is written still leaves it to write again`() async throws {
+        let reader = FigureWriter.Closing(), on = Mutex(true)
+        let transport = Scripted(Self.replies(), onMessage: { if $0 == 2 { reader.close(); on.withLock { $0 = false } } })
+        let (writer, folder) = Self.writer(transport, isOn: { on.withLock { $0 } })
+        await writer.prepare(.init(book: "b", level: 1, reader: reader) { Chunk.cut(Self.section) })
+
+        #expect(await transport.messages == 2)
+        let saved = try #require(FigureWriter.load(folder, book: "b").values.first)
+        #expect(saved.figures.isEmpty && saved.failed.isEmpty && saved.left.count == 1)
+    }
+
+    @Test func `a request waiting behind one the window closed on never cuts the book`() async {
+        let reader = FigureWriter.Closing(), cuts = Mutex(0)
+        let transport = Scripted(Self.replies())
+        let (writer, _) = Self.writer(transport)
+        // While the first request's plan is out, he reads on (a second request waits behind it), then closes the window.
+        await transport.whenSent { n in
+            guard n == 1 else { return }
+            await writer.prepare(.init(book: "b", level: 1, reader: reader) {
+                cuts.withLock { $0 += 1 }
+                return Chunk.cut(Self.section)
+            })
+            reader.close()
+        }
+        await writer.prepare(.init(book: "b", level: 1, reader: reader) { Chunk.cut(Self.section) })
+
+        #expect(await transport.messages == 1)
+        #expect(cuts.withLock { $0 } == 0)
     }
 }
