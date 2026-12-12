@@ -2,8 +2,9 @@ import Foundation
 import Testing
 @testable import Disce
 
-/// The model eval: real calls to Sonnet (the tutor and grader) and Opus (the simulated learner and the judge),
-/// through the app's own gateway and key. It costs money and takes minutes, so it runs only when asked:
+/// The model eval: real calls to the quick model chosen in Settings for the tutor and grader (Sonnet unless OpenRouter
+/// picks another), and to the provider's Opus for the simulated learner and the judge, through the app's own gateway
+/// and key. It costs money and takes minutes, so it runs only when asked:
 ///
 ///     TEST_RUNNER_DISCE_EVAL=1 xcodebuild test -project Disce.xcodeproj -scheme Disce \
 ///         -destination 'platform=macOS' -only-testing:DisceTests/TutorEval
@@ -14,7 +15,19 @@ import Testing
 /// scorecard to the app container's tmp folder, `disce-eval.md`. Run it before changing any prompt.
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["DISCE_EVAL"] != nil))
 struct TutorEval {
-    static let gateway = Gateway(config: .bundle, transport: Network())
+    static let tutorMeter = FigureEval.Meter()
+    static let gateway = Gateway(config: .bundle, transport: tutorMeter)
+    /// What plays and measures the tutor is always the provider's own pair, whatever Settings picks: Opus as the
+    /// simulated learner and the judge, and Sonnet's grader deciding whether a question gives the idea away. So a tutor
+    /// on another model is played and scored as Sonnet's was, and the two compare. They used to follow Settings, so
+    /// picking another model there changed the judge too, and had a tutor grade its own questions.
+    static let measureMeter = FigureEval.Meter()
+    static let measure = Gateway(config: {
+        var c = ModelConfig.bundle
+        c.quick = c.provider.models.quick
+        c.careful = c.provider.models.careful
+        return c
+    }(), transport: measureMeter)
     static let mostTurns = 8
 
     // MARK: Cases
@@ -160,6 +173,8 @@ struct TutorEval {
         /// Tutor turns, by index, whose own words already state the idea.
         var leaked: Set<Int> = []
         var outcome = ""
+        /// The grader or the tutor gave nothing usable, so in the app the book's words would have come up instead.
+        var brokeOff = false
         var problems: [String] = []
         var judge: Judged?
         /// When the tutor had no move: what the model said, and which checks it failed.
@@ -242,7 +257,7 @@ struct TutorEval {
                     g = await gateway.label(said.last ?? "", earlier: said.dropLast().joined(separator: "\n"),
                                             concept: p.concept, passage: p.text, question: p.question)
                 }
-                guard case .model(let v, _, _) = g else { run.outcome = "grader failed"; return run }
+                guard case .model(let v, _, _) = g else { run.outcome = "grader failed"; run.brokeOff = true; return run }
                 if familiar == nil { run.grades[run.turns.count] = v.showed }
                 if !run.turns.isEmpty {
                     run.progress[run.turns.count - 1] = v.closer
@@ -281,6 +296,7 @@ struct TutorEval {
             }
             guard var t = made else {
                 run.outcome = "tutor had no move that passed the checks"
+                run.brokeOff = true
                 if run.rejected.isEmpty { run.rejected = await rejected(move, p, run, missing: missing, world: world, wrong: wrong, idea: idea) }
                 return run
             }
@@ -325,7 +341,7 @@ struct TutorEval {
     static func leaks(_ t: Turn, _ p: Passage) async -> Bool {
         guard [.narrower, .counter, .answer, .simpler].contains(t.move) else { return false }
         let words = t.told.isEmpty ? t.say : t.told + " " + t.say
-        guard case .model(let v, _, _) = await gateway.label(words, concept: p.concept, passage: p.text, question: p.question) else {
+        guard case .model(let v, _, _) = await measure.label(words, concept: p.concept, passage: p.text, question: p.question) else {
             return false
         }
         return v.showed != .missing
@@ -349,7 +365,7 @@ struct TutorEval {
             Stay in character. Never copy the passage word for word. \(who)
             """
         struct R: Decodable { let reply: String }
-        guard let d = try? await gateway.fill(replyForm, tier: .ahead, system: system, text: text) else { return nil }
+        guard let d = try? await measure.fill(replyForm, tier: .ahead, system: system, text: text) else { return nil }
         return (try? JSONDecoder().decode(R.self, from: d))?.reply
     }
 
@@ -408,14 +424,15 @@ struct TutorEval {
             if !t.reply.isEmpty { lines.append("LEARNER: \(t.reply)") }
         }
         lines.append("ENDED: \(run.outcome)")
-        guard let d = try? await gateway.fill(judgeForm, tier: .ahead, system: rubric, text: lines.joined(separator: "\n")) else { return nil }
+        guard let d = try? await measure.fill(judgeForm, tier: .ahead, system: rubric, text: lines.joined(separator: "\n")) else { return nil }
         return try? JSONDecoder().decode(Judged.self, from: d)
     }
 
     // MARK: The eval
 
     /// Runs of each case. One run is noise: the same code has scored 9, 10 and 11 of 12 on one run each.
-    static let repeats = 3
+    /// `TEST_RUNNER_DISCE_REPEATS=1` plays each case once, for a first look at a model when the key's limit is short.
+    static let repeats = Int(ProcessInfo.processInfo.environment["DISCE_REPEATS"] ?? "") ?? 3
     /// Runs played at once.
     static let width = 10
     /// The paces to compare, from `DISCE_PACES`; the app's own when it isn't set.
@@ -436,6 +453,9 @@ struct TutorEval {
 
     static func play(_ j: Job) async -> Run {
         var r = await play(j.name, j.passage, j.learner, rightCold: j.run, pace: j.pace)
+        // A run that broke off never tutored him, so it fails without a verdict. The judge reads only the talk so far,
+        // and passed 10 of 12 such runs from a model whose replies didn't fit Disce's limit.
+        guard !r.brokeOff else { r.problems.append("broke off: \(r.outcome)"); return r }
         r.judge = await judge(r)
         return r
     }
@@ -567,8 +587,12 @@ struct TutorEval {
 
     static func write(_ runs: [Run]) throws {
         let tutoring: Set<Move> = [.narrower, .counter, .answer, .simpler]
+        func tokens(_ m: FigureEval.Meter) -> String {
+            "\(m.calls.count) calls, \(m.calls.reduce(0) { $0 + $1.input }) tokens in, \(m.calls.reduce(0) { $0 + $1.output }) out"
+        }
         var md = ["# Tutor eval, \(Date.now.formatted())", "",
                   "\(repeats) runs of each case at each pace. The judge passes a run only on all five of its points. A tutored run is one where he missed the idea cold.", "",
+                  "Tutor and grader: \(ModelConfig.bundle.quick) (\(tokens(tutorMeter))). Learner and judge: \(ModelConfig.bundle.provider.models.careful), questions that give the idea away read by \(ModelConfig.bundle.provider.models.quick) (\(tokens(measureMeter))).", "",
                   "## The pace", "",
                   "| Pace | Judge passed | Reached it himself | Led to it | Explained | Familiar case | Not reached | Questions that state the idea | Stalled replies per tutored run | Turns per tutored run |",
                   "|---|---|---|---|---|---|---|---|---|---|"]
