@@ -26,14 +26,14 @@ Choose the shape from the mechanism:
 
 ## The kit
 
-- `assets/figure.css` is the panel: Disce's type (New York serif for the title, the question and the book's sentence; SF for the rest), the reader's five themes (`paper`, `sepia`, `paper-dark`, `sepia-dark`, `night` on `<html data-theme>`, with the values of `ReaderSettings.Theme`), soft-fill choices with a radio dot, capsule buttons, and the drawing's tones. Every colour a figure uses is one of its tokens.
+- `assets/figure.css` is the panel, laid out as an Apple app lays out a card and a form: a New York title; the drawing on a rounded card with its caption and slider; the question as an SF headline; the answers as one grouped list with radio buttons; capsule buttons; the book's sentence as a serif pull quote. It holds the reader's five themes (`paper`, `sepia`, `paper-dark`, `sepia-dark`, `night` on `<html data-theme>`, with the values of `ReaderSettings.Theme`) and the drawing's tones, mixed from the card so parts sit lighter than it in dark themes. Every colour a figure uses is one of its tokens.
 - `assets/figure.js` is the runtime. `DisceFigure.mount(element, figure)` builds the whole panel and runs ask, then run, then done. A figure supplies its model, its drawing and its words; it never builds controls.
 - `assets/check.js` is the check every figure passes before a reader sees it, in Disce and in `scripts/check.sh`: `DisceCheck(script)` runs the figure through every phase, lays it out in the pane at 380 and 760 points, and lists what is wrong.
 - `assets/parts.js` is the parts library, `DisceParts`. Elevation parts, seen from the front and a little above: `laptop`, `router` (the book's puck with crossing arrows), `server`, `linkSwitch`, `box`, `cylinder`, `cable`, `halo`. Plan parts, seen from above: `roadPath`, `carTop`, `kioskTop`, `stopLine`, with `fadeMask` for anything that runs off the stage. `chip` is a value the mechanism carries, such as a key or a header, written in the book's notation (`'SA'` draws S with a subscript A). `bit` is one bit as a tile, which turns over like a card as its `flip` goes from 0 to 1. Each takes a tone: `struct` for the setting, `body` for the subject, `lit` for the one part to watch.
 - `examples/parts.html` shows every part in every tone; open it with `?theme=night` for the dark side.
 - `prompts/plan.md` and `prompts/write.md` are the briefs Disce's model works from when it writes figures for any book as the reader reads. Disce bundles this whole folder: the model writes from this skill, the parts library and the caravan and Diffie-Hellman examples, so a change here changes what it writes. Each example's script is the body of a function of `P` that returns the figure object, the same form the model returns.
 
-When a figure needs an object the library lacks, add it to `parts.js` in the same style (tokens only, a top lighter than the face, a soft shadow, 0.6 to 0.75 px edges) and add it to `parts.html`, so the next figure can use it.
+When a figure needs an object the library lacks, add it to `parts.js` in the same style (tokens only, planes told apart by tone with a top lighter than the face, a soft shadow, and edges only in `--edge` at 0.6 to 0.75 px; values on capsules with no outline) and add it to `parts.html`, so the next figure can use it.
 
 ## The figure object
 
@@ -49,7 +49,7 @@ When a figure needs an object the library lacks, add it to `parts.js` in the sam
 - Stepped: `steps` (`[{ say, ms }]`, step k eases model time from k − 1 to k over `ms`, or `stepMs` for all), so `draw` shows step k's state at `t = k`.
 - `doneT()` and `doneSay()`: the final frame and its caption, recomputed whenever the slider moves.
 - `try: { label, min, max, step, value, out(v), set(v) }`: the one value the reader changes afterwards. Each run resets it to `value`.
-- `meter(t, phase, moving)` and `meterAt(w)`: the one live number, such as the clock, placed in an empty part of the drawing. Show tenths while `moving` and a whole value when stopped. Leave both out when the captions carry the numbers, as in a stepped figure.
+- `meter(t, phase, moving)` and `meterAt(w)`: the one live number, such as the clock, placed in an empty part of the drawing. Write it as a number and then its unit, such as `62 min`: the runtime sets the number large and the unit small beside it. Show tenths while `moving` and a whole value when stopped. Leave both out when the captions carry the numbers, as in a stepped figure.
 - `marks(w, t, phase)`: at most three short names beside parts, such as "First booth" or "Alice", as `{ x, y, text, align, v, a }` in drawing units. `a`, from 0 to 1, fades a mark in and out with its part, as the parity figure's "Parity bit" goes when the line folds into a grid. The runtime moves a mark, or the meter, to the nearest clear spot when where you put it would cover a part, a value or another name, so give each one room beside its part.
 - `draw(w, t, phase)` returns `{ h, svg }`: the whole drawing for model time `t`, as SVG markup built from `DisceParts`.
 
@@ -62,7 +62,7 @@ When a figure needs an object the library lacks, add it to `parts.js` in the sam
 - **Every value gets its own room.** Two values that cover each other, or one that runs off the stage, fail the check.
 - **Position says who has what.** A value sits beside whoever holds it: secrets over their owner, received values beside the receiver, public values in the open away from both. A row of chips with no owner reads as noise.
 - **The drawing is the biggest thing on the panel.** At its design width it stands at least 160 units tall, and the parts the question is about read as objects at a glance. A thin strip of small parts along one line reads as a diagram, not a machine.
-- **Parts stay readable at 400 px wide.** In the narrowest pane the drawing shrinks to 340 points across, and its text must still read there: a value on a chip or tile at least 12 points tall, an axis name at least 9. A figure 560 units wide shrinks to 61%, so its chips stand 20 units tall. When many parts must fit, fold the path instead of shrinking them: the caravan's road is a U, so ten cars queue at each booth.
+- **Parts stay readable at 400 px wide.** In the narrowest pane the drawing shrinks to 348 points across, the card's width, and its text must still read there: a value on a chip or tile at least 12 points tall, an axis name at least 9. A figure 560 units wide shrinks to 62%, so its chips stand 20 units tall. When many parts must fit, fold the path instead of shrinking them: the caravan's road is a U, so ten cars queue at each booth.
 - **Lines land on something.** A road or cable that leaves the stage fades out with `fadeMask`; it never stops in mid-air.
 - **Every colour is a token.** Never type a hex value in a figure. Anything that must stay darker than paint in every theme, such as glass and screens, uses `--deep`.
 
@@ -80,10 +80,10 @@ The reader opens a figure between paragraphs of a book, often with no maths behi
 The runtime already does each of these; don't undo them in a figure.
 
 - One readout. The caption says what the meter would say twice, so the meter carries one number and nothing else.
-- Four type styles: the serif title, serif reading text (the question and the book's sentence), body text, and small text for names and numbers.
+- Five type styles: the serif title, the question as a headline, body text for answers and reasons, the book's sentence in the serif, and small text for names and numbers.
 - A wrong first answer greys out in place, its hint eases in under the choices, and the other two stay open. Only one more pick, because with three choices a third would be forced, not reasoned.
-- Once the question is settled, only the final answer stays, with a filled radio dot. The other choices go, and no choice is ever filled black. Nothing offers to answer again after the verdict, since the answer is on screen; practice asks it again days later, when answering it means remembering it.
-- The verdict is the bold first words of the explanation, not a heading.
+- Once the question is settled, only the final answer stays, its radio button filled in coral. The other choices go. Nothing offers to answer again after the verdict, since the answer is on screen; practice asks it again days later, when answering it means remembering it.
+- The verdict is the bold first words of the explanation after a green tick or a light bulb, not a heading.
 - The slider sits right under the drawing and its caption, because that's what it changes.
 - No say-back box or second question. The figure's one question is its check; saying it back happens in practice, where the answer is kept.
 - One coral button per state: Check, Next, or Continue. Everything else is a quiet capsule or plain text.
