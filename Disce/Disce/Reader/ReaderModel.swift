@@ -704,6 +704,8 @@ final class ReaderModel {
 
     /// The section whose figures were last asked for, so turning pages inside it asks nothing again.
     @ObservationIgnored private var figureEntry: Int?
+    /// This reader's figure requests, so closing the window stops them.
+    @ObservationIgnored private let figureReader = UUID()
 
     /// Show Me figures for the section he's in and the next, once he has turned them on, pitched at his level now.
     private func writeFiguresAhead() {
@@ -714,7 +716,8 @@ final class ReaderModel {
             let d = e.data.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
             return d?["first"] as? Bool == true ? d?["right"] as? Bool : nil
         }
-        let request = FigureWriter.Request(book: record.id, level: FigureWriter.level(book: record.id, answers: log.answers(), picks: picks)) {
+        let request = FigureWriter.Request(book: record.id, level: FigureWriter.level(book: record.id, answers: log.answers(), picks: picks),
+                                           reader: figureReader) {
             let all = make()
             // A PDF place is a page: the section he's in is the last to start on or before it.
             let k = all.lastIndex { c in c.passages.first.map { pdf ? $0.spine <= place.0 : ($0.spine, $0.start) <= place } ?? false } ?? 0
@@ -1253,6 +1256,8 @@ final class ReaderModel {
     /// The window closed or the app quit.
     func close() {
         guard !closed else { return }
+        let reader = figureReader
+        Task { await FigureWriter.shared.stop(reader: reader) }
         setActive(false)
         if opened { logEvent(.closed) }
         closed = true
