@@ -80,12 +80,16 @@ actor Gateway {
     /// `own` follows `text` and holds Disce's own words and the model's earlier work, such as a figure's script sent
     /// back to be fixed. `tokens` raises the reply's length for a form that holds a lot, such as a figure's script.
     /// `images`, PNGs, go before the text: pictures of a figure, for the look-back and the figure eval's judge.
-    func fill(_ form: Form, tier: Tier, system: String, text: String, own: String = "", tokens: Int? = nil, images: [Data] = []) async throws -> Data {
+    /// `cancelled` is asked just before the book's text goes out: work for a window that has closed by then sends nothing.
+    func fill(_ form: Form, tier: Tier, system: String, text: String, own: String = "", tokens: Int? = nil, images: [Data] = [],
+              cancelled: @escaping @Sendable () -> Bool = { false }) async throws -> Data {
         // The limit is on the book's text. The system is Disce's own fixed instructions, which for a figure carry the
         // whole figure skill, and `own` isn't the book's: a figure's script sent back with its section (6,000 characters
         // or so on a section of up to 11,000) went over the limit, so the rewrite of a long section's figure was refused.
         guard text.count <= Self.mostText else { throw Refusal.tooLong(text.count) }
         try await confirm()
+        // The account check can take a while; the window may have closed meanwhile.
+        guard !cancelled() else { throw CancellationError() }
         let words = own.isEmpty ? text : "\(text)\n\n\(own)"
         let model = config.model(tier), most = tokens ?? (tier == .ahead ? 4096 : 1024)
         // A job run ahead reads a whole section with the careful model; it may take minutes, and nobody is waiting. A

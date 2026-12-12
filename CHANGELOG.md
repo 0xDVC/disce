@@ -56,6 +56,7 @@ Unreleased to the version and date, and copy that section into the update's note
   everything used to fall under its first heading.
 - A paper from a conference's proceedings shows the page numbers printed on it (Firecracker's run from 419) in
   Contents, search and Show Me, including a PDF that leaves its own page labels empty.
+- Closing a book now gives back the memory it used, and Show Me stops requesting more figures for it.
 - Turning a page, by swipe, key or click, moves the Contents marker while the new page slides in, not a moment
   after it has stopped.
 - Swiping the library's shelf reaches every book you're reading, including one that joined the shelf after the

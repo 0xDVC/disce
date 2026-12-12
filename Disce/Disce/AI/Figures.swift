@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Synchronization
 import WebKit
 
 /// A Show Me figure: a small working model of the mechanism a section is about, written by the model a section ahead
@@ -274,18 +275,32 @@ actor FigureWriter {
 
     private let gateway: Gateway
     let folder: URL
+    /// Whether Show Me is on: the setting, or a test's own answer.
+    private let isOn: @Sendable () -> Bool
     /// The latest request for each book being written now: a job finishing takes up where he has read to since.
     private var latest: [String: Request] = [:]
     private var running: Set<String> = []
 
-    init(gateway: Gateway, folder: URL) {
+    /// A reader window's word that it has closed. The window sets it the moment it closes, without waiting for the
+    /// writer, so even work the writer is busy with (cutting the book into sections, say) sees it before its next
+    /// request.
+    nonisolated final class Closing: Sendable {
+        private let closed = Mutex(false)
+        var isClosed: Bool { closed.withLock { $0 } }
+        func close() { closed.withLock { $0 = true } }
+    }
+
+    init(gateway: Gateway, folder: URL, isOn: @escaping @Sendable () -> Bool = { FigureWriter.on }) {
         self.gateway = gateway
         self.folder = folder
+        self.isOn = isOn
     }
 
     nonisolated struct Request: Sendable {
         let book: String
         let level: Int
+        /// The reader window asking: once it closes, nothing more is asked for it.
+        let reader: Closing
         /// The sections to write, nearest his place first.
         let chunks: @Sendable () -> [Chunk]
     }
@@ -340,6 +355,7 @@ actor FigureWriter {
     }
 
     func prepare(_ r: Request) async {
+        guard !r.reader.isClosed else { return }
         latest[r.book] = r
         guard !running.contains(r.book) else { return }
         running.insert(r.book)
@@ -348,17 +364,22 @@ actor FigureWriter {
     }
 
     /// Plans each section not planned yet, then writes the picks left, saving after each so its mark appears at once.
-    /// Stops at the first refusal or failed request, since the next would fail the same way, and when he turns it off.
+    /// Stops at the first refusal or failed request, since the next would fail the same way, when he turns it off,
+    /// and when the reader's window closes. A request already sent when it closes is kept.
     private func write(_ r: Request) async {
+        // Cutting the book into sections can mean reading a whole PDF: not for a window that has closed.
+        guard !r.reader.isClosed else { return }
         for chunk in r.chunks() {
             var saved = Self.load(folder, book: r.book)
             if saved[chunk.key] == nil {
-                guard Self.on, let picks = try? await plan(chunk) else { return }
+                guard isOn(), !r.reader.isClosed, let picks = try? await plan(chunk, for: r.reader) else { return }
                 saved[chunk.key] = Saved(picks: picks, model: await gateway.config.careful, retention: await gateway.config.retention)
                 store(saved, book: r.book)
             }
             for pick in saved[chunk.key]?.left ?? [] {
-                guard Self.on, let written = try? await write(pick, in: chunk, level: r.level) else { return }
+                // A figure the window closed on before its rewrite throws, so it is saved neither written nor
+                // failed, and is written when the book is open again.
+                guard isOn(), !r.reader.isClosed, let written = try? await write(pick, in: chunk, level: r.level, for: r.reader) else { return }
                 let (figure, problems) = written
                 saved = Self.load(folder, book: r.book)
                 if let figure { saved[chunk.key]?.figures.append(figure) } else { saved[chunk.key]?.failed[pick.id] = problems }
@@ -373,22 +394,27 @@ actor FigureWriter {
         try? JSONEncoder().encode(saved).write(to: Self.file(folder, book: book), options: .atomic)
     }
 
-    func plan(_ chunk: Chunk) async throws -> [Pick] {
-        let data = try await gateway.fill(Gateway.planForm, tier: .ahead, system: FigureKit.planRules, text: "Section: \(chunk.section)\n\n\(chunk.text)")
+    func plan(_ chunk: Chunk, for reader: Closing = Closing()) async throws -> [Pick] {
+        let data = try await gateway.fill(Gateway.planForm, tier: .ahead, system: FigureKit.planRules, text: "Section: \(chunk.section)\n\n\(chunk.text)",
+                                          cancelled: { reader.isClosed })
         return Self.picks(data, in: chunk)
     }
 
     /// A planned figure written, quoted and run: the figure when the check passed, or what the check found. A figure
     /// that fails goes back once with what failed, since most failures are a crowded spot or a long sentence that a
     /// rewrite fixes, and throwing the figure away would waste the long request that wrote it.
-    func write(_ p: Pick, in chunk: Chunk, level: Int) async throws -> (ShowMe?, [String]) {
+    func write(_ p: Pick, in chunk: Chunk, level: Int, for reader: Closing = Closing()) async throws -> (ShowMe?, [String]) {
         let text = Self.brief(p, in: chunk, level: level)
         struct Filled: Decodable { let title: String; let quote: String; let script: String }
-        var data = try await gateway.fill(Gateway.figureForm, tier: .ahead, system: FigureKit.writeRules, text: text, tokens: Self.tokens)
+        var data = try await gateway.fill(Gateway.figureForm, tier: .ahead, system: FigureKit.writeRules, text: text, tokens: Self.tokens,
+                                          cancelled: { reader.isClosed })
         guard var f = try? JSONDecoder().decode(Filled.self, from: data) else { return (nil, ["The reply wasn't a figure."]) }
         var problems = await FigureCheck.problems(f.script)
         if !problems.isEmpty {
-            guard Self.on else { return (nil, problems) }
+            // The window closed while the figure was being written: no rewrite, and the figure is left to try again,
+            // even if Show Me was turned off too.
+            if reader.isClosed { throw CancellationError() }
+            guard isOn() else { return (nil, problems) }
             let fix = """
                 You wrote this figure for it before:
 
@@ -402,7 +428,8 @@ actor FigureWriter {
 
                 Write the figure again with each of these fixed, keeping what works.
                 """
-            data = try await gateway.fill(Gateway.figureForm, tier: .ahead, system: FigureKit.writeRules, text: text, own: fix, tokens: Self.tokens)
+            data = try await gateway.fill(Gateway.figureForm, tier: .ahead, system: FigureKit.writeRules, text: text, own: fix, tokens: Self.tokens,
+                                          cancelled: { reader.isClosed })
             guard let again = try? JSONDecoder().decode(Filled.self, from: data) else { return (nil, problems) }
             f = again
             problems = await FigureCheck.problems(f.script)
