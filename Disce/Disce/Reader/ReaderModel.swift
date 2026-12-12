@@ -247,8 +247,8 @@ final class ReaderModel {
             contents = book.contents
             pageLabels = []
         case .pdf:
-            guard let doc = PDFDocument(data: data) else { throw ImportError.damaged }
-            doc.delegate = ThemedPages.shared
+            guard let doc = ThemedDocument(data: data) else { throw ImportError.damaged }
+            doc.delegate = doc
             epub = nil
             pdf = doc
             scheme = nil

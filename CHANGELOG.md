@@ -67,7 +67,9 @@ Unreleased to the version and date, and copy that section into the update's note
   at the speed you threw it, and stops where it is when you catch it mid-turn, with a swipe, a drag, or just
   fingers set on the trackpad. A book's window opened over the shelf no longer has its swipes turn the shelf.
 - After the Mac switches to Dark Mode or the theme changes, turning a PDF page slides in the page in the new
-  colours, in place of a light page that turned dark once it landed.
+  colours, in place of a light page that turned dark once it landed. This holds in every open PDF, not only the
+  first to notice the change, and two PDFs open in different themes, such as one on Paper and one on Night, each
+  keep their own: a page turn in one used to draw its pages in the other's colours.
 - Turning onto the last page of a PDF with an odd number of pages, in the two-page layout, no longer quits Disce.
 - In Dark Mode, a book's shaded boxes, such as Thinking in Systems' "Think About This", lose their light fill
   and keep a faint outline, so their words are readable. Light themes keep the book's own shading.
