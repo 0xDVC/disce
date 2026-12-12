@@ -71,11 +71,15 @@
 		const open = () => S.phase === 'ask' || S.phase === 'retry'
 		let sayTimer = 0
 
+		// The caption crossfades to new words. After a quiet stretch, with nothing on it, the words ease in.
 		function say(text) {
 			if (text === S.said) return
 			S.said = text
 			clearTimeout(sayTimer)
-			if (reduce || !caption.textContent) return void (caption.textContent = text)
+			if (reduce || !caption.textContent) {
+				caption.textContent = text
+				return void (text && !reduce && enter(caption))
+			}
 			caption.classList.add('fig-out')
 			sayTimer = setTimeout(() => {
 				caption.textContent = text
@@ -287,6 +291,10 @@
 			if (S.hold && now < S.hold) return schedule()
 			if (S.hold) {
 				S.hold = 0
+				// A held caption tells what is true at that moment, such as how full the tub is. Once the model moves
+				// on it would be telling a moment that's gone, beside a meter that has moved past it, so it goes. The
+				// drawing and the meter carry the run until the next moment or the end.
+				say('')
 				paint()
 			}
 			let t = S.t + dt * f.speed

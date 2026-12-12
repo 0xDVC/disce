@@ -91,7 +91,7 @@ The runtime already does each of these; don't undo them in a figure.
 ## Motion and numbers
 
 - **Everything drawn is a function of model time.** `draw` takes `t` and nothing else changes the picture. The runtime moves `t`, so the motion is the model's.
-- Timed: pick `speed` so a run takes 5 to 12 seconds, hold 1.3 to 2.6 seconds on each moment that matters, and give each hold a caption that states the number. Stepped: 3 to 6 steps, each with one caption sentence that states what happened, with its numbers when the mechanism moves numbers.
+- Timed: pick `speed` so a run takes 5 to 12 seconds, hold 1.3 to 2.6 seconds on each moment that matters, and give each hold a caption that states the number. A held caption shows only while the run holds on its moment, and fades when the model moves on, so write it about that moment. `runSay` shows from the start until the first hold, so it says what happens first. Stepped: 3 to 6 steps, each with one caption sentence that states what happened, with its numbers when the mechanism moves numbers.
 - **Every number on screen comes from the model.** Compute captions and `doneSay` from the same functions `draw` uses, as the caravan's `where()` and the key exchange's `vals()` do. Never type a result into a sentence.
 - **Verify the quote and page against the book file** before using them, and give the printed page, not the PDF's page index. Kurose's 8th edition PDF runs 28 pages ahead of its printed numbers.
 - UI motion belongs to the kit (120 to 260 ms on its ease curve, with a caption crossfade); reduced motion jumps straight to each state.
