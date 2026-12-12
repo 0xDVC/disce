@@ -199,6 +199,8 @@ actor FigureWriter {
 
     private let gateway: Gateway
     let folder: URL
+    /// Whether Show Me is on: the setting, or a test's own answer.
+    private let isOn: @Sendable () -> Bool
     /// The latest request for each book being written now: a job finishing takes up where he has read to since.
     private var latest: [String: Request] = [:]
     private var running: Set<String> = []
@@ -212,9 +214,10 @@ actor FigureWriter {
         func close() { closed.withLock { $0 = true } }
     }
 
-    init(gateway: Gateway, folder: URL) {
+    init(gateway: Gateway, folder: URL, isOn: @escaping @Sendable () -> Bool = { FigureWriter.on }) {
         self.gateway = gateway
         self.folder = folder
+        self.isOn = isOn
     }
 
     nonisolated struct Request: Sendable {
@@ -291,14 +294,14 @@ actor FigureWriter {
         for chunk in r.chunks() {
             var saved = Self.load(folder, book: r.book)
             if saved[chunk.key] == nil {
-                guard Self.on, !r.reader.isClosed, let picks = try? await plan(chunk) else { return }
+                guard isOn(), !r.reader.isClosed, let picks = try? await plan(chunk) else { return }
                 saved[chunk.key] = Saved(picks: picks, model: Gateway.Tier.ahead.model, retention: await gateway.config.retention)
                 store(saved, book: r.book)
             }
             for pick in saved[chunk.key]?.left ?? [] {
                 // A figure the window closed on before its rewrite throws, so it is saved neither written nor
                 // failed, and is written when the book is open again.
-                guard Self.on, !r.reader.isClosed, let written = try? await write(pick, in: chunk, level: r.level, for: r.reader) else { return }
+                guard isOn(), !r.reader.isClosed, let written = try? await write(pick, in: chunk, level: r.level, for: r.reader) else { return }
                 let (figure, problems) = written
                 saved = Self.load(folder, book: r.book)
                 if let figure { saved[chunk.key]?.figures.append(figure) } else { saved[chunk.key]?.failed[pick.id] = problems }
@@ -339,7 +342,7 @@ actor FigureWriter {
         guard var f = try? JSONDecoder().decode(Filled.self, from: data) else { return (nil, ["The reply wasn't a figure."]) }
         var problems = await FigureCheck.problems(f.script)
         if !problems.isEmpty {
-            guard Self.on else { return (nil, problems) }
+            guard isOn() else { return (nil, problems) }
             // The window closed while the figure was being written: no rewrite, and the figure is left to try again.
             if reader.isClosed { throw CancellationError() }
             let fix = """
