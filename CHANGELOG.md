@@ -39,6 +39,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - The library's shelf turns round its band at every speed instead of sliding covers across it, leaves your fingers
   at the speed you threw it, and stops where it is when you catch it mid-turn, with a swipe, a drag, or just
   fingers set on the trackpad. A book's window opened over the shelf no longer has its swipes turn the shelf.
+- In a running Show Me figure, a caption shows only while the run pauses on its moment and clears when the
+  figure moves on, so it never names a number the drawing has already passed.
 
 ## [0.2] - 2026-12-11
 
