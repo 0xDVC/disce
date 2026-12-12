@@ -80,11 +80,14 @@ struct PDFPageView: NSViewRepresentable {
     /// The title bar's height: a scrolling PDF starts below it and passes under it.
     var top: CGFloat = 0
 
-    final class Coordinator { var monitor: Any?; var wheel: Any?; var keys: Any? }
+    final class Coordinator { var monitor: Any?; var wheel: Any?; var keys: Any?; var observers: [NSObjectProtocol] = [] }
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     static func dismantleNSView(_ box: NSView, coordinator: Coordinator) {
         for m in [coordinator.monitor, coordinator.wheel, coordinator.keys].compactMap({ $0 }) { NSEvent.removeMonitor(m) }
+        // The notification center would otherwise keep these blocks, and the book with them, until the app quits.
+        for o in coordinator.observers { NotificationCenter.default.removeObserver(o) }
+        coordinator.observers = []
     }
 
     func makeNSView(context: Context) -> NSView {
@@ -97,17 +100,18 @@ struct PDFPageView: NSViewRepresentable {
         model.pdfView = view
         model.drawPDFMarks()
         if let p = model.record.position, let page = model.pdf?.page(at: p.spine) { view.go(to: page) }
-        NotificationCenter.default.addObserver(forName: .PDFViewPageChanged, object: view, queue: .main) { _ in
-            MainActor.assumeIsolated { model.pdfPageChanged() }
-        }
-        NotificationCenter.default.addObserver(forName: .PDFViewScaleChanged, object: view, queue: .main) { _ in
-            MainActor.assumeIsolated { model.pdfMoved() }
-        }
+        let center = NotificationCenter.default
+        context.coordinator.observers.append(center.addObserver(forName: .PDFViewPageChanged, object: view, queue: .main) { [weak model] _ in
+            MainActor.assumeIsolated { model?.pdfPageChanged() }
+        })
+        context.coordinator.observers.append(center.addObserver(forName: .PDFViewScaleChanged, object: view, queue: .main) { [weak model] _ in
+            MainActor.assumeIsolated { model?.pdfMoved() }
+        })
         if let clip = view.documentView?.enclosingScrollView?.contentView {
             clip.postsBoundsChangedNotifications = true
-            NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { _ in
-                MainActor.assumeIsolated { model.pdfMoved() }
-            }
+            context.coordinator.observers.append(center.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { [weak model] _ in
+                MainActor.assumeIsolated { model?.pdfMoved() }
+            })
         }
         model.pdfPageChanged()
         let hits = HitFrames()

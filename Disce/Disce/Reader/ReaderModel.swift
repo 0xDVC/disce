@@ -279,7 +279,8 @@ final class ReaderModel {
         NotificationCenter.default.addObserver(forName: .disceFigures, object: nil, queue: .main) { [weak self] n in
             let book = n.object as? String
             MainActor.assumeIsolated {
-                guard let self, book == nil || book == self.record.id else { return }
+                // A book whose window has closed writes no more figures.
+                guard let self, !self.closed, book == nil || book == self.record.id else { return }
                 self.showMes = FigureWriter.figures(FigureWriter.shared.folder, book: self.record.id)
                 self.placeShowMarks()
                 self.call("showMe", self.showMeJSON)
@@ -710,6 +711,8 @@ final class ReaderModel {
     /// The section whose figures were last asked for, so turning pages inside it asks nothing again. It is `.none`
     /// until the first ask, so a book opened on its cover, before any section (`currentEntry` nil), still asks.
     @ObservationIgnored private var figureEntry: Int?? = .none
+    /// Goes with this reader's figure requests, so closing the window stops them.
+    @ObservationIgnored private let figureReader = FigureWriter.Closing()
 
     /// Show Me figures for the section he's in and the next, once he has turned them on, pitched at his level now.
     private func writeFiguresAhead() {
@@ -720,7 +723,8 @@ final class ReaderModel {
             let d = e.data.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
             return d?["first"] as? Bool == true ? d?["right"] as? Bool : nil
         }
-        let request = FigureWriter.Request(book: record.id, level: FigureWriter.level(book: record.id, answers: log.answers(), picks: picks)) {
+        let request = FigureWriter.Request(book: record.id, level: FigureWriter.level(book: record.id, answers: log.answers(), picks: picks),
+                                           reader: figureReader) {
             let all = make()
             // A PDF place is a page: the section he's in is the last to start on or before it.
             let k = all.lastIndex { c in c.passages.first.map { pdf ? $0.spine <= place.0 : ($0.spine, $0.start) <= place } ?? false } ?? 0
@@ -1259,6 +1263,8 @@ final class ReaderModel {
     /// The window closed or the app quit.
     func close() {
         guard !closed else { return }
+        // At once, not through the writer, which may be busy with this book's work.
+        figureReader.close()
         setActive(false)
         if opened { logEvent(.closed) }
         closed = true
