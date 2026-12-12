@@ -30,6 +30,9 @@ Unreleased to the version and date, and copy that section into the update's note
 - Show Me figures look like an Apple app's. The drawing sits on a rounded card with its caption and slider, and
   its parts are drawn in soft tones without dark outlines. The live number is large with its unit small beside
   it, the answers are one grouped list with Mac radio buttons, and a green tick or a light bulb leads the verdict.
+- Show Me figures that Disce writes say the value a question starts from before asking about a change to it, draw
+  only the connections the book describes, keep a caption and the drawing on the same moment, write small counts
+  as words, and name the book's idea in their lesson without its formulas.
 
 ### Fixed
 - In a two-column PDF, a Show Me mark beside the right column sits in the right margin, not on the left column's
