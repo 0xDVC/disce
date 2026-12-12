@@ -41,6 +41,7 @@ struct KeySettings: View {
     @AppStorage(ModelConfig.providerKey) private var provider = ModelConfig.Provider.anthropic
     @AppStorage(ModelConfig.quickKey) private var quick = ""
     @AppStorage(ModelConfig.carefulKey) private var careful = ""
+    @AppStorage(ModelConfig.thinkBrieflyKey) private var thinkBriefly = false
     @AppStorage(FigureWriter.key) private var showMe = false
     @State private var key = Keychain.key(ModelConfig.bundle.provider) ?? ""
     @State private var checks: [Row: Check] = [:]
@@ -117,6 +118,13 @@ struct KeySettings: View {
         }
         .onChange(of: quick) { verify(.quick) }
         .onChange(of: careful) { verify(.careful) }
+        // A quick model picked before Disce knew to ask, or one OpenRouter has since changed, is set right once the
+        // list loads.
+        .onChange(of: catalog.model(chosen(.quick))?.thinkBriefly) { _, now in
+            guard let now, now != thinkBriefly else { return }
+            thinkBriefly = now
+            verify(.quick)
+        }
         .onDisappear(perform: saveKey)
         .task(id: provider) { if openRouter { catalog.load() } }
     }
@@ -136,7 +144,12 @@ struct KeySettings: View {
                     }
                     .popover(isPresented: Binding(get: { picking == row }, set: { if !$0 { picking = nil } }), arrowEdge: .bottom) {
                         ModelPicker(chosen: id, catalog: catalog) { picked in
-                            if row == .quick { quick = picked } else { careful = picked }
+                            if row == .quick {
+                                thinkBriefly = catalog.model(picked)?.thinkBriefly ?? false
+                                quick = picked
+                            } else {
+                                careful = picked
+                            }
                             picking = nil
                         }
                     }

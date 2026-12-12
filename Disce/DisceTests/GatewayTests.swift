@@ -302,7 +302,23 @@ struct GatewayTests {
             let messages = try #require(b["messages"] as? [[String: Any]])
             #expect(messages.map { $0["role"] as? String } == ["system", "user"])
             #expect(messages.map { $0["content"] as? String } == ["Rules.", passage])
+            // A setting for how long to think gets the request refused by a model that can't take one.
+            #expect(b["reasoning"] == nil)
         }
+
+        // A quick model that thinks at length is asked to think briefly on live replies, where its thinking would use
+        // up the reply's room; jobs run ahead keep their full judgement.
+        let thinker = Fake(org: nil, reply: ["showed": "idea", "missing": "", "quote": "x"])
+        let brief = Gateway(config: ModelConfig(key: "sk-or-test", zeroRetentionOrg: nil, provider: .openRouter,
+                                                quick: "google/gemini-4-neon", careful: "", thinkBriefly: true), transport: thinker)
+        _ = try await brief.fill(Gateway.labelForm, tier: .live, system: "Rules.", text: passage)
+        _ = try await brief.fill(Gateway.labelForm, tier: .ahead, system: "Rules.", text: passage)
+        let asked = await thinker.sent
+        let thought = try asked.map { try json(#require($0.httpBody)) }
+        #expect(thought.map { $0["reasoning"] as? [String: String] } == [["effort": "low"], nil])
+        // The setting is OpenRouter's; Anthropic's requests never carry it.
+        #expect(!ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr", thinkBriefly: true).thinkBriefly)
+
         // A provider that takes the form only as a hint may fence the object; what's inside still counts.
         #expect(Gateway.object("```json\n{\"a\": 1}\n```") == Data(#"{"a": 1}"#.utf8))
         #expect(Gateway.object("Sorry, I can't fill that in.") == nil)
@@ -325,32 +341,47 @@ struct GatewayTests {
     ]
 
     @Test func `Settings offers only models a zero-retention endpoint serves with forms, at that endpoint's price`() throws {
-        let all = ["max_tokens", "response_format", "structured_outputs", "temperature"]
+        let all = ["max_tokens", "response_format", "structured_outputs", "temperature"], thinks = all + ["reasoning"]
+        // How long each model thinks unless told, as OpenRouter's list says.
+        func thinking(_ mandatory: Bool, on: Bool? = nil, _ effort: String) -> [String: Any] {
+            ["mandatory": mandatory, "default_enabled": on.map { $0 as Any } ?? NSNull(), "supported_efforts": ["high", "medium", "low"],
+             "default_effort": effort]
+        }
         let models = try JSONSerialization.data(withJSONObject: ["data": [
-            ["id": "acme/sage-2", "name": "Acme: Sage 2", "created": 200, "pricing": ["prompt": "0.000001", "completion": "0.000005"]],
-            ["id": "acme/sage-1", "name": "Acme: Sage 1", "created": 100, "pricing": ["prompt": "0.0000002", "completion": "0.000001"]],
+            ["id": "acme/sage-2", "name": "Acme: Sage 2", "created": 200, "pricing": ["prompt": "0.000001", "completion": "0.000005"],
+             "reasoning": thinking(true, "medium")],
+            ["id": "acme/sage-1", "name": "Acme: Sage 1", "created": 100, "pricing": ["prompt": "0.0000002", "completion": "0.000001"],
+             "reasoning": thinking(false, on: true, "low")],
             ["id": "acme/keeper", "name": "Acme: Keeper", "created": 300, "pricing": ["prompt": "0.000001", "completion": "0.000002"]],
             ["id": "acme/loose", "name": "Acme: Loose", "created": 400, "pricing": ["prompt": "0.000001", "completion": "0.000002"]],
-            ["id": "acme/bare", "name": "Bare", "created": 60, "pricing": ["prompt": "0.000001", "completion": "0.000002"]],
-            ["id": "bolt/one", "name": "Bolt One", "created": 50, "pricing": ["prompt": "0", "completion": "0"]],
+            ["id": "acme/bare", "name": "Bare", "created": 60, "pricing": ["prompt": "0.000001", "completion": "0.000002"],
+             "reasoning": thinking(true, "high")],
+            ["id": "anthropic/claude-x", "name": "Anthropic: Claude X", "created": 70, "pricing": ["prompt": "0.000003", "completion": "0.000015"],
+             "reasoning": thinking(true, "high")],
+            ["id": "bolt/one", "name": "Bolt One", "created": 50, "pricing": ["prompt": "0", "completion": "0"],
+             "reasoning": thinking(false, on: false, "medium")],
         ]])
         let zdr = try JSONSerialization.data(withJSONObject: ["data": [
             // Sage 2's zero-retention endpoints cost more than its headline price, and the cheaper of them is what shows.
-            ["model_id": "acme/sage-2", "supported_parameters": all, "pricing": ["prompt": "0.000003", "completion": "0.000015"]],
-            ["model_id": "acme/sage-2", "supported_parameters": all, "pricing": ["prompt": "0.000002", "completion": "0.00001"]],
-            ["model_id": "acme/sage-1", "supported_parameters": all, "pricing": ["prompt": "0.0000002", "completion": "0.000001"]],
+            ["model_id": "acme/sage-2", "supported_parameters": thinks, "pricing": ["prompt": "0.000003", "completion": "0.000015"]],
+            ["model_id": "acme/sage-2", "supported_parameters": thinks, "pricing": ["prompt": "0.000002", "completion": "0.00001"]],
+            ["model_id": "acme/sage-1", "supported_parameters": thinks, "pricing": ["prompt": "0.0000002", "completion": "0.000001"]],
             // Its only zero-retention endpoint can't hold a reply to a form, so a request would be refused.
             ["model_id": "acme/loose", "supported_parameters": ["max_tokens", "response_format"], "pricing": ["prompt": "0.000001", "completion": "0.000002"]],
             ["model_id": "acme/bare", "supported_parameters": all, "pricing": ["prompt": "0.000001", "completion": "0.000002"]],
-            ["model_id": "bolt/one", "supported_parameters": all, "pricing": ["prompt": "0", "completion": "0"]],
+            ["model_id": "anthropic/claude-x", "supported_parameters": thinks, "pricing": ["prompt": "0.000003", "completion": "0.000015"]],
+            ["model_id": "bolt/one", "supported_parameters": thinks, "pricing": ["prompt": "0", "completion": "0"]],
         ]])
         let list = ModelCatalog.parse(models: models, zeroRetention: zdr)
         // Keeper has no zero-retention endpoint at all.
-        #expect(list.map(\.id) == ["acme/sage-2", "acme/sage-1", "acme/bare", "bolt/one"])
-        #expect(list.map(\.name) == ["Sage 2", "Sage 1", "Bare", "Bolt One"])
+        #expect(list.map(\.id) == ["acme/sage-2", "acme/sage-1", "acme/bare", "anthropic/claude-x", "bolt/one"])
+        #expect(list.map(\.name) == ["Sage 2", "Sage 1", "Bare", "Claude X", "Bolt One"])
         // A model OpenRouter names without its maker goes under the maker its ID shares with the others.
-        #expect(list.map(\.maker) == ["Acme", "Acme", "Acme", "Bolt"])
+        #expect(list.map(\.maker) == ["Acme", "Acme", "Acme", "Anthropic", "Bolt"])
         #expect(abs(list[0].input - 2) < 1e-9 && abs(list[0].output - 10) < 1e-9)
+        // Only Sage 2 thinks at length and can be told not to. Sage 1 already thinks briefly, Bare's endpoint would
+        // refuse the setting, Claude decides for itself, and Bolt One doesn't think unless asked.
+        #expect(list.map(\.thinkBriefly) == [true, false, false, false, false])
     }
 
     @Test func `concepts are written by Opus and kept only when code can place their quote in the book`() async throws {
