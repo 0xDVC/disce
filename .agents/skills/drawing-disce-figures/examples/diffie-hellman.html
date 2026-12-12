@@ -11,8 +11,8 @@
 <body>
 <article id="figure"></article>
 <script>
-	{
-		const P = DisceParts
+	// The figure is a function of the parts library P that returns the figure object: the form Disce's model writes.
+	DisceFigure.mount(document.getElementById('figure'), ((P) => {
 		const clamp = (x) => Math.max(0, Math.min(1, x))
 		const ease = (x) => x * x * (3 - 2 * x)
 		const lerp = (a, b, f) => a + (b - a) * f
@@ -44,27 +44,27 @@
 			source: 'Kurose and Ross · Section 8.2.2 · Problem P9',
 			title: 'Diffie-Hellman key exchange',
 			width: 440,
-			prompt: 'Trudy has copied p, g, T<sub>A</sub> and T<sub>B</sub>. What else does she need to work out the key Alice and Bob will share?',
+			prompt: 'Trudy copied every number that crossed the network. What else does she need to work out their key?',
 			choices: [
-				'Nothing more: she can work it out from what she copied',
-				'One of their secret numbers, S<sub>A</sub> or S<sub>B</sub>',
-				'Both secret numbers, S<sub>A</sub> and S<sub>B</sub>',
+				'Nothing more: she can work it out',
+				'Just one of their secret numbers',
+				'Both of their secret numbers',
 			],
 			right: 1,
 			hint: [
-				'Each of them makes the key from the value they received and a number they kept to themselves. Did either of those numbers cross the network?',
+				'Each makes the key from what they received and a number they kept. Did that kept number ever cross the network?',
 				null,
-				'Alice makes the key without ever learning S<sub>B</sub>. How many secret numbers does it take to make it, then?',
+				'Alice makes the key without ever learning Bob’s secret. How many secrets does it take, then?',
 			],
 			why: [
-				'Alice makes the key from T<sub>B</sub> and her own secret, and Bob from T<sub>A</sub> and his. Neither secret crossed the network.',
-				'With S<sub>A</sub> she can do exactly what Alice does, raising T<sub>B</sub> to it mod p; with S<sub>B</sub>, what Bob does.',
-				'One is enough: with S<sub>A</sub> she can do exactly what Alice does, raising T<sub>B</sub> to it mod p.',
+				'Alice makes the key from what Bob sent and her own secret; Bob, from what she sent and his. Neither secret crossed the network.',
+				'With Alice’s secret she can do exactly what Alice does with what Bob sent; with Bob’s, what Bob does.',
+				'One is enough: with Alice’s secret she can do exactly what Alice does with what Bob sent.',
 			],
-			lesson: `The plainest way back from T<sub>A</sub> to a secret is to try exponents until g to that power mod p gives T<sub>A</sub>: with p = ${p}, at most ${p - 2} tries. Real systems use a p over 600 digits long, where every known method, even far cleverer ones than trying them all, is hopelessly slow.`,
+			lesson: 'That’s Diffie-Hellman: a shared session key built from public values, safe because working back to a secret takes far too long at real sizes.',
 			quote: 'Diffie-Hellman is not as versatile as RSA in that it cannot be used to encrypt messages of arbitrary length; it can be used, however, to establish a symmetric session key, which is in turn used to encrypt messages.',
 			page: 624,
-			ask: { t: 3, say: 'Alice and Bob agreed on p and g in the open, then each kept a secret number and sent g to that power, mod p. Trudy copied all four numbers that crossed the network.' },
+			ask: { t: 3, say: 'Alice and Bob each kept a secret and sent a public number. Trudy copied everything sent.' },
 			stepMs: 1500,
 			try: { label: 'Alice’s secret number', min: 1, max: p - 2, step: 1, value: 6, out: (v) => `${v}` },
 
@@ -76,9 +76,9 @@
 				const { sa, ta, tb, sAlice, sBob } = this.vals()
 				return [
 					{ say: `Alice and Bob agree in the open on p = ${p} and g = ${g}. Trudy sees both.`, ms: 900 },
-					{ say: `Alice picks a secret number, ${sa}, and keeps it. She sends ${g}${sup(sa)} mod ${p} = ${ta}, and Trudy copies it on the way.` },
+					{ say: `Alice keeps a secret, ${sa}, and sends ${g}${sup(sa)} mod ${p} = ${ta}. Trudy copies it on the way.` },
 					{ say: `Bob picks his own secret, ${sb}, and sends ${g}${sup(sb)} mod ${p} = ${tb}. Trudy copies that too.` },
-					{ say: `Alice works out ${tb}${sup(sa)} mod ${p} = ${sAlice}, and Bob works out ${ta}${sup(sb)} mod ${p} = ${sBob}. Both have the key ${sAlice}, and it never crossed the network.`, ms: 900 },
+					{ say: `Alice works out ${tb}${sup(sa)} mod ${p} and Bob ${ta}${sup(sb)} mod ${p}: both get ${sAlice}, a key that never crossed.`, ms: 900 },
 				]
 			},
 			doneT: () => 4,
@@ -135,8 +135,8 @@
 			},
 		}
 
-		DisceFigure.mount(document.getElementById('figure'), dh)
-	}
+		return dh
+	})(DisceParts))
 </script>
 </body>
 </html>

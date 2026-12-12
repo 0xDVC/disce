@@ -174,14 +174,19 @@ struct PDFPageView: NSViewRepresentable {
 
 /// The page keys, wherever focus is in the reader window (the page, the Contents list, a toolbar button): ← and →
 /// turn a page in every layout; Space, ↑ ↓ and Page Up/Down turn one in the paged layouts and scroll in Scroll; Esc
-/// closes an open figure. Typing in a field, a held modifier, and the practice space keep their keys.
+/// closes an open figure or the Show Me pane. Typing in a field, a held modifier, the practice space and the Show Me
+/// pane keep their keys.
 func pageKeys(_ model: ReaderModel, in view: NSView) -> Any? {
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view, weak model] e in
         guard let view, let model, let w = view.window, e.window === w, !model.practicing,
               e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
               !(w.firstResponder is NSText) else { return e }
-        // Esc puts away an open figure.
+        // Esc puts away an open figure, then the Show Me pane.
         if e.keyCode == 53, model.figure != nil { model.closeFigure(); return nil }
+        if e.keyCode == 53, model.showing != nil { model.closeShowMe(); return nil }
+        // In the Show Me pane, the arrow keys step through the figure.
+        var v = w.firstResponder as? NSView
+        while let x = v { if x is FigureWeb { return e }; v = x.superview }
         let paged = model.settings.layout != .scroll
         // A list keeps ↑ and ↓ for moving through its rows.
         let list = w.firstResponder is NSTableView
@@ -466,6 +471,7 @@ final class PagedPDFView: PDFView {
         }
         addSubview(view)
         content?.alphaValue = 0
+        model?.sliding = true
         stage = view
         strip = container
         x = 0
@@ -484,6 +490,7 @@ final class PagedPDFView: PDFView {
         stage?.removeFromSuperview()
         stage = nil
         strip = nil
+        model?.sliding = false
         content?.alphaValue = 1
         x = 0
         turn = 0

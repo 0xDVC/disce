@@ -153,7 +153,7 @@ extension Gateway {
         }
         // A long conversation about the passage leaves less room: earlier passages go, furthest back first.
         var text = request()
-        while text.count + Self.askRules.count > Self.mostText, !back.isEmpty {
+        while text.count > Self.mostText, !back.isEmpty {
             back.removeFirst()
             text = request()
         }

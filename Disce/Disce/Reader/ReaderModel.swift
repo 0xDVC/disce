@@ -113,6 +113,13 @@ nonisolated struct PageSelection: Equatable {
 
 struct MarkRef: Identifiable, Hashable { let id: UUID }
 
+/// A Show Me figure's mark on a PDF page, at its centre in the page layer's coordinates.
+struct ShowMark: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let at: CGPoint
+}
+
 /// One open book: where the reader is, what the page should look like, and the marks on it.
 /// EPUB pages render in a WKWebView driven by `readerScript`; PDFs render in PDFKit.
 @Observable
@@ -187,6 +194,15 @@ final class ReaderModel {
     var figureOpen = false
     private(set) var footnoteRect: CGRect = .zero
     var markRect: CGRect = .zero
+    /// The Show Me figures written for this book so far, in reading order.
+    private(set) var showMes: [ShowMe] = []
+    /// The figure open in the pane beside the page.
+    private(set) var showing: ShowMe?
+    /// On a PDF, where each figure on the pages in view has its mark: in the page's own margin, level with the
+    /// sentence where its mechanism starts. (An EPUB page draws its marks in its text.)
+    private(set) var showMarks: [ShowMark] = []
+    /// A swipe is sliding pictures of the pages: marks on the page stay out of the way until it lands.
+    var sliding = false
     /// The last removed highlight, offered back for five seconds.
     private(set) var removed: Highlight?
 
@@ -257,6 +273,18 @@ final class ReaderModel {
         }
         NotificationCenter.default.addObserver(forName: .discePractice, object: record.id, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.startPractice() }
+        }
+        showMes = FigureWriter.figures(FigureWriter.shared.folder, book: record.id)
+        // A figure saved for this book shows its mark; Show Me turned on starts writing from here.
+        NotificationCenter.default.addObserver(forName: .disceFigures, object: nil, queue: .main) { [weak self] n in
+            let book = n.object as? String
+            MainActor.assumeIsolated {
+                guard let self, book == nil || book == self.record.id else { return }
+                self.showMes = FigureWriter.figures(FigureWriter.shared.folder, book: self.record.id)
+                self.placeShowMarks()
+                self.call("showMe", self.showMeJSON)
+                if book == nil { self.figureEntry = nil; self.writeFiguresAhead() }
+            }
         }
         if Practice.pending == record.id { Practice.pending = nil; practicing = true }
         appearanceWatch = NSApp.observe(\.effectiveAppearance) { [weak self] app, _ in
@@ -365,6 +393,68 @@ final class ReaderModel {
         if s == spine { call("goTo", js(.id(note.id))) } else { load(s, .id(note.id)) }
     }
 
+    // MARK: - Show Me
+
+    /// The figures on this EPUB file, for the page to draw their marks after the sentences where they start.
+    private var showMeJSON: [[String: Any]] {
+        pdf != nil ? [] : showMes.filter { $0.spine == spine }.map { ["id": $0.id, "at": $0.offset + $0.length, "title": $0.title] }
+    }
+
+    /// Opens a figure in the pane; its mark clicked again puts it away.
+    func openShowMe(_ id: String) {
+        guard showing?.id != id else { return closeShowMe() }
+        guard let s = showMes.first(where: { $0.id == id }) else { return }
+        selection = nil
+        openMark = nil
+        footnote = nil
+        // The pane narrows the page; when the words reflow, the page they land on is the one with this sentence.
+        if pdf == nil, s.spine == spine { call("hold", s.offset) }
+        showing = s
+    }
+
+    func closeShowMe() { showing = nil }
+
+    /// Each answer to a figure's question goes in the log, where the next figure's level is read from.
+    func figureAnswered(first: Bool, right: Bool) {
+        guard let s = showing else { return }
+        log.add(.figured, book: record.id, at: Position(spine: s.spine, offset: s.offset), ref: s.id,
+                data: ["first": first, "right": right, "level": s.level])
+    }
+
+    /// The figure's page link: the book's sentence, lit where it is.
+    func goToShowMeQuote() {
+        guard let s = showing else { return }
+        go(place: Position(spine: s.quoteSpine, offset: s.quoteOffset), spot: s.quote)
+    }
+
+    /// The figure kit's name for the page's look now.
+    var figureTheme: String {
+        switch settings.theme {
+        case .paper: dark ? "paper-dark" : "paper"
+        case .sepia: dark ? "sepia-dark" : "sepia"
+        case .night: "night"
+        }
+    }
+
+    @ObservationIgnored private var showLines: [String: PDFSelection] = [:]
+
+    /// Puts each mark on the PDF pages in view in the page's own margin, halfway between its edge and the text,
+    /// level with the first line of the sentence where the figure's mechanism starts.
+    private func placeShowMarks() {
+        guard let pdfView, let pdf, !showMes.isEmpty || !showMarks.isEmpty else { return }
+        var out: [ShowMark] = []
+        for pg in pdfView.visiblePages {
+            let i = pdf.index(for: pg)
+            for s in showMes where s.spine == i {
+                if showLines[s.id] == nil { showLines[s.id] = Self.selection(s.opens, near: s.offset, on: pg)?.selectionsByLine().first }
+                guard let line = showLines[s.id] else { continue }
+                let r = pdfRect(line), edge = pdfRect(pg.bounds(for: pdfView.displayBox), on: pg)
+                out.append(ShowMark(id: s.id, title: s.title, at: CGPoint(x: (edge.minX + r.minX) / 2, y: r.midY)))
+            }
+        }
+        if out != showMarks { showMarks = out }
+    }
+
     /// The figure shrinks back into its place on the page, then goes.
     func closeFigure() {
         withAnimation(.spring(duration: 0.3, bounce: 0)) { figureOpen = false } completion: { [weak self] in
@@ -402,6 +492,7 @@ final class ReaderModel {
         moved()
         offerAgain()
         library.setPosition(record.id, Position(spine: page, offset: 0), progress: Double(page + 1) / Double(max(1, pdf.pageCount)))
+        placeShowMarks()
     }
 
     // MARK: - Messages from the page
@@ -417,7 +508,7 @@ final class ReaderModel {
                 }
             }
             var start: [String: Any] = ["settings": settingsJSON, "anchors": anchors, "highlights": marksJSON, "bookmarks": bookmarksJSON,
-                                        "target": js(loadTarget)]
+                                        "showMe": showMeJSON, "target": js(loadTarget)]
             if let loadEntry { start["entry"] = loadEntry }
             call("start", start)
             if let d = entering {
@@ -540,6 +631,8 @@ final class ReaderModel {
             }
             lost.formUnion((m["lost"] as? [String] ?? []).compactMap(UUID.init))
             if !fixes.isEmpty { saveMarks(redraw: false); saveBookmarks() }
+        case "showMe":
+            if let id = m["id"] as? String { openShowMe(id) }
         case "deselect":
             // A click on the page, away from any words or card, puts away whatever was open on it.
             selection = nil
@@ -556,7 +649,7 @@ final class ReaderModel {
     @ObservationIgnored private var chosen: Int?
 
     private func updateCurrentEntry(_ fromPage: Int?) {
-        if let fromPage, fromPage >= 0 { chosen = nil; currentEntry = fromPage; return }
+        if let fromPage, fromPage >= 0 { chosen = nil; currentEntry = fromPage; writeFiguresAhead(); return }
         if let c = chosen, contents.first(where: { $0.id == c })?.spine == spine {
             currentEntry = c
         } else {
@@ -564,14 +657,14 @@ final class ReaderModel {
             currentEntry = contents.last(where: { $0.spine <= spine })?.id
         }
         writeConceptsAhead()
+        writeFiguresAhead()
     }
 
     /// The files whose concepts were last asked for, so turning pages inside them asks nothing again.
     @ObservationIgnored private var conceptFiles: Range<Int>?
 
-    /// Concepts and cold questions for the chapter being read and the next one, written in the background by the
-    /// careful model, nearest his place first. Each section is written once and saved; nothing waits on it.
-    private func writeConceptsAhead() {
+    /// The files of the chapter being read and the next one: what is written ahead of his reading.
+    private func aheadFiles() -> Range<Int>? {
         // Before the first contents entry (the cover), the first chapter is next.
         let i = currentEntry.flatMap { id in contents.firstIndex { $0.id == id } }
         let here = i.flatMap(chapter(at:))
@@ -583,16 +676,22 @@ final class ReaderModel {
         // A book with no numbered chapters (a paper) is written a few files or pages at a time.
         let upper = last.map { $0.end < contents.count ? contents[$0.end].spine : count } ?? from + (epub != nil ? 4 : 30)
         let files = from..<min(count, max(from + 1, upper))
-        guard files != conceptFiles, !files.isEmpty else { return }
+        return files.isEmpty ? nil : files
+    }
+
+    /// Those files cut into sections, read off the main thread when the writer gets to them.
+    private func chunks(_ files: Range<Int>) -> @Sendable () -> [Chunk] {
+        if let epub { return { Chunk.cut(epub.passages(files)) } }
+        let file = library.fileURL(record), title = record.title
+        return { PDFDocument(url: file).map { Chunk.cut(pdfPassages($0, title: title, pages: files)) } ?? [] }
+    }
+
+    /// Concepts and cold questions for the chapter being read and the next one, written in the background by the
+    /// careful model, nearest his place first. Each section is written once and saved; nothing waits on it.
+    private func writeConceptsAhead() {
+        guard let files = aheadFiles(), files != conceptFiles else { return }
         conceptFiles = files
-        let book = record.id, place = (spine, offset)
-        let make: @Sendable () -> [Chunk]
-        if let epub {
-            make = { Chunk.cut(epub.passages(files)) }
-        } else {
-            let file = library.fileURL(record), title = record.title
-            make = { PDFDocument(url: file).map { Chunk.cut(pdfPassages($0, title: title, pages: files)) } ?? [] }
-        }
+        let book = record.id, place = (spine, offset), make = chunks(files)
         Task(priority: .utility) {
             await ConceptWriter.shared.prepare(book: book) {
                 let chunks = make()
@@ -600,6 +699,27 @@ final class ReaderModel {
                 return Array(chunks[k...] + chunks[..<k])
             }
         }
+    }
+
+    /// The section whose figures were last asked for, so turning pages inside it asks nothing again.
+    @ObservationIgnored private var figureEntry: Int?
+
+    /// Show Me figures for the section he's in and the next, once he has turned them on, pitched at his level now.
+    private func writeFiguresAhead() {
+        guard FigureWriter.on, currentEntry != figureEntry, let files = aheadFiles() else { return }
+        figureEntry = currentEntry
+        let pdf = self.pdf != nil, place = (spine, pdf ? 0 : offset), make = chunks(files)
+        let picks = log.events(book: record.id).filter { $0.kind == EventLog.Kind.figured.rawValue }.compactMap { e -> Bool? in
+            let d = e.data.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
+            return d?["first"] as? Bool == true ? d?["right"] as? Bool : nil
+        }
+        let request = FigureWriter.Request(book: record.id, level: FigureWriter.level(book: record.id, answers: log.answers(), picks: picks)) {
+            let all = make()
+            // A PDF place is a page: the section he's in is the last to start on or before it.
+            let k = all.lastIndex { c in c.passages.first.map { pdf ? $0.spine <= place.0 : ($0.spine, $0.start) <= place } ?? false } ?? 0
+            return all.isEmpty ? [] : Array(all[k..<min(all.count, k + FigureWriter.ahead)])
+        }
+        Task(priority: .utility) { await FigureWriter.shared.prepare(request) }
     }
 
     // MARK: - Highlights
@@ -1274,6 +1394,7 @@ final class ReaderModel {
         Practice.pending = nil
         selection = nil
         openMark = nil
+        showing = nil
         practicing = true
     }
 
@@ -1550,6 +1671,7 @@ final class ReaderModel {
         moved()
         if selection != nil { selection = nil }
         if openMark != nil { openMark = nil }
+        placeShowMarks()
     }
 
     func copy(_ text: String, cite: Bool) {
