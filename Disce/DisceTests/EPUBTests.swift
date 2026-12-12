@@ -215,6 +215,36 @@ struct EPUBTests {
         #expect(printedPageOffset([0: "Cover", 1: "12 Title\nx"]) == nil)
     }
 
+    @Test func `chapters that share one file each hold their own passages, and a section inside a chapter stays in it`() throws {
+        // As Project Gutenberg builds a book: every chapter in one file, the contents pointing at their places in it.
+        let opf = """
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:title>Candle</dc:title></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+            <item id="all" href="all.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="all"/></spine></package>
+            """
+        let nav = """
+            <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>
+            <li><a href="all.xhtml#pre">Preface</a></li>
+            <li><a href="all.xhtml#l1">Lecture I</a><ol><li><a href="all.xhtml#flame">The Flame</a></li></ol></li>
+            <li><a href="all.xhtml#l2">Lecture II</a></li></ol></nav></body></html>
+            """
+        let all = """
+            <html xmlns="http://www.w3.org/1999/xhtml"><body><p>Title page.</p><h2 id="pre">Preface</h2><p>Why these lectures.</p>
+            <h2 id="l1">Lecture I</h2><p>A candle burns.</p><h3 id="flame">The Flame</h3><p>Its brightness.</p>
+            <h2 id="l2">Lecture II</h2><p>Water from the flame.</p></body></html>
+            """
+        let b = try EPUBBook(data: zip([("mimetype", "application/epub+zip"), ("META-INF/container.xml", container),
+                                        ("OEBPS/package.opf", opf), ("OEBPS/nav.xhtml", nav), ("OEBPS/all.xhtml", all)]))
+        let chapter = Dictionary(b.passages().map { (squash($0.text), $0.chapter) }, uniquingKeysWith: { a, _ in a })
+        #expect(chapter["Title page."] == "Preface")
+        #expect(chapter["Why these lectures."] == "Preface")
+        #expect(chapter["A candle burns."] == "Lecture I")
+        #expect(chapter["Its brightness."] == "Lecture I")
+        #expect(chapter["Water from the flame."] == "Lecture II")
+        // The book's usual shape is untouched: Stocks is a section of chapter two's file, so it stays in A Zoo.
+        #expect(try EPUBBook(data: book()).passages().first { squash($0.text) == "Stocks" }?.chapter == "A Zoo")
+    }
+
     @Test func `a proceedings paper takes the page numbers printed on it, even when its PDF labels every page empty`() {
         // Firecracker's PDF: a cover, then pages printed 419 onwards, and an empty string for every page's label.
         let pages = ["Cover"] + (419...422).map { "Firecracker\nThe text of the page.\nUSENIX Association \($0)" }
