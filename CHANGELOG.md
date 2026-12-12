@@ -32,6 +32,11 @@ Unreleased to the version and date, and copy that section into the update's note
   it, the answers are one grouped list with Mac radio buttons, and a green tick or a light bulb leads the verdict.
 
 ### Fixed
+- In a two-column PDF, a Show Me mark beside the right column sits in the right margin, not on the left column's
+  words.
+- Show Me starts writing as soon as a book opens on its cover, not only after the first page turn.
+- A paper from a conference's proceedings shows the page numbers printed on it (Firecracker's run from 419) in
+  Contents, search and Show Me, including a PDF that leaves its own page labels empty.
 - Turning a page, by swipe, key or click, moves the Contents marker while the new page slides in, not a moment
   after it has stopped.
 - Swiping the library's shelf reaches every book you're reading, including one that joined the shelf after the
