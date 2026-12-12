@@ -29,6 +29,7 @@ Unreleased to the version and date, and copy that section into the update's note
 - Time spent in practice no longer counts as reading the page beneath it.
 
 ### Fixed
+- Closing a PDF now gives back the memory it used, and Show Me no longer writes figures for books you've closed.
 - Turning a page, by swipe, key or click, moves the Contents marker while the new page slides in, not a moment
   after it has stopped.
 - Swiping the library's shelf reaches every book you're reading, including one that joined the shelf after the
