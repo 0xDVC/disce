@@ -105,7 +105,11 @@ struct ReaderView: View {
             if !closed, columns != .detailOnly { foldedForShowMe = true; withAnimation { columns = .detailOnly } }
             else if closed, foldedForShowMe { foldedForShowMe = false; withAnimation { columns = .all } }
         }
-        .onAppear { Library.shared.opener = { openWindow(value: $0) } }
+        .onAppear {
+            // Only the action: holding the whole view would keep this book open in memory after its window closes.
+            let open = openWindow
+            Library.shared.opener = { open(value: $0) }
+        }
         // Reading time counts only while this window is the one in front.
         .onChange(of: active, initial: true) { model.setActive(active == .key) }
         .onDisappear { model.close() }
