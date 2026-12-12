@@ -113,8 +113,10 @@ struct FigureEval {
         func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
             let (data, response) = try await network.send(request)
             let usage = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["usage"] as? [String: Any]
-            let input = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].compactMap { usage?[$0] as? Int }.reduce(0, +)
-            lock.withLock { log.append(Call(input: input, output: usage?["output_tokens"] as? Int ?? 0)) }
+            // Anthropic splits the input by cache; OpenRouter gives one count, under OpenAI's names.
+            let input = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "prompt_tokens"].compactMap { usage?[$0] as? Int }.reduce(0, +)
+            let output = (usage?["output_tokens"] ?? usage?["completion_tokens"]) as? Int ?? 0
+            lock.withLock { log.append(Call(input: input, output: output)) }
             return (data, response)
         }
 
@@ -124,7 +126,9 @@ struct FigureEval {
     static let out = URL(fileURLWithPath: NSTemporaryDirectory()).appending(path: "disce-figure-eval")
     static let level = Int(ProcessInfo.processInfo.environment["DISCE_FIGURE_LEVEL"] ?? "") ?? 1
     static let judgeMeter = Meter()
-    static let judge = Gateway(config: .bundle, transport: judgeMeter)
+    /// The judge is always the provider's Opus, so a figure written with another model in Settings isn't judged by
+    /// the model that wrote it.
+    static let judge = Gateway(config: { var c = ModelConfig.bundle; c.careful = c.provider.models.careful; return c }(), transport: judgeMeter)
     /// Books run at once; within a book, sections and figures go one at a time, as the app writes them.
     static let width = 4
 

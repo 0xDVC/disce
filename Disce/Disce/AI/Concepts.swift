@@ -107,7 +107,7 @@ actor ConceptWriter {
                 .values.flatMap(\.concepts).map(\.name)
             guard let concepts = try? await write(chunk, known: known) else { return }
             var saved = Self.load(folder, book: book)
-            saved[chunk.key] = Saved(concepts: concepts, model: Gateway.Tier.ahead.model, retention: await gateway.config.retention)
+            saved[chunk.key] = Saved(concepts: concepts, model: await gateway.config.careful, retention: await gateway.config.retention)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try? JSONEncoder().encode(saved).write(to: Self.file(folder, book: book), options: .atomic)
         }

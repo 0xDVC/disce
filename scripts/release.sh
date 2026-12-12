@@ -37,12 +37,14 @@ echo "Archiving Disce $version ($build)"
 xcodebuild archive -quiet -scheme Disce -configuration Release -destination 'generic/platform=macOS' \
   -archivePath $out/Disce.xcarchive -clonedSourcePackagesDirPath $root/build/packages \
   MARKETING_VERSION=$version CURRENT_PROJECT_VERSION=$build \
-  DISCE_ANTHROPIC_KEY= DISCE_ZERO_RETENTION_ORG= DISCE_ALLOW_30_DAY_RETENTION=YES \
+  DISCE_ANTHROPIC_KEY= DISCE_OPENROUTER_KEY= DISCE_ZERO_RETENTION_ORG= DISCE_ALLOW_30_DAY_RETENTION=YES \
   $signing "${@:3}"
 
 app=$out/Disce.xcarchive/Products/Applications/Disce.app
-key=$(/usr/libexec/PlistBuddy -c 'Print :DisceAnthropicKey' $app/Contents/Info.plist 2>/dev/null || true)
-[[ -z $key ]] || { echo "Stopped: the app has an Anthropic key built in." >&2; exit 1; }
+for name in DisceAnthropicKey DisceOpenRouterKey; do
+  key=$(/usr/libexec/PlistBuddy -c "Print :$name" $app/Contents/Info.plist 2>/dev/null || true)
+  [[ -z $key ]] || { echo "Stopped: the app has a model key built in ($name)." >&2; exit 1; }
+done
 codesign --verify --strict $app
 
 echo "Making $dmg"

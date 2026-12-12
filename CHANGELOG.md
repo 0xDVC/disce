@@ -22,6 +22,13 @@ Unreleased to the version and date, and copy that section into the update's note
   work for the mechanism each section is about, a section ahead of you and pitched at how your answers have gone.
   A coral mark eases in beside the passage, and opens the figure in a pane on the right that folds the sidebar away.
   Each figure asks what happens, never for a sum, in a few plain words, and its names stay clear of what they name.
+- Disce can use models through OpenRouter as well as Anthropic: in Settings, pick OpenRouter, add its key, and
+  choose a quick model (Ask, the tutor, the grader) and a careful one (Show Me and questions written ahead) from
+  OpenRouter's own list, searchable and priced, or keep the Claude models it starts with. The list holds only
+  models that keep nothing you send and can fill in Disce's forms. Both keys stay saved, so switching back to
+  Anthropic is one choice.
+- Settings takes effect as you change it, with no Save button, and checks each change at once: a key with both
+  models, a model as you pick it. A row that fails says why, such as a spent usage limit.
 
 ### Changed
 - An empty Highlights & Bookmarks list is quieter: a faint highlighter, one line on how to highlight, and ⌘D shown
