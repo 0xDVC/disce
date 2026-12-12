@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import WebKit
 
@@ -23,7 +24,7 @@ nonisolated struct ShowMe: Codable, Hashable, Sendable, Identifiable {
     /// How hard its question was pitched: 0 new, 1 has the idea, 2 has the book's terms.
     let level: Int
     /// The body of a function of the parts library that returns the figure object `DisceFigure.mount` runs.
-    let script: String
+    var script: String
 }
 
 /// The figure kit, the figure skill and its hand-made figures, bundled from `.agents/skills/drawing-disce-figures`:
@@ -50,6 +51,7 @@ nonisolated enum FigureKit {
     }
 
     static let planRules = read("prompts/plan.md")
+    static let lookRules = read("prompts/look.md")
 
     /// What the model writes a figure with: its brief, the skill without its front matter and its checking steps
     /// (Disce checks the figure itself), the parts library, and a timed and a stepped figure to copy the form of.
@@ -174,6 +176,80 @@ final class FigureCheck: NSObject, WKNavigationDelegate {
         init(_ c: CheckedContinuation<[String], Never>) { self.c = c }
         func resume(_ v: [String]) { c?.resume(returning: v); c = nil }
     }
+}
+
+/// A figure as a reader sees it at its question and at its end, for the look-back to hold its captions against. It's
+/// drawn in a web view with no window, which gets no animation frames, so the page plays as it does with Reduce Motion
+/// on: the answer runs straight to the end, each step lands at once, and nothing fades in.
+@MainActor
+final class FigureShots: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    nonisolated struct Shots: Sendable {
+        let ask: String
+        /// The captions in between: the run's own and each moment it holds on, or each step's.
+        let run: [String]
+        let done: String
+        /// PNGs at the question and at the end.
+        let pictures: [Data]
+    }
+
+    private static let still = """
+        const media = window.matchMedia.bind(window)
+        window.matchMedia = (q) => q.includes('prefers-reduced-motion')
+            ? { matches: true, media: q, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }
+            : media(q)
+        document.addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'),
+            { textContent: '*, *::before, *::after { animation: none !important; transition: none !important; }' })))
+        """
+
+    private var loaded: CheckedContinuation<Void, Never>?
+
+    static func take(_ s: ShowMe) async -> Shots? {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let shots = FigureShots()
+        config.userContentController.add(shots, name: "showMe")
+        config.userContentController.addUserScript(WKUserScript(source: still, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // The pane's width, and short, so each picture is as tall as the panel and no taller.
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 440, height: 300), configuration: config)
+        web.navigationDelegate = shots
+        await withCheckedContinuation { c in
+            shots.loaded = c
+            web.loadHTMLString(FigureKit.page(s, theme: "paper"), baseURL: nil)
+        }
+        struct Asked: Decodable { let ask: String; let run: [String]; let right: Int }
+        let read = """
+            const f = (new Function('P', script))(DisceParts)
+            return JSON.stringify({ ask: document.querySelector('.fig-caption')?.innerText.trim() ?? '', right: f.right,
+              run: (Array.isArray(f.steps) ? f.steps.map((s) => s.say) : [f.runSay, ...f.holds.map((h) => h.say)]).filter((s) => s) })
+            """
+        let play = """
+            const q = (s) => document.querySelector(s)
+            q(`.fig-choice[data-i="${right}"]`).click()
+            q('[data-act=check]').click()
+            for (let i = 0; i < 12 && !q('[data-act=continue]'); i++) q('[data-act=next]')?.click()
+            return q('.fig-caption')?.innerText.trim() ?? ''
+            """
+        guard let json = try? await web.callAsyncJavaScript(read, arguments: ["script": s.script], contentWorld: .page) as? String,
+              let asked = try? JSONDecoder().decode(Asked.self, from: Data(json.utf8)),
+              let first = await picture(web),
+              let done = try? await web.callAsyncJavaScript(play, arguments: ["right": asked.right], contentWorld: .page) as? String,
+              let last = await picture(web)
+        else { return nil }
+        return Shots(ask: asked.ask, run: asked.run, done: done, pictures: [first, last])
+    }
+
+    /// The whole panel, however tall it has grown.
+    private static func picture(_ web: WKWebView) async -> Data? {
+        let h = (try? await web.evaluateJavaScript("document.documentElement.scrollHeight")) as? Double ?? 300
+        web.frame.size.height = h
+        try? await Task.sleep(for: .milliseconds(200))
+        let image = try? await web.takeSnapshot(configuration: nil)
+        return image?.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))?.representation(using: .png, properties: [:])
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded?.resume(); loaded = nil }
+    /// The page tells its host about each answer; nobody here needs them.
+    func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {}
 }
 
 extension Notification.Name {
@@ -349,6 +425,39 @@ actor FigureWriter {
                        section: chunk.section, level: level, script: f.script), [])
     }
 
+    /// The look-back. The writer lays a figure out by its numbers without seeing it, and its captions are where that
+    /// shows: in the eval of 12 Dec, a caption named a count or state its picture didn't show in 6 of 24 figures. So
+    /// once a figure has passed the check, the writer gets two pictures of it, at the question and at the end, with
+    /// the captions, and fixes what disagrees. A fix that fails the check is dropped and the figure kept as it was.
+    /// Returns the figure to keep and what the writer found. Only the figure eval runs it for now, judging each figure
+    /// before and after: it goes into `write(_ r:)` once a full run shows it pays for its cost, about 45% more per
+    /// figure (12 Dec, cut short at 10 figures: real fixes in 3, none made worse, one more the judge would ship).
+    func lookBack(_ show: ShowMe, _ p: Pick, in chunk: Chunk, level: Int) async -> (ShowMe, [String]) {
+        guard Self.on, let shots = await FigureShots.take(show) else { return (show, []) }
+        let own = """
+            You wrote this figure for it:
+
+            ```js
+            \(show.script)
+            ```
+
+            The caption with the first picture, at the question: \(shots.ask)
+            The run's captions, in order: \(shots.run.enumerated().map { "\($0 + 1). \($1)" }.joined(separator: "  "))
+            The caption with the second picture, at the end: \(shots.done)
+
+            \(FigureKit.lookRules)
+            """
+        struct Looked: Decodable { let mismatches: [String]; let script: String }
+        guard let data = try? await gateway.fill(Gateway.lookForm, tier: .ahead, system: FigureKit.writeRules, text: Self.brief(p, in: chunk, level: level),
+                                                  own: own, tokens: Self.tokens, images: shots.pictures),
+              let looked = try? JSONDecoder().decode(Looked.self, from: data)
+        else { return (show, []) }
+        guard !looked.mismatches.isEmpty, !looked.script.isEmpty, await FigureCheck.problems(looked.script).isEmpty else { return (show, looked.mismatches) }
+        var fixed = show
+        fixed.script = looked.script
+        return (fixed, looked.mismatches)
+    }
+
     /// What a figure is written from: the pick, the learner's level and the section.
     nonisolated static func brief(_ p: Pick, in chunk: Chunk, level: Int) -> String {
         """
@@ -408,5 +517,14 @@ extension Gateway {
            "title": {"type": "string", "description": "The figure's title, at most five words."},
            "quote": {"type": "string", "description": "The one sentence from the passage the figure shows at work, copied exactly."},
            "script": {"type": "string", "description": "The body of a function of P that returns the figure object."}}}
+        """.utf8))
+
+    nonisolated static let lookForm = Form(name: "look", description: "What disagrees in a figure's pictures, and the figure fixed.", schema: Data("""
+        {"type": "object", "required": ["pictures", "walk", "mismatches", "script"], "additionalProperties": false,
+         "properties": {
+           "pictures": {"type": "string", "description": "What each picture shows, part by part."},
+           "walk": {"type": "string", "description": "The run caption by caption, from the first picture to the second."},
+           "mismatches": {"type": "array", "items": {"type": "string"}, "description": "Each caption that disagrees with its picture, or label that is covered, in one sentence."},
+           "script": {"type": "string", "description": "The whole script with each mismatch fixed, or empty when there are none."}}}
         """.utf8))
 }

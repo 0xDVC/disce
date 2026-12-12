@@ -79,7 +79,7 @@ actor Gateway {
     /// Asks the model to fill in `form`, and returns what it filled in as JSON for the caller to decode and check.
     /// `own` follows `text` and holds Disce's own words and the model's earlier work, such as a figure's script sent
     /// back to be fixed. `tokens` raises the reply's length for a form that holds a lot, such as a figure's script.
-    /// `images`, PNGs, go before the text: the figure eval's judge looks at the figures it grades.
+    /// `images`, PNGs, go before the text: pictures of a figure, for the look-back and the figure eval's judge.
     func fill(_ form: Form, tier: Tier, system: String, text: String, own: String = "", tokens: Int? = nil, images: [Data] = []) async throws -> Data {
         // The limit is on the book's text. The system is Disce's own fixed instructions, which for a figure carry the
         // whole figure skill, and `own` isn't the book's: a figure's script sent back with its section (6,000 characters
