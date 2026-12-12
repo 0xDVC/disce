@@ -38,6 +38,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - In a two-column PDF, a Show Me mark beside the right column sits in the right margin, not on the left column's
   words.
 - Show Me starts writing as soon as a book opens on its cover, not only after the first page turn.
+- A name or number on a Show Me figure moves off the curves and axes it used to sit across, and Disce sends a
+  figure back to be rewritten when there's no clear spot for one.
 - A paper from a conference's proceedings shows the page numbers printed on it (Firecracker's run from 419) in
   Contents, search and Show Me, including a PDF that leaves its own page labels empty.
 - Turning a page, by swipe, key or click, moves the Contents marker while the new page slides in, not a moment

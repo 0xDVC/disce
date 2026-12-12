@@ -172,6 +172,8 @@
 					const hit = [...values, ...placed.slice(0, i)].find((s) => DisceFigure.overlap(p, s))
 					const off = p.x < 0 || p.x + p.w > W || p.y < -8 || p.y + p.h > H + 8
 					if (hit || off) tell(`There's no clear spot for ${quote(p.text)} near ${at(p, k)}: it ${hit ? `covers ${quote(hit.text)}` : 'runs off the drawing'} at ${where}. Leave room around the point it names.`)
+					// A line through a few points of a name can be read past; one run through its letters can't.
+					else if (p.lined >= 4) tell(`${quote(p.text)} sits on a line of the drawing near ${at(p, k)} at ${where}, with no clear spot within reach. Put it where no curve, axis or cable runs, beside the part it names.`)
 				})
 			}
 			root.remove()

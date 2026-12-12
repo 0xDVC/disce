@@ -45,6 +45,28 @@
 		return out
 	}
 
+	// The lines a name or the meter must not sit on, such as a plotted curve, an axis or a cable, as points every few
+	// pixels along each, in the stage's pixels. Text across a line can't be read, though the line itself covers
+	// nothing. A line inside a small part is the part's own detail, and the part is already solid.
+	function linesIn(svg, o, W, H) {
+		const out = []
+		for (const el of svg.querySelectorAll('path, line, polyline')) {
+			if (el.closest('defs, mask, clipPath, pattern, marker')) continue
+			const host = el.closest('g[filter]')?.getBoundingClientRect()
+			if (host && host.width <= W * 0.5 && host.height <= H * 0.6) continue
+			const cs = getComputedStyle(el)
+			if (cs.fill !== 'none' || cs.stroke === 'none' || +cs.strokeOpacity === 0 || +cs.opacity === 0) continue
+			const m = el.getScreenCTM(), len = el.getTotalLength()
+			if (!m || !(len > 0)) continue
+			const n = Math.min(400, Math.ceil((len * Math.hypot(m.a, m.b)) / 3))
+			for (let i = 0; i <= n; i++) {
+				const p = el.getPointAtLength((len * i) / n), q = new DOMPoint(p.x, p.y).matrixTransform(m)
+				out.push({ x: q.x - o.left, y: q.y - o.top })
+			}
+		}
+		return out
+	}
+
 	// The symbols that lead a verdict, drawn as SF Symbols draws checkmark.circle.fill and lightbulb.
 	const SYM = {
 		right: `<svg class="fig-sym" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9.5" fill="var(--right)"/><path d="M5.9 10.3l2.7 2.7 5.5-5.9" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
@@ -131,14 +153,17 @@
 		}
 
 		// The meter and the marks are text laid over the drawing at the points the figure gives, worked out from its
-		// numbers by a model that can't see it. Where a spot covers a value, a part or another name, or runs off the
-		// stage, the text moves to the nearest clear spot around the same point, first away from its part. It keeps a
-		// spot it moved to while that stays clear, so a name beside a moving part doesn't flick between two places.
+		// numbers by a model that can't see it. Where a spot covers a value, a part, a line or another name, or runs off
+		// the stage, the text moves to the nearest clear spot around the same point, first away from its part. It keeps
+		// a spot it moved to while that stays clear, so a name beside a moving part doesn't flick between two places.
 		const spots = new Map()
 		const STEPS = [4, 8, 12, 18, 26, 36, 48, 64]
+		// What each point of a line under the text costs, against a part's covered area in square pixels: a line run
+		// through a name costs about what half the name on a part does.
+		const LINE = 30
 		function settle(items, W, H, k) {
 			const o = svg.getBoundingClientRect()
-			const solids = solidsIn(svg, o, W, H)
+			const solids = solidsIn(svg, o, W, H), lines = linesIn(svg, o, W, H)
 			// Every size is read before anything moves, so the page lays out once.
 			const sized = items.map((it) => ({ ...it, w: it.el.offsetWidth, h: it.el.offsetHeight }))
 			const taken = solids.slice(), placed = []
@@ -148,7 +173,10 @@
 				const dirs = [away, [0, -1], [0, 1], [-1, 0], [1, 0], [-0.7, -0.7], [0.7, -0.7], [-0.7, 0.7], [0.7, 0.7]]
 				const at = (d) => ({ ...base, x: base.x + d[0], y: base.y + d[1] })
 				const inside = (r) => r.x >= 0 && r.x + r.w <= W && r.y >= -8 && r.y + r.h <= H + 8
-				const cover = (r) => taken.reduce((a, s) => a + overlap(r, s), 0) + (inside(r) ? 0 : 1e6)
+				// Only the points within reach of the furthest spot tried, and inside the text's ink, not its line gap.
+				const near = lines.filter((p) => Math.abs(p.x - base.x - base.w / 2) < base.w / 2 + 70 && Math.abs(p.y - base.y - base.h / 2) < base.h / 2 + 70)
+				const crossed = (r) => near.reduce((a, p) => a + (p.x > r.x + 1 && p.x < r.x + r.w - 1 && p.y > r.y + 2 && p.y < r.y + r.h - 2), 0)
+				const cover = (r) => taken.reduce((a, s) => a + overlap(r, s), 0) + LINE * crossed(r) + (inside(r) ? 0 : 1e6)
 				const last = spots.get(it.key)
 				let shift = [0, 0], best = cover(base)
 				if (best > 0 && last && cover(at(last)) === 0) (shift = last), (best = 0)
@@ -163,7 +191,7 @@
 				spots.set(it.key, shift)
 				const r = at(shift)
 				taken.push(r)
-				placed.push({ text: it.el.textContent, ...r, crowded: best > 0 })
+				placed.push({ text: it.el.textContent, ...r, crowded: best > 0, lined: crossed(r) })
 				Object.assign(it.el.style, { left: `${r.x}px`, top: `${r.y}px` })
 			}
 			return { W, H, k, solids, placed }
