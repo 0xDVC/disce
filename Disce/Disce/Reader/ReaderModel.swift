@@ -439,17 +439,23 @@ final class ReaderModel {
     @ObservationIgnored private var showLines: [String: PDFSelection] = [:]
 
     /// Puts each mark on the PDF pages in view in the page's own margin, halfway between its edge and the text,
-    /// level with the first line of the sentence where the figure's mechanism starts.
+    /// level with the first line of the sentence where the figure's mechanism starts. A line in a two-column page's
+    /// right column gets its mark in the right margin, so the mark never sits on the left column's words.
     private func placeShowMarks() {
         guard let pdfView, let pdf, !showMes.isEmpty || !showMarks.isEmpty else { return }
         var out: [ShowMark] = []
         for pg in pdfView.visiblePages {
             let i = pdf.index(for: pg)
             for s in showMes where s.spine == i {
-                if showLines[s.id] == nil { showLines[s.id] = Self.selection(s.opens, near: s.offset, on: pg)?.selectionsByLine().first }
+                if showLines[s.id] == nil, let first = Self.selection(s.opens, near: s.offset, on: pg)?.selectionsByLine().first {
+                    // The whole line the sentence starts on, edge to edge of its column, even when it starts mid-line.
+                    let b = first.bounds(for: pg)
+                    showLines[s.id] = pg.selectionForLine(at: CGPoint(x: b.midX, y: b.midY)) ?? first
+                }
                 guard let line = showLines[s.id] else { continue }
                 let r = pdfRect(line), edge = pdfRect(pg.bounds(for: pdfView.displayBox), on: pg)
-                out.append(ShowMark(id: s.id, title: s.title, at: CGPoint(x: (edge.minX + r.minX) / 2, y: r.midY)))
+                let x = r.minX > edge.midX ? (r.maxX + edge.maxX) / 2 : (edge.minX + r.minX) / 2
+                out.append(ShowMark(id: s.id, title: s.title, at: CGPoint(x: x, y: r.midY)))
             }
         }
         if out != showMarks { showMarks = out }
@@ -701,8 +707,9 @@ final class ReaderModel {
         }
     }
 
-    /// The section whose figures were last asked for, so turning pages inside it asks nothing again.
-    @ObservationIgnored private var figureEntry: Int?
+    /// The section whose figures were last asked for, so turning pages inside it asks nothing again. It is `.none`
+    /// until the first ask, so a book opened on its cover, before any section (`currentEntry` nil), still asks.
+    @ObservationIgnored private var figureEntry: Int?? = .none
 
     /// Show Me figures for the section he's in and the next, once he has turned them on, pitched at his level now.
     private func writeFiguresAhead() {

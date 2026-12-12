@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 import Testing
 @testable import Disce
 
@@ -212,6 +213,32 @@ struct EPUBTests {
         ]
         #expect(printedPageOffset(edges) == 28)
         #expect(printedPageOffset([0: "Cover", 1: "12 Title\nx"]) == nil)
+    }
+
+    @Test func `a proceedings paper takes the page numbers printed on it, even when its PDF labels every page empty`() {
+        // Firecracker's PDF: a cover, then pages printed 419 onwards, and an empty string for every page's label.
+        let pages = ["Cover"] + (419...422).map { "Firecracker\nThe text of the page.\nUSENIX Association \($0)" }
+        func stream(_ body: String) -> String { "<< /Length \(body.utf8.count) >>\nstream\n\(body)\nendstream" }
+        var objects = [
+            "<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << >>] >> >>",
+            "<< /Type /Pages /Kids [\(pages.indices.map { "\(4 + 2 * $0) 0 R" }.joined(separator: " "))] /Count \(pages.count) >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>",
+        ]
+        for (i, page) in pages.enumerated() {
+            objects.append("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 600] /Resources << /Font << /F1 3 0 R >> >> /Contents \(5 + 2 * i) 0 R >>")
+            objects.append(stream(page.split(separator: "\n").enumerated().map { k, line in "BT /F1 10 Tf 40 \(560 - k * 240) Td (\(line)) Tj ET" }.joined(separator: "\n")))
+        }
+        var pdf = "%PDF-1.4\n", offsets: [Int] = []
+        for (i, o) in objects.enumerated() {
+            offsets.append(pdf.utf8.count)
+            pdf += "\(i + 1) 0 obj\n\(o)\nendobj\n"
+        }
+        let xref = pdf.utf8.count
+        pdf += "xref\n0 \(objects.count + 1)\n0000000000 65535 f \n" + offsets.map { String(format: "%010ld 00000 n \n", $0) }.joined()
+        pdf += "trailer\n<< /Size \(objects.count + 1) /Root 1 0 R >>\nstartxref\n\(xref)\n%%EOF\n"
+        let doc = PDFDocument(data: Data(pdf.utf8))!
+        #expect(doc.page(at: 1)?.label == "")
+        #expect(Array(printedPageLabels(doc)[1...]) == ["419", "420", "421", "422"])
     }
 
     @Test func `a note marker opens its note, and an ordinary link does not`() throws {
