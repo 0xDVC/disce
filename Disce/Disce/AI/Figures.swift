@@ -201,6 +201,8 @@ actor FigureWriter {
     /// The latest request for each book being written now: a job finishing takes up where he has read to since.
     private var latest: [String: Request] = [:]
     private var running: Set<String> = []
+    /// Readers whose window has closed: their waiting requests are dropped, and nothing more is asked for them.
+    private var closed: Set<UUID> = []
 
     init(gateway: Gateway, folder: URL) {
         self.gateway = gateway
@@ -210,6 +212,8 @@ actor FigureWriter {
     nonisolated struct Request: Sendable {
         let book: String
         let level: Int
+        /// The reader window asking, so closing it stops its work.
+        let reader: UUID
         /// The sections to write, nearest his place first.
         let chunks: @Sendable () -> [Chunk]
     }
@@ -263,7 +267,15 @@ actor FigureWriter {
         return min(2, max(0, level))
     }
 
+    /// The reader's window closed: what it asked for and hasn't started is dropped, and what has started stops
+    /// before its next request.
+    func stop(reader: UUID) {
+        closed.insert(reader)
+        for (book, r) in latest where r.reader == reader { latest[book] = nil }
+    }
+
     func prepare(_ r: Request) async {
+        guard !closed.contains(r.reader) else { return }
         latest[r.book] = r
         guard !running.contains(r.book) else { return }
         running.insert(r.book)
@@ -272,17 +284,18 @@ actor FigureWriter {
     }
 
     /// Plans each section not planned yet, then writes the picks left, saving after each so its mark appears at once.
-    /// Stops at the first refusal or failed request, since the next would fail the same way, and when he turns it off.
+    /// Stops at the first refusal or failed request, since the next would fail the same way, when he turns it off,
+    /// and when the reader's window closes.
     private func write(_ r: Request) async {
         for chunk in r.chunks() {
             var saved = Self.load(folder, book: r.book)
             if saved[chunk.key] == nil {
-                guard Self.on, let picks = try? await plan(chunk) else { return }
+                guard Self.on, !closed.contains(r.reader), let picks = try? await plan(chunk) else { return }
                 saved[chunk.key] = Saved(picks: picks, model: Gateway.Tier.ahead.model, retention: await gateway.config.retention)
                 store(saved, book: r.book)
             }
             for pick in saved[chunk.key]?.left ?? [] {
-                guard Self.on, let written = try? await write(pick, in: chunk, level: r.level) else { return }
+                guard Self.on, !closed.contains(r.reader), let written = try? await write(pick, in: chunk, level: r.level) else { return }
                 let (figure, problems) = written
                 saved = Self.load(folder, book: r.book)
                 if let figure { saved[chunk.key]?.figures.append(figure) } else { saved[chunk.key]?.failed[pick.id] = problems }
