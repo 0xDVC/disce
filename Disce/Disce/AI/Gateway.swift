@@ -117,13 +117,16 @@ actor Gateway {
             let pictures: [[String: Any]] = images.map {
                 ["type": "image_url", "image_url": ["url": "data:image/png;base64,\($0.base64EncodedString())"]]
             }
-            let head: [String: Any] = [
+            var head: [String: Any] = [
                 "model": model, "max_tokens": most,
                 "messages": [["role": "system", "content": system],
                              ["role": "user", "content": images.isEmpty ? words as Any : (pictures + [["type": "text", "text": words]]) as Any]],
                 // Only endpoints that keep nothing, and only ones that hold the reply to the form.
                 "provider": ["zdr": true, "require_parameters": true],
             ]
+            // Its thinking counts against the reply's tokens. Left to think at length, Gemini 4 Neon's grades came back
+            // cut off, and every tutoring run broke off before the tutor spoke.
+            if tier == .live && config.thinkBriefly { head["reasoning"] = ["effort": "low"] }
             let body = try JSONSerialization.data(withJSONObject: head).dropLast()
                 + Data(#","response_format":{"type":"json_schema","json_schema":{"name":"\#(form.name)","strict":true,"schema":"#.utf8)
                 + form.schema + Data("}}}".utf8)
@@ -241,15 +244,19 @@ nonisolated struct ModelConfig: Sendable {
     /// Live jobs' model, and the one for jobs run ahead of his reading.
     var quick: String
     var careful: String
+    /// Ask the quick model, through OpenRouter, to think briefly, because it thinks at length unless told and a live
+    /// reply has room for 1,024 tokens. Settings decides it from OpenRouter's list when he picks the model.
+    var thinkBriefly: Bool
 
     init(key: String?, zeroRetentionOrg: String?, allowThirtyDays: Bool = false, provider: Provider = .anthropic,
-         quick: String? = nil, careful: String? = nil) {
+         quick: String? = nil, careful: String? = nil, thinkBriefly: Bool = false) {
         self.provider = provider
         self.key = key.flatMap { $0.isEmpty ? nil : $0 }
         self.zeroRetentionOrg = zeroRetentionOrg.flatMap { $0.isEmpty ? nil : $0 }
         self.allowThirtyDays = allowThirtyDays
         self.quick = quick.flatMap { $0.isEmpty ? nil : $0 } ?? provider.models.quick
         self.careful = careful.flatMap { $0.isEmpty ? nil : $0 } ?? provider.models.careful
+        self.thinkBriefly = provider == .openRouter && thinkBriefly
     }
 
     func model(_ tier: Gateway.Tier) -> String { tier == .live ? quick : careful }
@@ -257,8 +264,9 @@ nonisolated struct ModelConfig: Sendable {
     /// What the provider keeps of a request sent under this config, recorded on every grade.
     var retention: String { provider == .openRouter ? "OpenRouter ZDR" : zeroRetentionOrg != nil ? "zero" : "30 days" }
 
-    /// Where Settings keeps the provider and OpenRouter's two models.
+    /// Where Settings keeps the provider, OpenRouter's two models, and whether the quick one is asked to think briefly.
     static let providerKey = "modelProvider", quickKey = "openRouterQuickModel", carefulKey = "openRouterCarefulModel"
+    static let thinkBrieflyKey = "openRouterQuickThinkBriefly"
 
     static var hasKey: Bool { bundle.key != nil }
 
@@ -271,7 +279,8 @@ nonisolated struct ModelConfig: Sendable {
                            allowThirtyDays: (Bundle.main.object(forInfoDictionaryKey: "DisceAllowThirtyDayRetention") as? String) == "YES",
                            provider: provider,
                            quick: provider == .openRouter ? saved.string(forKey: quickKey) : nil,
-                           careful: provider == .openRouter ? saved.string(forKey: carefulKey) : nil)
+                           careful: provider == .openRouter ? saved.string(forKey: carefulKey) : nil,
+                           thinkBriefly: saved.bool(forKey: thinkBrieflyKey))
     }
 }
 

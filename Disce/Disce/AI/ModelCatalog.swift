@@ -15,6 +15,11 @@ final class ModelCatalog {
         let input: Double
         let output: Double
         let added: Date
+        /// Whether its quick replies ask it to think briefly: it thinks at length unless told otherwise, and an endpoint
+        /// Disce can reach takes the request. Gemini 4 Neon thought through 912 of a grade's 1,024 tokens, and the grade
+        /// was cut off. Claude decides for itself how long to think, and Sonnet thought for none of a grade, so it keeps
+        /// the setting the tutor was measured at.
+        let thinkBriefly: Bool
     }
 
     enum State { case idle, loading, loaded([Model]), failed }
@@ -60,24 +65,36 @@ final class ModelCatalog {
         }
         let needs: Set = ["max_tokens", "response_format", "structured_outputs"]
         var cheapest: [String: (input: Double, output: Double)] = [:]
+        // Models with an endpoint that also takes a setting for how long to think. Sent to any other, the setting gets
+        // the request refused, since Disce asks only for endpoints that honour everything it sends.
+        var tellable: Set<String> = []
         for endpoint in rows(zeroRetention) {
-            guard let id = endpoint["model_id"] as? String, needs.isSubset(of: endpoint["supported_parameters"] as? [String] ?? []),
+            let takes = Set(endpoint["supported_parameters"] as? [String] ?? [])
+            guard let id = endpoint["model_id"] as? String, needs.isSubset(of: takes),
                   let input = price(endpoint["pricing"], "prompt"), let output = price(endpoint["pricing"], "completion") else { continue }
+            if takes.contains("reasoning") { tellable.insert(id) }
             if let best = cheapest[id], best.input + best.output <= input + output { continue }
             cheapest[id] = (input, output)
         }
+        func thinksAtLength(_ row: [String: Any]) -> Bool {
+            guard let r = row["reasoning"] as? [String: Any],
+                  r["mandatory"] as? Bool == true || r["default_enabled"] as? Bool == true,
+                  (r["supported_efforts"] as? [String] ?? []).contains("low") else { return false }
+            return !["none", "minimal", "low"].contains(r["default_effort"] as? String ?? "")
+        }
         // OpenRouter names most models "Maker: Model"; one without a maker takes the one its ID's maker goes by elsewhere.
-        let named = rows(models).compactMap { row -> (id: String, name: [String], created: TimeInterval)? in
+        let named = rows(models).compactMap { row -> (id: String, name: [String], created: TimeInterval, brief: Bool)? in
             guard let id = row["id"] as? String, cheapest[id] != nil else { return nil }
             let name = (row["name"] as? String ?? id).split(separator: ": ", maxSplits: 1).map(String.init)
-            return (id, name, row["created"] as? TimeInterval ?? 0)
+            let brief = tellable.contains(id) && !id.hasPrefix("anthropic/") && thinksAtLength(row)
+            return (id, name, row["created"] as? TimeInterval ?? 0, brief)
         }
         func prefix(_ id: String) -> String { String(id.prefix { $0 != "/" }) }
         let makers = Dictionary(named.filter { $0.name.count == 2 }.map { (prefix($0.id), $0.name[0]) }) { first, _ in first }
         return named.map { m in
             let cost = cheapest[m.id]!
             return Model(id: m.id, name: m.name.last!, maker: m.name.count == 2 ? m.name[0] : makers[prefix(m.id)] ?? prefix(m.id).capitalized,
-                         input: cost.input, output: cost.output, added: Date(timeIntervalSince1970: m.created))
+                         input: cost.input, output: cost.output, added: Date(timeIntervalSince1970: m.created), thinkBriefly: m.brief)
         }
         .sorted { $0.maker != $1.maker ? $0.maker.localizedStandardCompare($1.maker) == .orderedAscending : $0.added > $1.added }
     }

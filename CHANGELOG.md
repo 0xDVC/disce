@@ -44,6 +44,10 @@ Unreleased to the version and date, and copy that section into the update's note
   explains. When a section builds through several demonstrations to one point, its figure shows that point.
 
 ### Fixed
+- Picking a quick model on OpenRouter that thinks at length, such as Gemini 4 Neon, no longer leaves practice
+  without a tutor. Its thinking used up the room for each reply, so grades came back cut off and you only got the
+  book's words. Disce now asks such a model to think briefly while you wait. A model picked earlier is set right
+  the next time Settings opens.
 - In a two-column PDF, a Show Me mark beside the right column sits in the right margin, not on the left column's
   words.
 - Show Me starts writing as soon as a book opens on its cover, not only after the first page turn.
