@@ -27,7 +27,9 @@ cd $root/Disce
 xcodegen generate --quiet
 rm -rf $out && mkdir -p $out
 
-signing=(CODE_SIGN_IDENTITY=-)
+# Ad hoc, the hardened runtime stays off. It lets the app load only code signed by its own team, an ad hoc app has no
+# team, and so macOS refuses Sparkle and Disce quits at launch ("cannot be opened because of a problem").
+signing=(CODE_SIGN_IDENTITY=- ENABLE_HARDENED_RUNTIME=NO)
 if [[ -n ${DEVELOPER_ID:-} ]]; then
   team=${DEVELOPER_ID##*\(}; team=${team%\)}
   signing=(CODE_SIGN_STYLE=Manual "CODE_SIGN_IDENTITY=$DEVELOPER_ID" DEVELOPMENT_TEAM=$team OTHER_CODE_SIGN_FLAGS=--timestamp)
