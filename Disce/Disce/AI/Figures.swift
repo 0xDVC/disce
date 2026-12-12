@@ -306,18 +306,7 @@ actor FigureWriter {
     /// that fails goes back once with what failed, since most failures are a crowded spot or a long sentence that a
     /// rewrite fixes, and throwing the figure away would waste the long request that wrote it.
     func write(_ p: Pick, in chunk: Chunk, level: Int) async throws -> (ShowMe?, [String]) {
-        let text = """
-            Section: \(chunk.section)
-            The learner's level: \(level)
-            The mechanism: \(p.mechanism)
-            Shape: \(p.shape)
-            What the learner changes: \(p.changes)
-            The text starts on it at: \(p.opens)
-
-            The section:
-
-            \(chunk.text)
-            """
+        let text = Self.brief(p, in: chunk, level: level)
         struct Filled: Decodable { let title: String; let quote: String; let script: String }
         var data = try await gateway.fill(Gateway.figureForm, tier: .ahead, system: FigureKit.writeRules, text: text, tokens: Self.tokens)
         guard var f = try? JSONDecoder().decode(Filled.self, from: data) else { return (nil, ["The reply wasn't a figure."]) }
@@ -325,8 +314,6 @@ actor FigureWriter {
         if !problems.isEmpty {
             guard Self.on else { return (nil, problems) }
             let fix = """
-                \(text)
-
                 You wrote this figure for it before:
 
                 ```js
@@ -339,7 +326,7 @@ actor FigureWriter {
 
                 Write the figure again with each of these fixed, keeping what works.
                 """
-            data = try await gateway.fill(Gateway.figureForm, tier: .ahead, system: FigureKit.writeRules, text: fix, tokens: Self.tokens)
+            data = try await gateway.fill(Gateway.figureForm, tier: .ahead, system: FigureKit.writeRules, text: text, own: fix, tokens: Self.tokens)
             guard let again = try? JSONDecoder().decode(Filled.self, from: data) else { return (nil, problems) }
             f = again
             problems = await FigureCheck.problems(f.script)
@@ -360,6 +347,22 @@ actor FigureWriter {
         return (ShowMe(id: p.id, title: title.isEmpty ? p.mechanism : title, mechanism: p.mechanism, opens: p.opens, spine: p.spine,
                        offset: p.offset, length: p.length, quote: quote, quoteSpine: at.0, quoteOffset: at.1, page: page,
                        section: chunk.section, level: level, script: f.script), [])
+    }
+
+    /// What a figure is written from: the pick, the learner's level and the section.
+    nonisolated static func brief(_ p: Pick, in chunk: Chunk, level: Int) -> String {
+        """
+        Section: \(chunk.section)
+        The learner's level: \(level)
+        The mechanism: \(p.mechanism)
+        Shape: \(p.shape)
+        What the learner changes: \(p.changes)
+        The text starts on it at: \(p.opens)
+
+        The section:
+
+        \(chunk.text)
+        """
     }
 
     /// The model's picks that code can stand behind: at most two, each with a shape and an opening sentence found in

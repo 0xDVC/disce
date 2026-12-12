@@ -263,6 +263,13 @@ struct GatewayTests {
             try await gateway.fill(Gateway.labelForm, tier: .live, system: "", text: String(repeating: "a", count: Gateway.mostText + 1))
         }
         #expect(await fake.sent.count == before)
+
+        // A figure's script sent back to be fixed is the model's own work, not more of the book: with a long section
+        // it goes through, after the section.
+        let section = String(repeating: "a", count: 11_000), script = String(repeating: "b", count: 7_000)
+        _ = try await gateway.fill(Gateway.labelForm, tier: .ahead, system: "", text: section, own: script)
+        let sent = try json(#require(await fake.lastBody))
+        #expect((sent["messages"] as? [[String: Any]])?.first?["content"] as? String == section + "\n\n" + script)
     }
 
     // A section as the reader script counts it: the second paragraph starts at 120, and its quote sits after a

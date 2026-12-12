@@ -77,21 +77,24 @@ actor Gateway {
     }
 
     /// Asks the model to fill in `form`, and returns what it filled in as JSON for the caller to decode and check.
-    /// `tokens` raises the reply's length for a form that holds a lot, such as a figure's script. `images`, PNGs, go
-    /// before the text: the figure eval's judge looks at the figures it grades.
-    func fill(_ form: Form, tier: Tier, system: String, text: String, tokens: Int? = nil, images: [Data] = []) async throws -> Data {
+    /// `own` follows `text` and holds Disce's own words and the model's earlier work, such as a figure's script sent
+    /// back to be fixed. `tokens` raises the reply's length for a form that holds a lot, such as a figure's script.
+    /// `images`, PNGs, go before the text: the figure eval's judge looks at the figures it grades.
+    func fill(_ form: Form, tier: Tier, system: String, text: String, own: String = "", tokens: Int? = nil, images: [Data] = []) async throws -> Data {
         // The limit is on the book's text. The system is Disce's own fixed instructions, which for a figure carry the
-        // whole figure skill.
+        // whole figure skill, and `own` isn't the book's: a figure's script sent back with its section (6,000 characters
+        // or so on a section of up to 11,000) went over the limit, so the rewrite of a long section's figure was refused.
         guard text.count <= Self.mostText else { throw Refusal.tooLong(text.count) }
         try await confirm()
         let pictures: [[String: Any]] = images.map {
             ["type": "image", "source": ["type": "base64", "media_type": "image/png", "data": $0.base64EncodedString()]]
         }
+        let words = own.isEmpty ? text : "\(text)\n\n\(own)"
         let head: [String: Any] = [
             "model": tier.model,
             "max_tokens": tokens ?? (tier == .ahead ? 4096 : 1024),
             "system": system,
-            "messages": [["role": "user", "content": images.isEmpty ? text as Any : (pictures + [["type": "text", "text": text]]) as Any]],
+            "messages": [["role": "user", "content": images.isEmpty ? words as Any : (pictures + [["type": "text", "text": words]]) as Any]],
         ]
         // The form goes in byte for byte, because the model fills its fields in the order the schema gives them.
         // Parsed into a dictionary they come out in hash order: the label form went out as closer, showed, wrong, quote,

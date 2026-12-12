@@ -42,6 +42,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - Show Me starts writing as soon as a book opens on its cover, not only after the first page turn.
 - A name or number on a Show Me figure moves off the curves and axes it used to sit across, and Disce sends a
   figure back to be rewritten when there's no clear spot for one.
+- A Show Me figure for a long section is no longer thrown away when it needs its one rewrite: the rewrite used to
+  be refused as too long.
 - A book that keeps several chapters in one file, as Project Gutenberg's do, is read chapter by chapter: search
   groups its results under the right chapter, and Ask, practice and Show Me work on one chapter at a time, where
   everything used to fall under its first heading.
