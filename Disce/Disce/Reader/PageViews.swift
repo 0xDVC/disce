@@ -408,7 +408,9 @@ final class PagedPDFView: PDFView {
         guard let doc = document, drawnSize != .zero else { return }
         let shown = firstOfCurrent(), scale = window?.backingScaleFactor ?? 2
         let size = CGSize(width: drawnSize.width / scale, height: drawnSize.height / scale)
-        for f in [shown + perSpread, shown - perSpread] where f >= 0 {
+        // At the last spread there's none after it: a lone last page of a two-page spread would otherwise ask for
+        // the pages from one past the end.
+        for f in [shown + perSpread, shown - perSpread] where f >= 0 && f < doc.pageCount {
             for i in f..<min(f + perSpread, doc.pageCount) where drawn[i] == nil {
                 guard let page = doc.page(at: i) else { continue }
                 // Each page keeps its own shape at the shared height.
