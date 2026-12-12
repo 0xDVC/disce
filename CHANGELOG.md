@@ -41,6 +41,8 @@ Unreleased to the version and date, and copy that section into the update's note
   fingers set on the trackpad. A book's window opened over the shelf no longer has its swipes turn the shelf.
 - After the Mac switches to Dark Mode or the theme changes, turning a PDF page slides in the page in the new
   colours, in place of a light page that turned dark once it landed.
+- In Dark Mode, a book's shaded boxes, such as Thinking in Systems' "Think About This", lose their light fill
+  and keep a faint outline, so their words are readable. Light themes keep the book's own shading.
 - In a running Show Me figure, a caption shows only while the run pauses on its moment and clears when the
   figure moves on, so it never names a number the drawing has already passed.
 
