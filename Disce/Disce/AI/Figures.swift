@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import WebKit
 
 /// A Show Me figure: a small working model of the mechanism a section is about, written by the model a section ahead
@@ -201,8 +202,15 @@ actor FigureWriter {
     /// The latest request for each book being written now: a job finishing takes up where he has read to since.
     private var latest: [String: Request] = [:]
     private var running: Set<String> = []
-    /// Readers whose window has closed: their waiting requests are dropped, and nothing more is asked for them.
-    private var closed: Set<UUID> = []
+
+    /// A reader window's word that it has closed. The window sets it the moment it closes, without waiting for the
+    /// writer, so even work the writer is busy with (cutting the book into sections, say) sees it before its next
+    /// request.
+    nonisolated final class Closing: Sendable {
+        private let closed = Mutex(false)
+        var isClosed: Bool { closed.withLock { $0 } }
+        func close() { closed.withLock { $0 = true } }
+    }
 
     init(gateway: Gateway, folder: URL) {
         self.gateway = gateway
@@ -212,8 +220,8 @@ actor FigureWriter {
     nonisolated struct Request: Sendable {
         let book: String
         let level: Int
-        /// The reader window asking, so closing it stops its work.
-        let reader: UUID
+        /// The reader window asking: once it closes, nothing more is asked for it.
+        let reader: Closing
         /// The sections to write, nearest his place first.
         let chunks: @Sendable () -> [Chunk]
     }
@@ -267,15 +275,8 @@ actor FigureWriter {
         return min(2, max(0, level))
     }
 
-    /// The reader's window closed: what it asked for and hasn't started is dropped, and what has started stops
-    /// before its next request.
-    func stop(reader: UUID) {
-        closed.insert(reader)
-        for (book, r) in latest where r.reader == reader { latest[book] = nil }
-    }
-
     func prepare(_ r: Request) async {
-        guard !closed.contains(r.reader) else { return }
+        guard !r.reader.isClosed else { return }
         latest[r.book] = r
         guard !running.contains(r.book) else { return }
         running.insert(r.book)
@@ -285,17 +286,19 @@ actor FigureWriter {
 
     /// Plans each section not planned yet, then writes the picks left, saving after each so its mark appears at once.
     /// Stops at the first refusal or failed request, since the next would fail the same way, when he turns it off,
-    /// and when the reader's window closes.
+    /// and when the reader's window closes. A request already sent when it closes is kept.
     private func write(_ r: Request) async {
         for chunk in r.chunks() {
             var saved = Self.load(folder, book: r.book)
             if saved[chunk.key] == nil {
-                guard Self.on, !closed.contains(r.reader), let picks = try? await plan(chunk) else { return }
+                guard Self.on, !r.reader.isClosed, let picks = try? await plan(chunk) else { return }
                 saved[chunk.key] = Saved(picks: picks, model: Gateway.Tier.ahead.model, retention: await gateway.config.retention)
                 store(saved, book: r.book)
             }
             for pick in saved[chunk.key]?.left ?? [] {
-                guard Self.on, !closed.contains(r.reader), let written = try? await write(pick, in: chunk, level: r.level) else { return }
+                // A figure the window closed on before its rewrite throws, so it is saved neither written nor
+                // failed, and is written when the book is open again.
+                guard Self.on, !r.reader.isClosed, let written = try? await write(pick, in: chunk, level: r.level, for: r.reader) else { return }
                 let (figure, problems) = written
                 saved = Self.load(folder, book: r.book)
                 if let figure { saved[chunk.key]?.figures.append(figure) } else { saved[chunk.key]?.failed[pick.id] = problems }
@@ -318,7 +321,7 @@ actor FigureWriter {
     /// A planned figure written, quoted and run: the figure when the check passed, or what the check found. A figure
     /// that fails goes back once with what failed, since most failures are a crowded spot or a long sentence that a
     /// rewrite fixes, and throwing the figure away would waste the long request that wrote it.
-    private func write(_ p: Pick, in chunk: Chunk, level: Int) async throws -> (ShowMe?, [String]) {
+    private func write(_ p: Pick, in chunk: Chunk, level: Int, for reader: Closing) async throws -> (ShowMe?, [String]) {
         let text = """
             Section: \(chunk.section)
             The learner's level: \(level)
@@ -337,6 +340,8 @@ actor FigureWriter {
         var problems = await FigureCheck.problems(f.script)
         if !problems.isEmpty {
             guard Self.on else { return (nil, problems) }
+            // The window closed while the figure was being written: no rewrite, and the figure is left to try again.
+            if reader.isClosed { throw CancellationError() }
             let fix = """
                 \(text)
 
