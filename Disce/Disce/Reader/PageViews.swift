@@ -343,9 +343,13 @@ final class PagedPDFView: PDFView {
     weak var model: ReaderModel?
 
     /// The theme's colours on the pages: each page draws itself in them (`ThemedPage`), so a change redraws them.
+    /// The strip's pictures were drawn in the old colours, so they go too, and the next turn would otherwise slide
+    /// in a light page that turns dark as it lands.
     func tint(_ theme: ReaderSettings.Theme, dark: Bool) {
         guard ThemedPage.look.theme != theme || ThemedPage.look.dark != dark else { return }
         ThemedPage.look = (theme, dark)
+        drawn = [:]
+        DispatchQueue.main.async { [weak self] in self?.drawAhead() }
         func redraw(_ v: NSView) { v.needsDisplay = true; v.layer?.setNeedsDisplay(); v.subviews.forEach(redraw) }
         redraw(self)
         layoutDocumentView()
