@@ -27,6 +27,9 @@ Unreleased to the version and date, and copy that section into the update's note
 - An empty Highlights & Bookmarks list is quieter: a faint highlighter, one line on how to highlight, and ⌘D shown
   as a key for bookmarking the page, in place of the large title.
 - Time spent in practice no longer counts as reading the page beneath it.
+- Show Me figures look like an Apple app's. The drawing sits on a rounded card with its caption and slider, and
+  its parts are drawn in soft tones without dark outlines. The live number is large with its unit small beside
+  it, the answers are one grouped list with Mac radio buttons, and a green tick or a light bulb leads the verdict.
 
 ### Fixed
 - Turning a page, by swipe, key or click, moves the Contents marker while the new page slides in, not a moment

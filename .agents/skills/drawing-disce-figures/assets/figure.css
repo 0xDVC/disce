@@ -6,12 +6,17 @@
 	--ink: #111111;
 	--accent: #da5f4c; /* the icon's coral: the one lit part */
 	--accent-text: #c64f3c; /* coral as words: the page link */
-	--accent-fill: #c64f3c; /* under a white label: the one button to press next */
+	--accent-fill: #c64f3c; /* under a white label: the one button to press next, and a chosen answer's radio */
+	--right: #34c759; /* Apple's green, only on the tick of a right answer */
+	--lift: 4.5%; /* how far the card the drawing stands on is mixed toward ink */
+	--struct: 11%; /* how far the drawing's structure is mixed toward ink from the card */
+	--rim: 21%; /* and its edges: darker than a face on a light card, lighter on a dark one, as light catches them */
 	--up: 52%; /* how far a top face is mixed toward white */
 	--down: 9%; /* how far a shaded side is mixed toward black */
 	--shadow: 9%;
 	--serif: ui-serif, 'New York', 'Source Serif 4', Georgia, serif;
 	--sans: system-ui, -apple-system, 'SF Pro Text', Inter, 'Helvetica Neue', sans-serif;
+	--rounded: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, Inter, sans-serif;
 	--ease: cubic-bezier(0.32, 0.72, 0, 1);
 }
 :root[data-theme='sepia'] { --paper: #f8f1e3; --ink: #3b2f20; --accent-text: #b4442f; --accent-fill: #b4442f; }
@@ -19,13 +24,13 @@
 :root[data-theme='sepia-dark'] { --paper: #29241d; --ink: #ddcfb6; }
 :root[data-theme='night'] { --paper: #121212; --ink: #cfcfcf; }
 :root[data-theme$='dark'], :root[data-theme='night'] {
-	--accent: #f28e78; --accent-text: #f28e78; --accent-fill: #e0634e;
-	--up: 9%; --down: 32%; --shadow: 45%;
+	--accent: #f28e78; --accent-text: #f28e78; --accent-fill: #e0634e; --right: #30d158;
+	--lift: 7%; --struct: 20%; --rim: 32%; --up: 12%; --down: 22%; --shadow: 45%;
 }
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme]) {
-		--paper: #1e1e1e; --ink: #e2e2e2; --accent: #f28e78; --accent-text: #f28e78; --accent-fill: #e0634e;
-		--up: 9%; --down: 32%; --shadow: 45%;
+		--paper: #1e1e1e; --ink: #e2e2e2; --accent: #f28e78; --accent-text: #f28e78; --accent-fill: #e0634e; --right: #30d158;
+		--lift: 7%; --struct: 20%; --rim: 32%; --up: 12%; --down: 22%; --shadow: 45%;
 	}
 }
 :root {
@@ -38,22 +43,30 @@
 	--current: color-mix(in oklab, var(--ink) 88%, var(--paper));
 	--focus: color-mix(in oklab, var(--accent) 55%, transparent);
 
-	/* The drawing. Structure is light grey with lighter tops and darker sides; the subject is darker;
-	   the one lit part is coral. Lines are thin and quiet. */
-	--face: color-mix(in oklab, var(--ink) 11%, var(--paper));
+	/* The card the drawing stands on, and the grouped list of answers: one quiet surface, as Apple's grouped
+	   content sits on a secondary background. Its pressed and divided states are mixed from it. */
+	--ground: color-mix(in oklab, var(--ink) var(--lift), var(--paper));
+	--ground-hover: color-mix(in oklab, var(--ink) 4%, var(--ground));
+	--ground-press: color-mix(in oklab, var(--ink) 8%, var(--ground));
+	--sep: color-mix(in oklab, var(--ink) 12%, var(--ground));
+
+	/* The drawing, on its card. Structure is light grey with lighter tops and darker sides; the subject is darker;
+	   the one lit part is coral. Planes are told apart by tone, so an edge is the face a shade darker, never a
+	   dark outline. */
+	--face: color-mix(in oklab, var(--ink) var(--struct), var(--ground));
 	--top: color-mix(in oklab, var(--face), #fff var(--up));
 	--side: color-mix(in oklab, var(--face), #000 var(--down));
-	--body: color-mix(in oklab, var(--ink) 56%, var(--paper));
+	--body: color-mix(in oklab, var(--ink) 56%, var(--ground));
 	--body-top: color-mix(in oklab, var(--body), #fff 16%);
 	--body-side: color-mix(in oklab, var(--body), #000 14%);
-	--glass: color-mix(in oklab, var(--ink) 24%, var(--paper));
+	--glass: color-mix(in oklab, var(--ink) 24%, var(--ground));
 	--deep: color-mix(in oklab, var(--body), #000 55%); /* glass, tyres, screens: darker than paint in every theme */
-	--edge: color-mix(in oklab, var(--ink) 34%, var(--paper));
-	--faint: color-mix(in oklab, var(--ink) 18%, var(--paper));
+	--edge: color-mix(in oklab, var(--ink) var(--rim), var(--ground));
+	--faint: color-mix(in oklab, var(--ink) 16%, var(--ground));
 	--lit: var(--accent);
 	--lit-top: color-mix(in oklab, var(--accent), #fff 22%);
-	--lit-side: color-mix(in oklab, var(--accent), #000 16%);
-	--lit-edge: color-mix(in oklab, var(--accent), #000 30%);
+	--lit-side: color-mix(in oklab, var(--accent), #000 12%);
+	--lit-edge: color-mix(in oklab, var(--accent), #000 16%);
 	--halo: color-mix(in oklab, #000 var(--shadow), transparent);
 	--on-body: var(--paper); /* a value written on a body-tone chip */
 	--on-lit: #fff; /* a value written on the lit chip */
@@ -62,82 +75,101 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme]) { --on-lit: var(--paper); } }
 
 html, body { margin: 0; background: var(--paper); color: var(--ink); }
-body { font: 14px/21px var(--sans); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+body { font: 14px/20px var(--sans); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 button, input { font: inherit; color: inherit; }
 
-/* Four type styles and no more: the title, reading text in the serif (the question and the book's sentence), body
-   text, and small text for names and numbers. The meter is the drawing's own readout. */
-.fig { box-sizing: border-box; max-width: 640px; padding: 22px 20px 28px; }
+/* The type, as Apple sets a page: a serif title, the question as a headline, body text for answers and reasons,
+   footnote text for what the drawing is doing, small text for names, and the book's own sentence in its serif.
+   The meter is the drawing's one large number. */
+.fig { box-sizing: border-box; max-width: 640px; padding: 20px 16px 28px; }
 .fig [hidden] { display: none !important; }
 .fig sub { font-size: 0.72em; line-height: 0; }
 .fig p { margin: 0; }
-.fig-source { font-size: 12px; line-height: 16px; color: var(--ink-3); }
-.fig-title { margin: 2px 0 0; font: 400 24px/29px var(--serif); letter-spacing: -0.2px; }
+.fig-source { margin: 0 4px !important; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.fig-title { margin: 2px 4px 0; font: 600 22px/27px var(--serif); letter-spacing: -0.4px; text-wrap: balance; }
 
-.fig-stage { position: relative; margin: 16px 0 0; }
+/* The card: the drawing, what it's doing, and the one value to change, together on one surface. The drawing runs
+   to the card's sides, so it keeps the pane's width; the words keep a margin. */
+.fig-card { margin-top: 14px; padding: 16px 0 14px; border-radius: 20px; background: var(--ground); }
+.fig-stage { position: relative; }
 .fig-stage svg { display: block; width: 100%; overflow: visible; }
-.fig-stage svg text { font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; }
-.fig-meter { position: absolute; font: 500 20px/24px var(--sans); letter-spacing: -0.3px; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap; }
-.fig-marks { position: absolute; inset: 0; pointer-events: none; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.fig-stage svg text { font: 600 11.5px/1 var(--rounded); font-variant-numeric: tabular-nums; }
+.fig-meter { position: absolute; font: 700 26px/30px var(--rounded); letter-spacing: -0.6px; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap; }
+.fig-meter .fig-unit { font-size: 15px; letter-spacing: 0; color: var(--ink-2); }
+.fig-marks { position: absolute; inset: 0; pointer-events: none; font: 500 12px/16px var(--sans); color: var(--ink-2); }
 .fig-marks span { position: absolute; white-space: nowrap; }
 
-.fig-caption { min-height: 42px; margin-top: 12px !important; color: var(--ink-2); text-wrap: pretty; transition: opacity 200ms var(--ease), transform 200ms var(--ease); }
+.fig-caption { min-height: 36px; margin: 12px 16px 0 !important; font-size: 13px; line-height: 18px; color: var(--ink-2); text-wrap: pretty; transition: opacity 200ms var(--ease), transform 200ms var(--ease); }
 .fig-caption.fig-out { opacity: 0; transform: translateY(2px); transition-duration: 120ms; }
 
-.fig-try { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; align-items: baseline; margin-top: 10px; font-size: 12px; line-height: 16px; }
+.fig-try { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; align-items: baseline; margin: 10px 16px 0; font-size: 12px; line-height: 16px; }
 .fig-try label { color: var(--ink-2); }
-.fig-try output { font-variant-numeric: tabular-nums; }
-.fig-try input { grid-column: 1 / -1; -webkit-appearance: none; appearance: none; width: 100%; height: 22px; margin: 2px 0 0; background: transparent; border-radius: 11px; }
-.fig-try input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--ink-2) var(--p, 50%), var(--fill-press) var(--p, 50%)); }
-.fig-try input::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -8px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.14), 0 1px 4px rgb(0 0 0 / 0.2); }
+.fig-try output { font-weight: 600; font-variant-numeric: tabular-nums; }
+.fig-try input { grid-column: 1 / -1; -webkit-appearance: none; appearance: none; width: 100%; height: 24px; margin: 4px 0 0; background: transparent; border-radius: 12px; }
+.fig-try input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--ink-2) var(--p, 50%), var(--sep) var(--p, 50%)); }
+.fig-try input::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -9px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.18); transition: transform 160ms var(--ease); }
+.fig-try input:active::-webkit-slider-thumb { transform: scale(1.12); }
 
-.fig-below { margin-top: 20px; display: grid; gap: 12px; }
-.fig-prompt { font: 400 17px/25px var(--serif); text-wrap: pretty; }
-.fig-choices { display: grid; gap: 6px; }
+.fig-below { margin-top: 24px; display: grid; gap: 12px; }
+.fig-prompt { margin: 0 4px !important; font: 600 17px/22px var(--sans); letter-spacing: -0.3px; text-wrap: pretty; }
+
+/* The answers are one grouped list, as in a Mac's settings: rows on one rounded surface, divided by hairlines
+   that start where the words do, with a radio button that fills in the accent when it's chosen. */
+.fig-choices { display: grid; border-radius: 14px; background: var(--ground); overflow: hidden; }
 .fig-choice {
-	appearance: none; border: 0; margin: 0; text-align: left; cursor: default;
-	display: flex; align-items: center; gap: 10px;
-	padding: 10px 14px; border-radius: 12px; background: var(--fill);
-	transition: transform 160ms var(--ease), background-color 120ms;
+	position: relative; appearance: none; border: 0; margin: 0; text-align: left; cursor: default;
+	display: flex; align-items: center; gap: 12px; min-height: 46px; box-sizing: border-box;
+	padding: 12px 16px; background: transparent; line-height: 19px;
+	transition: background-color 120ms var(--ease), color 200ms var(--ease);
 	-webkit-tap-highlight-color: transparent;
 }
 .fig-choice[hidden] { display: none; }
-.fig-choice::before { content: ''; flex: none; width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ink-3); transition: box-shadow 160ms var(--ease); }
-.fig-choice[aria-checked='true'] { background: var(--fill-hover); }
-.fig-choice[aria-checked='true']:disabled { background: var(--fill); }
-.fig-choice[aria-checked='true']::before { box-shadow: inset 0 0 0 4.5px var(--ink); }
-.fig-choice.fig-tried { color: var(--ink-3); background: transparent; box-shadow: inset 0 0 0 1px var(--fill-press); transition: color 200ms var(--ease), background-color 200ms var(--ease); }
-.fig-choice.fig-tried::before { box-shadow: inset 0 0 0 1.5px var(--fill-press); }
-@media (hover: hover) { .fig-choice:not(:disabled):hover { background: var(--fill-hover); } }
-.fig-choice:not(:disabled):active { transform: scale(0.98); background: var(--fill-press); }
+.fig-choice::before {
+	content: ''; flex: none; box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%;
+	background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--ink-3); transition: box-shadow 160ms var(--ease);
+}
+.fig-choice::after { content: ''; display: none; position: absolute; top: 0; left: 46px; right: 0; height: 1px; transform: scaleY(0.5); transform-origin: top; background: var(--sep); }
+.fig-choice:not([hidden]) ~ .fig-choice::after { display: block; }
+.fig-choice[aria-checked='true']::before { background: #fff; box-shadow: inset 0 0 0 5.5px var(--accent-fill); }
+.fig-choice.fig-tried { color: var(--ink-3); }
+.fig-choice.fig-tried::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--sep); }
+@media (hover: hover) { .fig-choice:not(:disabled):hover { background: var(--ground-hover); } }
+.fig-choice:not(:disabled):active { background: var(--ground-press); }
 
 /* What scrolls into view stops short of the pane's edges. */
 .fig-stage { scroll-margin-top: 16px; }
 .fig-why, .fig-actions { scroll-margin-bottom: 24px; }
-.fig-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-height: 32px; }
+.fig-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-height: 34px; }
 .fig-count { margin: 0 6px; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .fig-btn {
 	appearance: none; border: 0; margin: 0; cursor: default;
-	height: 32px; padding: 0 16px; border-radius: 999px; background: var(--fill);
-	font-weight: 500; font-size: 13px; line-height: 32px;
+	height: 34px; padding: 0 18px; border-radius: 999px; background: var(--ground);
+	font-weight: 600; font-size: 14px; line-height: 34px; letter-spacing: -0.1px;
 	transition: transform 160ms var(--ease), background-color 120ms, opacity 160ms;
 }
-@media (hover: hover) { .fig-btn:not(:disabled):hover { background: var(--fill-hover); } }
-.fig-btn:not(:disabled):active { transform: scale(0.96); }
+@media (hover: hover) { .fig-btn:not(:disabled):hover { background: var(--ground-hover); } }
+.fig-btn:not(:disabled):active { transform: scale(0.97); background: var(--ground-press); }
 .fig-btn.primary { background: var(--accent-fill); color: #fff; }
 @media (hover: hover) { .fig-btn.primary:not(:disabled):hover { background: color-mix(in oklab, var(--accent-fill), #000 8%); } }
-.fig-btn.quiet { background: transparent; color: var(--ink-2); }
+.fig-btn.primary:not(:disabled):active { background: color-mix(in oklab, var(--accent-fill), #000 14%); }
+.fig-btn.quiet { background: transparent; color: var(--ink-2); font-weight: 500; }
 .fig-btn:disabled { opacity: 0.35; }
 /* A primary button that can't be pressed yet is grey, as a Mac's is, rather than a faded coral that reads as pink. */
-.fig-btn.primary:disabled { opacity: 1; background: var(--fill); color: var(--ink-3); }
+.fig-btn.primary:disabled { opacity: 1; background: var(--ground); color: var(--ink-3); }
 .fig-choice:focus-visible, .fig-btn:focus-visible, .fig-try input:focus-visible, .fig-page:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.fig-choice:focus-visible { outline-offset: -3px; }
 
-.fig-reveal { display: grid; gap: 14px; margin-top: 4px; }
+/* The verdict leads its sentence with a symbol: a green tick when right, a light bulb for a hint or a reason. */
+.fig-reveal { display: grid; gap: 16px; margin: 2px 4px 0; }
 .fig-why { text-wrap: pretty; }
 .fig-why b { font-weight: 600; }
-.fig-book { margin: 0; padding: 0; }
+.fig-sym { width: 17px; height: 17px; margin: 0 6px 0 0; vertical-align: -3.5px; }
+/* The book's own sentence, set apart as a pull quote with a short rule beside it. */
+.fig-book { position: relative; margin: 0; padding: 0 0 0 16px; }
+.fig-book::before { content: ''; position: absolute; left: 0; top: 4px; bottom: 4px; width: 3px; border-radius: 2px; background: var(--sep); }
 .fig-book blockquote { margin: 0; font: 400 17px/25px var(--serif); text-wrap: pretty; }
-.fig-page { display: inline-block; margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--accent-text); text-decoration: none; }
+.fig-page { display: inline-block; margin-top: 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--accent-text); text-decoration: none; }
+.fig-page::after { content: '\2009\203A'; }
 
 .fig-enter { animation: fig-rise 260ms var(--ease) both; }
 @keyframes fig-rise { from { opacity: 0; transform: translateY(4px); } }
@@ -145,5 +177,8 @@ button, input { font: inherit; color: inherit; }
 @keyframes fig-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
 	.fig-enter, .fig-cut { animation: none; }
-	.fig-caption, .fig-choice, .fig-choice::before, .fig-btn { transition: none; }
+	.fig-caption, .fig-choice, .fig-choice::before, .fig-btn, .fig-try input::-webkit-slider-thumb { transition: none; }
+}
+@media (prefers-contrast: more) {
+	.fig-card, .fig-choices { box-shadow: inset 0 0 0 1px var(--ink-3); }
 }

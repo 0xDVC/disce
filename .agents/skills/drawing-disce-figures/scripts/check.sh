@@ -15,7 +15,7 @@ FIG=$(realpath "$1"); OUT=$2; PICK=${3:-0}; MID=${4:-5}; DONE=${5:-10}
 mkdir -p "$OUT"
 # Off Apple, ui-serif and system-ui fall back to DejaVu. Stand Source Serif 4 and Inter in for New York and SF when the
 # machine has them, so the shots show the type the app will.
-STAND_IN="const st = document.createElement('style'); st.textContent = \":root { --serif: 'Source Serif 4', Georgia, serif; --sans: Inter, 'Helvetica Neue', sans-serif }\"; document.head.appendChild(st); 1"
+STAND_IN="const st = document.createElement('style'); st.textContent = \":root { --serif: 'Source Serif 4', Georgia, serif; --sans: Inter, 'Helvetica Neue', sans-serif; --rounded: Inter, sans-serif }\"; document.head.appendChild(st); 1"
 open_fig() { # width
 	agent-browser open "file://$FIG" >/dev/null
 	agent-browser set viewport "$1" 1000 2 >/dev/null

@@ -45,14 +45,18 @@
 			`</g>`
 	}
 
-	// A laptop at (cx, y), open and facing the viewer.
+	// A laptop at (cx, y), open and facing the viewer, drawn as a MacBook: a thin dark bezel round the screen, and the
+	// base seen from a little above, its deck widening toward the viewer, with a keyboard well and a front edge.
 	function laptop(cx, y, t = 'struct') {
 		const c = tone(t)
+		const X = (dx) => r2(cx + dx), Y = (dy) => r2(y + dy)
 		let s = halo(cx, y, 17, 1.4)
-		s += `<rect x="${r2(cx - 14)}" y="${r2(y - 30)}" width="28" height="19" rx="2" fill="var(--deep)" stroke="${c.edge}" stroke-width="${LINE}"/>`
-		s += `<rect x="${r2(cx - 12.2)}" y="${r2(y - 28.4)}" width="24.4" height="15.4" rx="0.8" fill="var(--glass)"/>`
-		s += box(cx - 16, y, 32, 1.8, 7.4, t, 1.2)
-		for (let row = 0; row < 3; row++) s += `<path d="M${r2(cx - 11 + row)} ${r2(y - 8 + row * 1.6)}H${r2(cx + 11 - row)}" stroke="var(--faint)" stroke-width="0.9" stroke-dasharray="1.4 0.6"/>`
+		s += `<rect x="${X(-14)}" y="${Y(-30.5)}" width="28" height="20" rx="2.4" fill="var(--deep)"/>`
+		s += `<rect x="${X(-12.6)}" y="${Y(-29.1)}" width="25.2" height="16.8" rx="1.1" fill="var(--glass)"/>`
+		s += `<path d="M${X(-14.2)} ${Y(-10.5)}H${X(14.2)}L${X(16.5)} ${Y(-1.8)}H${X(-16.5)}Z" fill="${c.top}" stroke="${c.top}" stroke-width="0.8" stroke-linejoin="round"/>`
+		s += `<path d="M${X(-11.6)} ${Y(-9.4)}H${X(11.6)}L${X(12.4)} ${Y(-6.2)}H${X(-12.4)}Z" fill="${c.face}"/>`
+		s += `<rect x="${X(-4)}" y="${Y(-5.2)}" width="8" height="2.4" rx="0.6" fill="${c.face}" opacity="0.6"/>`
+		s += `<rect x="${X(-16.6)}" y="${Y(-2)}" width="33.2" height="2" rx="1" fill="${c.side}"/>`
 		return s
 	}
 
@@ -143,7 +147,7 @@
 	const stopLine = (cx, cy, a, w) =>
 		`<path d="M${r2(cx - (Math.sin(a) * w) / 2)} ${r2(cy + (Math.cos(a) * w) / 2)}L${r2(cx + (Math.sin(a) * w) / 2)} ${r2(cy - (Math.cos(a) * w) / 2)}" stroke="var(--top)" stroke-width="1.6"/>`
 
-	// A value the mechanism carries, such as a key or a header, on a chip like the book's own. name is the book's
+	// A value the mechanism carries, such as a key or a header, on a capsule with no outline, as Apple draws a token. name is the book's
 	// symbol: one letter, or a letter and a subscript ('SA' draws S with a small A). a, from 0 to 1, eases it in.
 	function chip(cx, cy, name, value, t = 'struct', a = 1) {
 		if (a <= 0) return ''
@@ -152,7 +156,7 @@
 		const w = (name.length + 3 + String(value).length) * 6.3 + 14, h = 19
 		const ink = t === 'lit' ? 'var(--on-lit)' : t === 'body' ? 'var(--on-body)' : 'var(--ink)'
 		return `<g transform="translate(${r2(cx)} ${r2(cy)}) scale(${r2(0.9 + 0.1 * a)})" opacity="${r2(a)}" filter="url(#fig-drop)">` +
-			`<rect x="${r2(-w / 2)}" y="${-h / 2}" width="${r2(w)}" height="${h}" rx="5.5" fill="${c.face}" stroke="${c.edge}" stroke-width="0.6"/>` +
+			`<rect x="${r2(-w / 2)}" y="${-h / 2}" width="${r2(w)}" height="${h}" rx="${h / 2}" fill="${c.face}"/>` +
 			`<text x="0" y="4" text-anchor="middle" fill="${ink}">${label}</text></g>`
 	}
 
@@ -164,9 +168,9 @@
 		const shown = flip >= 0.5 ? 1 - value : value
 		const k = 0.9 + 0.1 * a, sy = Math.max(0.04, Math.abs(Math.cos(Math.PI * flip)))
 		const ink = t === 'lit' ? 'var(--on-lit)' : t === 'body' ? 'var(--on-body)' : 'var(--ink)'
-		const h = s / 2, r = s * 0.2
+		const h = s / 2, r = s * 0.24
 		return `<g transform="translate(${r2(cx)} ${r2(cy)}) scale(${r2(k)} ${r2(k * sy)})" opacity="${r2(a)}" filter="url(#fig-drop)">` +
-			`<rect x="${r2(-h)}" y="${r2(-h)}" width="${r2(s)}" height="${r2(s)}" rx="${r2(r)}" fill="${c.face}" stroke="${c.edge}" stroke-width="0.6"/>` +
+			`<rect x="${r2(-h)}" y="${r2(-h)}" width="${r2(s)}" height="${r2(s)}" rx="${r2(r)}" fill="${c.face}"/>` +
 			`<path d="M${r2(-h + r)} ${r2(-h + 0.9)}H${r2(h - r)}" stroke="${c.top}" stroke-width="1.2" stroke-linecap="round"/>` +
 			`<text x="0" y="0" dy="0.35em" text-anchor="middle" style="font-size:${r2(s * 0.5)}px" fill="${ink}">${shown}</text></g>`
 	}
