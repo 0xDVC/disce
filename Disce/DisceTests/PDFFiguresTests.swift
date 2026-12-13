@@ -107,3 +107,56 @@ struct PDFFiguresTests {
         #expect(near(pictures[1], CGRect(x: 250, y: 250, width: 30, height: 30)))
     }
 }
+
+/// What a PDF selection reads as: code keeps its lines and the indents its place on the page shows; prose is one run.
+struct PDFTextTests {
+    /// Lines set at `x` (points from the left) in `font`, one under another from the page's top.
+    private func page(_ font: String, _ lines: [(x: CGFloat, text: String)]) -> PDFPage {
+        page(lines.map { (font, $0.x, $0.text) })
+    }
+
+    /// The documents of the pages made here, kept open as a reader's is: a page holds its document only weakly.
+    nonisolated(unsafe) private static var open: [PDFDocument] = []
+
+    /// Lines each in its own font, one under another, 14 points apart from 550 up the page.
+    private func page(_ lines: [(font: String, x: CGFloat, text: String)]) -> PDFPage {
+        let data = NSMutableData()
+        var media = CGRect(x: 0, y: 0, width: 400, height: 600)
+        let ctx = CGContext(consumer: CGDataConsumer(data: data)!, mediaBox: &media, nil)!
+        ctx.beginPDFPage(nil)
+        for (i, l) in lines.enumerated() {
+            let f = CTFontCreateWithName(l.font as CFString, 10, nil)
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: l.text, attributes: [.init(kCTFontAttributeName as String): f]))
+            ctx.textPosition = CGPoint(x: l.x, y: 550 - CGFloat(i) * 14)
+            CTLineDraw(line, ctx)
+        }
+        ctx.endPDFPage()
+        ctx.closePDF()
+        let doc = PDFDocument(data: data as Data)!
+        Self.open.append(doc)
+        return doc.page(at: 0)!
+    }
+
+    @Test func `code from a PDF keeps its lines and indents`() throws {
+        // Courier at 10 points is 6 points a character, so 24 points in is four spaces.
+        let p = page("Courier", [(50, "def area(r):"), (74, "if r < 0:"), (98, "return 0"), (74, "return 3.14 * r ** 2")])
+        let sel = try #require(p.selection(for: p.bounds(for: .cropBox)))
+        #expect(pdfText(sel) == "def area(r):\n    if r < 0:\n        return 0\n    return 3.14 * r ** 2")
+    }
+
+    @Test func `prose from a PDF stays one run, its hyphens mended`() throws {
+        let p = page("Times-Roman", [(50, "The cache holds recently used lines of mem-"), (50, "ory near the processor.")])
+        let sel = try #require(p.selection(for: p.bounds(for: .cropBox)))
+        #expect(pdfText(sel) == "The cache holds recently used lines of memory near the processor.")
+    }
+
+    @Test func `a right click in a PDF's code takes the listing and no prose round it`() throws {
+        let p = page([("Times-Roman", 50, "For example, here is a function that counts down:"),
+                      ("Courier", 50, "def countdown(n):"), ("Courier", 74, "if n <= 0:"), ("Courier", 98, "print('Blastoff!')"),
+                      ("Times-Roman", 50, "If n is zero or negative, it prints the word Blastoff.")])
+        // The listing's second line, 550 - 2 * 14 up the page, clicked past its words.
+        let listing = try #require(codeListing(on: p, at: CGPoint(x: 150, y: 525)))
+        #expect(pdfText(listing) == "def countdown(n):\n    if n <= 0:\n        print('Blastoff!')")
+        #expect(codeListing(on: p, at: CGPoint(x: 80, y: 553)) == nil)
+    }
+}

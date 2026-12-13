@@ -648,12 +648,14 @@ final class PagedPDFView: PDFView {
         return true
     }
 
-    /// A right click opens Disce's own menu on a highlight or a selection, and nothing anywhere else: PDFKit's zoom
+    /// A right click opens Disce's own menu on a highlight, a selection or a figure, and nothing anywhere else: PDFKit's zoom
     /// and display items already live in the View menu and the sidebar button.
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let model else { return nil }
         let p = convert(event.locationInWindow, from: nil)
         if let (id, r) = model.pdfMark(at: p) { return model.contextMenu(mark: id, at: r) }
+        if currentSelection == nil, let menu = model.pdfFigureMenu(at: p) { return menu }
+        if currentSelection == nil, model.pdfSelectListing(at: p) { return model.contextMenu(mark: nil, at: model.selection?.rect) }
         return model.contextMenu(mark: nil, at: nil)
     }
 

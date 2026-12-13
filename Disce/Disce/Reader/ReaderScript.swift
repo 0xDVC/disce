@@ -488,14 +488,18 @@ document.addEventListener('click', e => {
 }, true);
 
 /* A figure opens large with its caption; Swift grows it out of this rectangle. */
-function captionOf(img) {
+function captionEl(img) {
   const f = img.closest('figure'), fc = f && f.querySelector('figcaption');
-  if (fc) return fc.textContent.replace(/\s+/g, ' ').trim();
+  if (fc) return fc;
   for (let n = img; n && n !== document.body; n = n.parentElement) {
     const s = n.nextElementSibling; if (!s) continue;
-    return /caption/i.test(s.className) ? s.textContent.replace(/\s+/g, ' ').trim() : (img.alt || '');
+    return /caption/i.test(s.className) ? s : null;
   }
-  return img.alt || '';
+  return null;
+}
+function captionOf(img) {
+  const c = captionEl(img);
+  return c ? c.textContent.replace(/\s+/g, ' ').trim() : (img.alt || '');
 }
 const figureAt = el => { const img = el && el.closest && el.closest('img'); return img && !img.closest('a') ? img : null; };
 document.addEventListener('click', e => {
@@ -537,10 +541,29 @@ function sel(fromMouse) {
 /* A right click opens Disce's menu for the highlight or selection under it, and no menu anywhere else. */
 document.addEventListener('contextmenu', e => {
   e.preventDefault();
+  // A figure's menu: its caption's words are what a highlight of it lies on, since a picture has no words of its own.
+  const img = figureAt(e.target);
+  if (img) {
+    const c = captionEl(img), full = fullText();
+    let start = -1, end = -1, text = '';
+    if (c && c.textContent.trim()) {
+      const r = document.createRange(); r.selectNodeContents(c);
+      start = offsetOf(r.startContainer, r.startOffset); end = offsetOf(r.endContainer, r.endOffset);
+      while (start < end && /\s/.test(full[start])) start++;
+      while (end > start && /\s/.test(full[end - 1])) end--;
+      text = full.slice(start, end).replace(/\s+/g, ' ');
+    }
+    return post({type: 'figureContext', src: img.src, text, start, end, rect: box(img), x: e.clientX, y: e.clientY,
+                 prefix: start < 0 ? '' : full.slice(Math.max(0, start - CTX), start), suffix: end < 0 ? '' : full.slice(end, end + CTX)});
+  }
   for (const [id, r] of hlRanges) for (const q of r.getClientRects())
     if (e.clientX >= q.left && e.clientX <= q.right && e.clientY >= q.top && e.clientY <= q.bottom)
       return post({type: 'context', id, rect: box(r), x: e.clientX, y: e.clientY});
   const s = getSelection();
+  // A right click in a code listing, with nothing selected, takes the whole listing: code is asked about, copied
+  // and highlighted as one piece.
+  const code = s.isCollapsed && e.target.closest && e.target.closest('pre');
+  if (code && code.textContent.trim()) { const r = document.createRange(); r.selectNodeContents(code); s.removeAllRanges(); s.addRange(r); sel(false); }
   if (s.rangeCount && !s.isCollapsed && s.toString().trim()) post({type: 'context', x: e.clientX, y: e.clientY});
 });
 /* A single click that barely moves is a tap, however much WebKit selected under it: a trackpad tap

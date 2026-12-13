@@ -219,3 +219,11 @@ struct TutoringTests {
         #expect(Tutoring.fallback(.name) == nil)
     }
 }
+
+/// What Ask sends as his passage.
+struct AskPassageTests {
+    @Test func `code keeps its lines and indents, and prose its words`() {
+        #expect(Gateway.passage("\ndef area(r):\n    return 3.14  *  r ** 2   \n") == "def area(r):\n    return 3.14 * r ** 2")
+        #expect(Gateway.passage("  The cache   holds\tlines.  ") == "The cache holds lines.")
+    }
+}

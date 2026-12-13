@@ -32,6 +32,12 @@ Unreleased to the version and date, and copy that section into the update's note
   models, a model as you pick it. A row that fails says why, such as a spent usage limit.
 - Show Me says when it stops: a note at the page's foot gives the reason, such as a key out of credit, with a
   link to Settings, and Settings keeps the time and reason under the Show Me switch. Fixing the key starts it again.
+- Right-click a figure to highlight it, add a note, ask about it, or copy its picture, in EPUBs and PDFs. The
+  highlight lies on the figure's caption and is listed with your others; Ask looks at the figure itself.
+- Right-click inside a code listing to take the whole listing: highlight it, ask about it or copy it in one go.
+  Ask reads code with its lines and indents as the book prints them.
+- Code selected in a PDF keeps its lines and indents, so copying it or asking about it gets the code as printed,
+  not one run-on line.
 
 ### Changed
 - An empty Highlights & Bookmarks list is quieter: a faint highlighter, one line on how to highlight, and ⌘D shown

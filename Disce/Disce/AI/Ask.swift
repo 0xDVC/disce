@@ -127,13 +127,16 @@ extension Gateway {
         - "hint": ONE sentence pointing at what to notice in the passage, without explaining it, at most 30 words. \
         Its quote is the words to notice.
         - "explain": explain the passage plainly, as the author means it, at most 120 words.
+        When a picture comes with the request, he is asking about that figure of the book, and his passage is its \
+        caption. Read the figure as drawn: its parts, labels and arrows. Name what in it you mean (\u{201C}the arrow \
+        from the cache to memory\u{201D}); a figure's own words can't be quoted, so the quotes still come from the text.
         Never praise and never say \u{201C}great question\u{201D}. Plain text, no markdown.
         """
 
     /// The book's answer to a question about his passage, or nil when the model can't be used or its reply fails
     /// the checks twice.
     func ask(_ depth: Depth, question: String, selected: String, around: [Passage], earlier read: [Passage] = [],
-             outline: String = "", before: [AskTurn]) async -> AskTurn? {
+             outline: String = "", before: [AskTurn], figure: Data? = nil) async -> AskTurn? {
         let book = around.map { (text: Self.shown($0, in: around), at: $0, earlier: false) }
         var back = read.map { (text: Self.shown($0, in: read), at: $0, earlier: true) }
         let earlier = before.filter { !$0.failed }.map { "He asked: \($0.question)\nYou answered: \($0.answer)" }.joined(separator: "\n\n")
@@ -145,8 +148,8 @@ extension Gateway {
             BOOK TEXT (\(around.first?.chapter ?? "the book")):
             \(book.map(\.text).joined(separator: "\n\n"))
 
-            HIS PASSAGE:
-            \(squash(selected))
+            \(figure == nil ? "HIS PASSAGE" : "HIS FIGURE'S CAPTION (the figure is the picture above)"):
+            \(Self.passage(selected))
             \(earlier.isEmpty ? "" : "\nEARLIER, ABOUT THIS PASSAGE:\n\(earlier)\n")
             HIS QUESTION: \(question)
             """
@@ -158,12 +161,24 @@ extension Gateway {
             text = request()
         }
         for _ in 0..<2 {
-            guard let data = try? await fill(Self.askForm, tier: .live, system: Self.askRules, text: text) else { return nil }
+            guard let data = try? await fill(Self.askForm, tier: .live, system: Self.askRules, text: text,
+                                             images: figure.map { [$0] } ?? []) else { return nil }
             if let a = Grounding.ask(data, depth: depth, passages: book + back) {
                 return AskTurn(depth: depth, question: question, answer: a.answer, cites: a.cites, beyond: a.beyond)
             }
         }
         return nil
+    }
+
+    /// His passage as the model reads it, with its line breaks and indents kept: in code they are part of what it
+    /// says. Only runs of spaces inside a line, and spaces at a line's end, go.
+    nonisolated static func passage(_ s: String) -> String {
+        s.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\n", omittingEmptySubsequences: false)
+            .map { line in
+                let indent = line.prefix { $0 == " " || $0 == "\t" }
+                return indent + squash(String(line.dropFirst(indent.count)))
+            }
+            .joined(separator: "\n")
     }
 
     /// Where an earlier passage is, as its label says it: "Chapter 2: Caches · page 40".
