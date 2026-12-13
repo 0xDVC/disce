@@ -365,44 +365,48 @@ struct PracticeLogTests {
         withLog { log in #expect(log.add(.read, book: "b", at: nil, seconds: 60)) }
     }
 
-    @Test func `a chapter set aside is kept only while it has questions not asked again, with the reading since it`() {
-        withLog { log in
+    @Test func `a chapter set aside is kept only while it has questions not asked again, with the passages reread`() throws {
+        try withLog { log in
             let p = { (s: Int, o: Int) in Position(spine: s, offset: o) }
             read(log, from: p(2, 0), to: p(2, 10_000), seconds: 600, at: t0 - 600)
             answer(log, "q1", at: t0 - 1, .missed)
             aside(log, at: t0, missed: ["q1": [2, 1_000], "q2": [2, 9_000]])
             read(log, from: p(2, 500), to: p(2, 2_000), seconds: 120, at: t0 + 60)
-            var r = EventLog.Rereads(log, book: "b")
+            var r = try #require(EventLog.Rereads(log, book: "b", pdf: false))
             // The miss that set it aside isn't asking again; the reading before it doesn't count.
             #expect(r.asides.map { Set($0.missed.keys) } == [["q1", "q2"]])
-            #expect(r.spells.count == 1)
-            #expect(r.due(nil, pdf: false) == [p(2, 1_000)])
+            #expect(r.reread == [["q1"]])
+            #expect(r.due(nil) == [p(2, 1_000)])
+            // Pages turned faster than anyone reads, or read before the chapter was set aside, pass over nothing.
+            r.read(Reading.Spell(from: p(2, 8_000), to: p(2, 9_500), seconds: 5, at: t0 + 200))
+            r.read(Reading.Spell(from: p(2, 8_000), to: p(2, 9_500), seconds: 120, at: t0 - 100))
+            #expect(r.due(nil) == [p(2, 1_000)])
             // Reading on, logged or still under way, passes over the second passage.
             let on = Reading.Spell(from: p(2, 8_000), to: p(2, 9_500), seconds: 120, at: t0 + 300)
-            #expect(r.due(on, pdf: false) == [p(2, 1_000), p(2, 9_000)])
+            #expect(r.due(on) == [p(2, 1_000), p(2, 9_000)])
             r.read(on)
-            #expect(r.due(nil, pdf: false) == [p(2, 1_000), p(2, 9_000)])
-            // Asked again: the first is done with, and once both are, so is the chapter, and no reading is kept.
+            #expect(r.due(nil) == [p(2, 1_000), p(2, 9_000)])
+            // Asked again: the first is done with, and once both are, so is the chapter.
             answer(log, "q1", at: t0 + 400)
             #expect(r.practiced != log.practiced)
-            r = EventLog.Rereads(log, book: "b")
+            r = try #require(EventLog.Rereads(log, book: "b", pdf: false))
             #expect(r.asides.map { Set($0.missed.keys) } == [["q2"]])
-            #expect(r.due(on, pdf: false) == [p(2, 9_000)])
+            #expect(r.due(on) == [p(2, 9_000)])
             answer(log, "q2", at: t0 + 500)
-            r = EventLog.Rereads(log, book: "b")
-            #expect(r.asides.isEmpty && r.spells.isEmpty)
+            r = try #require(EventLog.Rereads(log, book: "b", pdf: false))
+            #expect(r.asides.isEmpty && r.reread.isEmpty)
             r.read(on)
-            #expect(r.spells.isEmpty && r.due(on, pdf: false).isEmpty)
+            #expect(r.due(on).isEmpty)
         }
     }
 
-    @Test func `what is kept in memory finds the same passages due as reading the whole log does`() {
-        withLog { log in
+    @Test func `what is kept in memory finds the same passages due as reading the whole log does`() throws {
+        try withLog { log in
             let p = { (s: Int, o: Int) in Position(spine: s, offset: o) }
             aside(log, at: t0, missed: ["q1": [2, 1_000], "q2": [3, 0]])
             aside(log, at: t0 + day, missed: ["q3": [5, 4_000]])
             answer(log, "q2", at: t0 + 10)
-            var r = EventLog.Rereads(log, book: "b")
+            var r = try #require(EventLog.Rereads(log, book: "b", pdf: false))
             for (i, s) in [(p(2, 0), p(2, 3_000)), (p(3, 0), p(3, 500)), (p(5, 3_000), p(5, 5_000))].enumerated() {
                 let at = t0 + day * Double(i) + 60
                 read(log, from: s.0, to: s.1, seconds: 120, at: at)
@@ -412,7 +416,22 @@ struct PracticeLogTests {
             let whole = log.asides(book: "b").flatMap { $0.again($0.since(spells, pdf: false), answers: answers).values }
                 .sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
             #expect(whole == [p(2, 1_000), p(5, 4_000)])
-            #expect(r.due(nil, pdf: false) == whole)
+            #expect(r.due(nil) == whole)
+            try #expect(#require(EventLog.Rereads(log, book: "b", pdf: false)).due(nil) == whole)
+        }
+    }
+
+    @Test func `a read the log couldn't finish is never kept as the whole of it`() throws {
+        try withLog { log in
+            for c in 0..<10 { aside(log, at: t0 + Double(c), missed: ["q\(c)": [c, 0]]) }
+            for i in 0..<40 { answer(log, "a\(i)", at: t0 + 100 + Double(i)) }
+            log.interrupt(true)
+            #expect(log.answers().isEmpty)
+            #expect(EventLog.Rereads(log, book: "b", pdf: false) == nil)
+            log.interrupt(false)
+            // Nothing new was logged, yet the next reads give everything.
+            #expect(log.answers().count == 40)
+            try #expect(#require(EventLog.Rereads(log, book: "b", pdf: false)).asides.count == 10)
         }
     }
 }
