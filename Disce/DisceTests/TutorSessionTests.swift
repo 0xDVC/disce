@@ -22,6 +22,7 @@ private actor Model: Transport {
     private let hold: Bool
     private(set) var asked: [String] = []
     private(set) var texts: [String] = []
+    private(set) var systems: [String] = []
     private var held: CheckedContinuation<Void, Never>?
     private var waiting: CheckedContinuation<Void, Never>?
 
@@ -42,6 +43,7 @@ private actor Model: Transport {
         let system = body["system"] as? String ?? ""
         let text = ((body["messages"] as? [[String: Any]])?.first?["content"] as? String) ?? ""
         texts.append(text)
+        systems.append(system)
         let reply: String
         if system == Gateway.labelRules {
             asked.append("label")
@@ -194,6 +196,25 @@ private let pushback = move("Some stocks keep drifting further from their starti
         await plain.start()
         #expect(plain.question == card.cue)
         #expect(!plain.finding)
+    }
+
+    @Test func `at rung 3 the card asks a what-if, and a case that asks no what-if doesn't take its place`() async {
+        let whatIf = "Your phone sat near five unread messages until a busy morning left forty, and by evening you had read it back near five. Would it have come back near five if the messages had kept arriving all afternoon?"
+        let s = session(Model(newCase: move(whatIf)), newCase: .init(before: [], among: [], whatIf: true))
+        await s.start()
+        #expect(s.question == whatIf)
+        #expect(s.whatIf)
+        // They take turns: the first changes what the idea depends on, the next what it doesn't.
+        let next = Model(newCase: move(whatIf))
+        await session(next, newCase: .init(before: ["an earlier case"], among: [], whatIf: true)).start()
+        #expect(await next.systems.last?.contains("would still have happened") == true)
+        #expect(await next.systems.last?.contains("would not have happened") == false)
+
+        let plain = "When your group chat suddenly gets very busy, what do people in it tend to do?"
+        let asked = session(Model(newCase: move(plain)), newCase: .init(before: [], among: [], whatIf: true))
+        await asked.start()
+        #expect(asked.question == card.cue)
+        #expect(!asked.whatIf)
     }
 
     /// The skill's \u{201C}just tell me\u{201D} and its re-test: he can have the explanation at the tutor's first question,

@@ -103,8 +103,10 @@ final class EventLog {
         let rating: Rating
         let seconds: Double
         var help: Help = .none
-        /// For a rung 3 card: the new case he was asked to apply the idea to.
+        /// From rung 2: the new case he was asked to apply the idea to.
         var asked: String? = nil
+        /// From rung 3: the new case asked whether what happened would still happen had one thing been different.
+        var whatIf = false
         /// What the grader read in his cold answer; nil when he rated himself.
         var label: Showed? = nil
         /// A right answer that gave way when the tutor pushed back on it.
@@ -119,7 +121,7 @@ final class EventLog {
         sqlite3_prepare_v2(db, """
             SELECT at, book, ref, json_extract(data, '$.rating'), coalesce(seconds, 0), json_extract(data, '$.help'),
                    json_extract(data, '$.case'), json_extract(data, '$.label'), coalesce(json_extract(data, '$.caved'), 0),
-                   coalesce(json_extract(data, '$.skipped'), 0)
+                   coalesce(json_extract(data, '$.skipped'), 0), coalesce(json_extract(data, '$.whatIf'), 0)
             FROM event WHERE kind = 'answered' ORDER BY at, id
             """, -1, &stmt, nil)
         defer { sqlite3_finalize(stmt) }
@@ -131,6 +133,7 @@ final class EventLog {
                               rating: r, seconds: sqlite3_column_double(stmt, 4),
                               help: sqlite3_column_text(stmt, 5).flatMap { Help(rawValue: String(cString: $0)) } ?? .none,
                               asked: sqlite3_column_text(stmt, 6).map { String(cString: $0) },
+                              whatIf: sqlite3_column_int64(stmt, 10) != 0,
                               label: sqlite3_column_text(stmt, 7).flatMap { Showed(rawValue: String(cString: $0)) },
                               caved: sqlite3_column_int64(stmt, 8) != 0, skipped: sqlite3_column_int64(stmt, 9) != 0))
         }

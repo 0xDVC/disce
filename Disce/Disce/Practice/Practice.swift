@@ -177,10 +177,10 @@ final class Practice {
     /// the tutor already worked it with him or it was drawn to skip the tutor: then it comes back tomorrow, after a
     /// night, not while it's still in front of him.
     func answer(_ r: Rating, seconds: Double, graded: Graded? = nil, tutored: [Turn] = [], reached: Showed? = nil,
-                asked: String? = nil, among: [String] = [], skipped: Bool = false) {
+                asked: String? = nil, among: [String] = [], whatIf: Bool = false, skipped: Bool = false) {
         guard let c = queue.first else { return }
         record(c, r, seconds: seconds, help: shownInSession.contains(c.id) ? .shown : .none, graded: graded,
-               caved: Tutoring.caved(tutored, reached: reached), asked: asked, among: among, skipped: skipped)
+               caved: Tutoring.caved(tutored, reached: reached), asked: asked, among: among, whatIf: whatIf, skipped: skipped)
         if !tutored.isEmpty {
             var data: [String: Any] = ["moves": tutored.map { t -> [String: Any] in
                 var m: [String: Any] = ["move": t.move.rawValue, "say": t.say, "reply": t.reply]
@@ -262,10 +262,11 @@ final class Practice {
 
     /// Logs one rating for a card and updates its memory: from a session, or from a chapter's check.
     func record(_ c: Card, _ r: Rating, seconds: Double = 0, help: Help = .none, graded: Graded? = nil, caved: Bool = false,
-                asked: String? = nil, among: [String] = [], skipped: Bool = false) {
+                asked: String? = nil, among: [String] = [], whatIf: Bool = false, skipped: Bool = false) {
         let now = Date.now
         var data: [String: Any] = ["rating": r.rawValue, "help": help.rawValue]
         if let asked { data["case"] = asked }
+        if whatIf { data["whatIf"] = true }
         if !among.isEmpty { data["among"] = among }
         if caved { data["caved"] = true }
         if skipped { data["skipped"] = true }
@@ -285,7 +286,7 @@ final class Practice {
         log.add(.answered, book: c.book, at: c.position, ref: c.id, seconds: seconds.rounded(), data: data, time: now)
         memories[c.id] = FSRS.review(memories[c.id], r, at: now)
         answers.append(EventLog.Answer(at: now, book: c.book, card: c.id, rating: r, seconds: seconds.rounded(), help: help,
-                                       asked: asked, label: label, caved: caved, skipped: skipped))
+                                       asked: asked, whatIf: whatIf, label: label, caved: caved, skipped: skipped))
         ladder = Ladder(answers)
         answeredToday += 1
     }
@@ -301,12 +302,14 @@ final class Practice {
     }
 
     /// The tutor session for a card, with what it takes from this run: the misses before it, the right cold answers,
-    /// the worlds that have worked for him, at rung 2 and up the new case to ask it through, and whether a miss on it
-    /// skips the tutor.
+    /// the worlds that have worked for him, at rung 2 and up the new case to ask it through, a what-if from rung 3,
+    /// and whether a miss on it skips the tutor.
     func tutor(_ c: Card) -> TutorSession {
-        let newCase = c.source == .concept && rung(c) >= 2
+        let r = rung(c)
+        // A what-if asks how the idea itself works, so it isn't set among the others: telling them apart is rung 3's.
+        let newCase = c.source == .concept && r >= 2
             ? TutorSession.NewCase(before: answers.filter { $0.card == c.id }.compactMap(\.asked),
-                                   among: among(c).map { $0.concept ?? $0.cue })
+                                   among: r >= 3 ? [] : among(c).map { $0.concept ?? $0.cue }, whatIf: r >= 3)
             : nil
         // Asked again after rereading, a miss gets the tutor: the passage alone didn't do it. Otherwise one card in
         // five, drawn now, skips it on a miss: what comes back of ideas tutored can only be told from what comes back

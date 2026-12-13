@@ -129,9 +129,10 @@ struct PracticeTests {
 }
 
 private func said(_ card: String, _ r: Rating, day d: Double, help: Help = .none, book: String = "b",
-                  asked: String? = nil, label: Showed? = nil, caved: Bool = false, skipped: Bool = false) -> EventLog.Answer {
+                  asked: String? = nil, whatIf: Bool = false, label: Showed? = nil, caved: Bool = false,
+                  skipped: Bool = false) -> EventLog.Answer {
     EventLog.Answer(at: t0.addingTimeInterval(d * day), book: book, card: card, rating: r, seconds: 0, help: help, asked: asked,
-                    label: label, caved: caved, skipped: skipped)
+                    whatIf: whatIf, label: label, caved: caved, skipped: skipped)
 }
 
 struct RungTests {
@@ -193,6 +194,19 @@ struct RungTests {
         // Two later days, unhelped, in the terms: 3.
         #expect(level(Ladder(terms + [said("a", .gotIt, day: 3, asked: "q"), said("a", .gotIt, day: 8, asked: "r")],
                              calendar: utc), "a") == 3)
+    }
+
+    /// The skill's top level, "can teach it": asked as a what-if, whose why only the grader can read.
+    @Test func `rung 4 is earned only by two what-ifs answered with the why, on different days`() {
+        let three = [said("a", .gotIt, day: 0), said("a", .gotIt, day: 1), said("a", .gotIt, day: 3, asked: "q"),
+                     said("a", .gotIt, day: 8, asked: "r")]
+        let whatIf = { (d: Double, r: Rating, label: Showed?) in said("a", r, day: d, asked: "w\(d)", whatIf: true, label: label) }
+        #expect(level(Ladder(three, calendar: utc), "a") == 3)
+        #expect(level(Ladder(three + [whatIf(12, .gotIt, .idea)], calendar: utc), "a") == 3)
+        #expect(level(Ladder(three + [whatIf(12, .gotIt, .idea), whatIf(20, .gotIt, .terms)], calendar: utc), "a") == 4)
+        // Rating himself, a what-if counts as a new case at most; read as missing, it drops a rung.
+        #expect(level(Ladder(three + [whatIf(12, .gotIt, nil), whatIf(20, .gotIt, nil)], calendar: utc), "a") == 3)
+        #expect(level(Ladder(three + [whatIf(12, .gotIt, .missing)], calendar: utc), "a") == 2)
     }
 
     @Test func `the grader's reading of the cold answer moves the rung, not a rating chosen after the reveal`() {

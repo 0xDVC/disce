@@ -32,6 +32,8 @@ import SwiftUI
         var before: [String]
         /// The ideas near it that he has too: a mixed case is set among them.
         var among: [String]
+        /// At rung 3 and up, the case asks whether what happened would still happen had one thing been different.
+        var whatIf = false
     }
 
     /// One thing the session did, kept for the eval's scorecard. The app doesn't read it.
@@ -51,6 +53,8 @@ import SwiftUI
     private(set) var novel: String?
     /// The other ideas a mixed case is set among: while it's up, the card doesn't say which section it's from.
     private(set) var among: [String] = []
+    /// The new case up is a what-if.
+    var whatIf: Bool { novel != nil && setup.newCase?.whatIf == true }
     private(set) var finding = false
     /// His cold answer.
     private(set) var first = ""
@@ -106,14 +110,17 @@ import SwiftUI
 
     /// Once a concept is in the book's terms, the cold question has done its work: the card asks him to use the idea
     /// on a new case, in a world he knows, a different one each time, and after his first, set among the ideas near
-    /// it. Without the model it stays the cold question.
+    /// it; once he applies it, whether a case would turn out the same had one thing been different. Without the model
+    /// it stays the cold question.
     func start() async {
         guard let c = setup.newCase, !setup.worlds.isEmpty else { return }
         finding = true
         await run {
             let world = self.setup.worlds[c.before.count % self.setup.worlds.count]
+            // What-ifs take turns: one whose change would undo what happened, then one whose change wouldn't.
             let q = await self.gateway.newCase(concept: self.card.concept ?? self.card.cue, passage: self.card.answer, world: world,
-                                               before: c.before, among: c.among)
+                                               before: c.before, among: c.among,
+                                               whatIf: c.whatIf ? (c.before.count.isMultiple(of: 2) ? .undoes : .keeps) : nil)
             guard !self.ended else { return }
             withAnimation(.easeOut(duration: 0.2)) {
                 self.novel = q

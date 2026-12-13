@@ -56,7 +56,8 @@ struct PracticeSpace: View {
                                 removal: .opacity.animation(.easeOut(duration: 0.12))))
                     } else if let card = practice.queue.first, let s = session {
                         CardView(card: card, cue: s.question, finding: s.finding, mixed: !s.among.isEmpty,
-                                 prompt: s.novel == nil ? practice.prompt(card) : s.among.isEmpty ? "Your answer" : "Which idea is at work, and how?",
+                                 prompt: s.novel == nil ? practice.prompt(card) : s.whatIf ? "Your answer, and why"
+                                     : s.among.isEmpty ? "Your answer" : "Which idea is at work, and how?",
                                  answer: $answer, shown: s.shown, graded: s.graded, skipped: s.skipped, reading: s.reading,
                                  first: s.first, turns: s.turns, asking: s.asking, offers: s.offers, term: $term,
                                  typing: $typing, check: check, ask: { m in act(s) { await s.take(m) } }, name: name,
@@ -257,7 +258,7 @@ struct PracticeSpace: View {
         withAnimation {
             practice.answer(r, seconds: min(Date.now.timeIntervalSince(started), 120), graded: s.graded,
                             tutored: s.turns, reached: s.turns.isEmpty ? nil : s.reached, asked: s.novel, among: s.among,
-                            skipped: s.skipped)
+                            whatIf: s.whatIf, skipped: s.skipped)
         }
         session = practice.queue.first.map(practice.tutor)
         (practice.queue.isEmpty ? Sound.done : Sound.place).play()

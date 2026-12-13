@@ -41,6 +41,10 @@ Unreleased to the version and date, and copy that section into the update's note
 - After the tutor explains an idea, it asks about one new case where that idea decides what happens, so you use it
   straight away. It used to ask you to say the explanation back. Your answer there shows whether the explanation
   landed, and doesn't count toward how well you know the idea: only your first answer does.
+- Once you use an idea rightly on new cases, practice asks what-ifs about it: a situation, what happened, and
+  whether it would still have happened had one thing been different. Only an answer with its why counts. The
+  what-ifs take turns: one changes something the idea depends on, the next something it seems to depend on but
+  doesn't. Answering one of each on different days means you know the idea well enough to teach it.
 - One miss in five, chosen by chance, goes straight to the book's words with no tutor, and the card says why. After a
   miss, on the practice screen, lists these apart as "No tutor, by chance", so you can see whether the ideas the tutor
   worked through with you come back more often than ideas you only read.
