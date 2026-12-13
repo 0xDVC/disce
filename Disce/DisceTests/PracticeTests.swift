@@ -140,51 +140,68 @@ struct RungTests {
         l.level(card, book: book, memory: nil, at: t0)
     }
 
-    @Test func `the first unhelped answer places a concept, straight at the terms if he has them`() {
-        let l = Ladder([said("a", .gotIt, day: 0), said("b", .partly, day: 0), said("c", .missed, day: 0)], calendar: utc)
-        #expect(level(l, "a") == 2)
-        #expect(level(l, "b") == 1)
-        #expect(level(l, "c") == 0)
+    /// The socratic-tutor skill's rule: a level is earned by two independent checks, one of them recall later on.
+    @Test func `a rung takes two unhelped answers on different days, so one right answer earns nothing yet`() {
+        let once = Ladder([said("a", .gotIt, day: 0), said("b", .partly, day: 0), said("c", .missed, day: 0)], calendar: utc)
+        #expect(level(once, "a") == 0)
+        #expect(level(once, "b") == 0)
+        #expect(level(once, "c") == 0)
+        // Twice the same day is one check; the next day confirms it, straight at the terms when both showed them.
+        #expect(level(Ladder([said("a", .gotIt, day: 0), said("a", .gotIt, day: 0.5)], calendar: utc), "a") == 0)
+        #expect(level(Ladder([said("a", .gotIt, day: 0), said("a", .gotIt, day: 1)], calendar: utc), "a") == 2)
+        // Two checks earn the lower of the two, and the higher waits for its own second.
+        let mixed = Ladder([said("a", .gotIt, day: 0), said("a", .partly, day: 1), said("b", .partly, day: 0),
+                            said("b", .gotIt, day: 1)], calendar: utc)
+        #expect(level(mixed, "a") == 1)
+        #expect(level(mixed, "b") == 1)
+        #expect(level(Ladder([said("b", .partly, day: 0), said("b", .gotIt, day: 1), said("b", .gotIt, day: 2)],
+                             calendar: utc), "b") == 2)
     }
 
-    @Test func `a helped answer neither places nor raises, and a miss drops one rung`() {
+    @Test func `the two checks are in a row: an answer no higher than the rung between them starts over`() {
+        let a = [said("a", .partly, day: 0), said("a", .partly, day: 1)]   // rung 1
+        #expect(level(Ladder(a + [said("a", .gotIt, day: 2), said("a", .partly, day: 3), said("a", .gotIt, day: 4)],
+                             calendar: utc), "a") == 1)
+        #expect(level(Ladder(a + [said("a", .gotIt, day: 2), said("a", .partly, day: 3), said("a", .gotIt, day: 4),
+                                  said("a", .gotIt, day: 5)], calendar: utc), "a") == 2)
+    }
+
+    @Test func `a helped answer is no check, and a miss drops one rung and starts the checks over`() {
         // Helped first answers don't place it: the later unhelped miss does, at 0.
         let helped = Ladder([said("a", .gotIt, day: 0, help: .shown), said("a", .missed, day: 1)], calendar: utc)
         #expect(level(helped, "a") == 0)
-        let raised = Ladder([said("a", .partly, day: 0), said("a", .gotIt, day: 2, help: .hint)], calendar: utc)
-        #expect(level(raised, "a") == 1)
-        let dropped = Ladder([said("a", .gotIt, day: 0), said("a", .missed, day: 3, help: .shown)], calendar: utc)
-        #expect(level(dropped, "a") == 1)
+        #expect(level(Ladder([said("a", .partly, day: 0), said("a", .gotIt, day: 2, help: .hint)], calendar: utc), "a") == 0)
+        let two = [said("a", .gotIt, day: 0), said("a", .gotIt, day: 1)]   // rung 2
+        #expect(level(Ladder(two + [said("a", .missed, day: 3, help: .shown)], calendar: utc), "a") == 1)
+        // A check above it before the miss doesn't carry over: back to 2 needs two more.
+        #expect(level(Ladder([said("a", .partly, day: 0), said("a", .partly, day: 1), said("a", .gotIt, day: 2),
+                              said("a", .missed, day: 3), said("a", .gotIt, day: 4)], calendar: utc), "a") == 0)
     }
 
-    @Test func `it climbs one rung at a time, and only on a later day`() {
-        // Placed at 0; two terms answers the same day as placing raise nothing; the next day raises one rung, not two.
-        let l = Ladder([said("a", .missed, day: 0), said("a", .gotIt, day: 0.01), said("a", .gotIt, day: 0.02),
-                        said("a", .gotIt, day: 1)], calendar: utc)
-        #expect(level(l, "a") == 1)
-        let next = Ladder([said("a", .missed, day: 0), said("a", .gotIt, day: 1), said("a", .gotIt, day: 1.01),
-                           said("a", .gotIt, day: 2)], calendar: utc)
-        #expect(level(next, "a") == 2)
-    }
-
-    @Test func `rung 3 is earned only by a new case in the book's terms, unhelped, on a later day`() {
-        let terms = said("a", .gotIt, day: 0)
+    @Test func `rung 3 is earned only by two new cases in the book's terms, unhelped, on different days`() {
+        let terms = [said("a", .gotIt, day: 0), said("a", .gotIt, day: 1)]
         // The book's own question in its terms again, however late, stays at 2.
-        #expect(level(Ladder([terms, said("a", .gotIt, day: 3)], calendar: utc), "a") == 2)
-        // A new case the same day, or with help, or only the idea: still 2.
-        #expect(level(Ladder([terms, said("a", .gotIt, day: 0.1, asked: "q")], calendar: utc), "a") == 2)
-        #expect(level(Ladder([terms, said("a", .gotIt, day: 3, help: .hint, asked: "q")], calendar: utc), "a") == 2)
-        #expect(level(Ladder([terms, said("a", .partly, day: 3, asked: "q")], calendar: utc), "a") == 2)
-        // A later day, unhelped, in the terms: 3. A first answer is never placed above 2.
-        #expect(level(Ladder([terms, said("a", .gotIt, day: 3, asked: "q")], calendar: utc), "a") == 3)
-        #expect(level(Ladder([said("a", .gotIt, day: 0, asked: "q")], calendar: utc), "a") == 2)
+        #expect(level(Ladder(terms + [said("a", .gotIt, day: 3), said("a", .gotIt, day: 9)], calendar: utc), "a") == 2)
+        // One new case, or two the same day, or one with help, or only the idea: still 2.
+        #expect(level(Ladder(terms + [said("a", .gotIt, day: 3, asked: "q")], calendar: utc), "a") == 2)
+        #expect(level(Ladder(terms + [said("a", .gotIt, day: 3, asked: "q"), said("a", .gotIt, day: 3.1, asked: "r")],
+                             calendar: utc), "a") == 2)
+        #expect(level(Ladder(terms + [said("a", .gotIt, day: 3, asked: "q"), said("a", .gotIt, day: 8, help: .hint, asked: "r")],
+                             calendar: utc), "a") == 2)
+        #expect(level(Ladder(terms + [said("a", .partly, day: 3, asked: "q"), said("a", .partly, day: 8, asked: "r")],
+                             calendar: utc), "a") == 2)
+        // Two later days, unhelped, in the terms: 3.
+        #expect(level(Ladder(terms + [said("a", .gotIt, day: 3, asked: "q"), said("a", .gotIt, day: 8, asked: "r")],
+                             calendar: utc), "a") == 3)
     }
 
     @Test func `the grader's reading of the cold answer moves the rung, not a rating chosen after the reveal`() {
         // Rated up after seeing the book's words: the rung stays where his written answer was.
-        let l = Ladder([said("a", .gotIt, day: 0, label: .idea), said("b", .gotIt, day: 0, label: .missing),
-                        said("c", .partly, day: 0, label: .terms), said("d", .missed, day: 0, label: .terms),
-                        said("e", .gotIt, day: 0, label: .terms, caved: true)], calendar: utc)
+        let twice = { (card: String, r: Rating, label: Showed, caved: Bool) in
+            [0.0, 1].map { said(card, r, day: $0, label: label, caved: caved) }
+        }
+        let l = Ladder(twice("a", .gotIt, .idea, false) + twice("b", .gotIt, .missing, false) + twice("c", .partly, .terms, false)
+                       + twice("d", .missed, .terms, false) + twice("e", .gotIt, .terms, true), calendar: utc)
         #expect(level(l, "a") == 1)
         #expect(level(l, "b") == 0)
         #expect(level(l, "c") == 2)
@@ -192,19 +209,21 @@ struct RungTests {
         #expect(level(l, "d") == 0)
         #expect(level(l, "e") == 1)
         // A cold answer the grader read as missing drops it, though he rated it Had the Idea.
-        #expect(level(Ladder([said("a", .gotIt, day: 0, label: .terms), said("a", .partly, day: 2, label: .missing)],
+        #expect(level(Ladder(twice("a", .gotIt, .terms, false) + [said("a", .partly, day: 2, label: .missing)],
                              calendar: utc), "a") == 1)
     }
 
     @Test func `a new case applied rightly in his own words is rung 3`() {
-        let terms = said("a", .gotIt, day: 0, label: .terms)
-        #expect(level(Ladder([terms, said("a", .partly, day: 3, asked: "q", label: .idea)], calendar: utc), "a") == 3)
-        #expect(level(Ladder([terms, said("a", .gotIt, day: 3, asked: "q", label: .missing)], calendar: utc), "a") == 1)
-        #expect(level(Ladder([terms, said("a", .gotIt, day: 3, asked: "q", label: .terms, caved: true)], calendar: utc), "a") == 2)
+        let terms = [said("a", .gotIt, day: 0, label: .terms), said("a", .gotIt, day: 1, label: .terms)]
+        let idea = [said("a", .partly, day: 3, asked: "q", label: .idea), said("a", .partly, day: 8, asked: "r", label: .idea)]
+        #expect(level(Ladder(terms + idea, calendar: utc), "a") == 3)
+        #expect(level(Ladder(terms + [said("a", .gotIt, day: 3, asked: "q", label: .missing)], calendar: utc), "a") == 1)
+        #expect(level(Ladder(terms + [idea[0], said("a", .gotIt, day: 8, asked: "r", label: .terms, caved: true)],
+                             calendar: utc), "a") == 2)
     }
 
     @Test func `a faded memory shows one rung lower`() {
-        let l = Ladder([said("a", .gotIt, day: 0)], calendar: utc)
+        let l = Ladder([said("a", .gotIt, day: 0), said("a", .gotIt, day: 1)], calendar: utc)
         let m = FSRS.review(nil, .gotIt, at: t0)   // about 3 days of stability
         #expect(l.level("a", book: "b", memory: m, at: t0.addingTimeInterval(day)) == 2)
         #expect(l.level("a", book: "b", memory: m, at: t0.addingTimeInterval(20 * day)) == 1)
@@ -216,6 +235,12 @@ struct RungTests {
         #expect(level(l, "new") == 2)
         #expect(level(l, "new", book: "other") == 0)
         #expect(level(Ladder(first + [said("c6", .missed, day: 1)], calendar: utc), "new") == 0)
+        // Where the book starts is given; a first answer there only checks it. A new case right stays at 2 until a
+        // second one, and the idea alone takes it down to 1.
+        let n = [said("n", .gotIt, day: 1, asked: "q"), said("i", .partly, day: 1, label: .idea)]
+        #expect(level(Ladder(first + n, calendar: utc), "n") == 2)
+        #expect(level(Ladder(first + n, calendar: utc), "i") == 1)
+        #expect(level(Ladder(first + n + [said("n", .gotIt, day: 4, asked: "r")], calendar: utc), "n") == 3)
         // Two of the first five short of the terms: the rest start new.
         let mixed = (1...5).map { said("c\($0)", $0 <= 2 ? .partly : .gotIt, day: 0) }
         #expect(level(Ladder(mixed, calendar: utc), "new") == 0)

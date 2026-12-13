@@ -46,6 +46,10 @@ Unreleased to the version and date, and copy that section into the update's note
   worked through with you come back more often than ideas you only read.
 
 ### Changed
+- An idea fills its chapter's bar only once you've shown it on your own on two different days, one answer after
+  the other. A single right answer, often minutes after reading the passage, no longer counts. Two answers in the
+  book's terms bring the new cases, and two new cases worked rightly count the idea as applied. An answer that falls
+  short in between starts the count again.
 - Explain It is there at every tutor question, not only after two answers that fell short. Being told doesn't count
   toward how well you know the idea.
 - An empty Highlights & Bookmarks list is quieter: a faint highlighter, one line on how to highlight, and ⌘D shown
