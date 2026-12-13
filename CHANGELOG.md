@@ -102,6 +102,9 @@ Unreleased to the version and date, and copy that section into the update's note
 - The end of practice gives a best day of two hours or more in hours, such as "14 h", not "840 min".
 
 ### Fixed
+- Turning a page no longer slows down the longer you use Disce. Once a chapter in a book had been set aside for
+  Read It Again, every page turn there read back all your reading of the book and every practice answer you'd
+  given, from then on. Disce now keeps what Read It Again needs as you read, and checks it without going back.
 - Picking a quick model on OpenRouter that thinks at length, such as Gemini 4 Neon, no longer leaves practice
   without a tutor. Its thinking used up the room for each reply, so grades came back cut off and you only got the
   book's words. Disce now asks such a model to think briefly while you wait. A model picked earlier is set right

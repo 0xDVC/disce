@@ -1367,8 +1367,8 @@ final class ReaderModel {
     @ObservationIgnored private var stretchFrom: Position?
     @ObservationIgnored private var stretchSeconds: TimeInterval = 0
     @ObservationIgnored private var lastCheck = Date.distantPast
-    /// The chapters set aside here with questions still to ask again, and the reading since: read from the log
-    /// once, then kept up as he reads, so turning a page doesn't read the log.
+    /// The chapters set aside here with questions still to ask again, and which he has reread: read from the log
+    /// once, then kept up as he reads, so turning a page reads no events.
     @ObservationIgnored private var rereads: EventLog.Rereads?
     /// A stretch just read that has ideas to ask about: a quiet invitation at the page's foot.
     private(set) var invite: Practice.Stretch?
@@ -1387,12 +1387,13 @@ final class ReaderModel {
     private func offerAgain() {
         guard !practicing, invite?.again != true, Date.now.timeIntervalSince(lastCheck) >= Self.checkGap else { return }
         // Read again only when an answer or a chapter set aside has been logged since, here or in another window.
-        if rereads?.practiced != log.practiced { rereads = EventLog.Rereads(log, book: record.id) }
+        // A read the log couldn't finish leaves it nil, and the next turn tries again.
+        if rereads?.practiced != log.practiced { rereads = EventLog.Rereads(log, book: record.id, pdf: pdf != nil) }
         guard let rereads, !rereads.asides.isEmpty else { return }
         // The spell under way counts too: the questions come once he has read past the passage, not when he stops.
         var current: Reading.Spell?
         if let s = clock.spell, let from = spellFrom, let to = spellTo { current = spell(from, to, s) }
-        let due = rereads.due(current, pdf: pdf != nil)
+        let due = rereads.due(current)
         guard let from = due.first, let to = due.last else { return }
         withAnimation(.smooth(duration: 0.3)) { invite = Practice.Stretch(from: from, to: to, pdf: pdf != nil, again: true) }
     }
