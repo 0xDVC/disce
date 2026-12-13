@@ -38,8 +38,16 @@ Unreleased to the version and date, and copy that section into the update's note
   Ask reads code with its lines and indents as the book prints them.
 - Code selected in a PDF keeps its lines and indents, so copying it or asking about it gets the code as printed,
   not one run-on line.
+- After the tutor explains an idea, it asks about one new case where that idea decides what happens, so you use it
+  straight away. It used to ask you to say the explanation back. Your answer there shows whether the explanation
+  landed, and doesn't count toward how well you know the idea: only your first answer does.
+- One miss in five, chosen by chance, goes straight to the book's words with no tutor, and the card says why. After a
+  miss, on the practice screen, lists these apart as "No tutor, by chance", so you can see whether the ideas the tutor
+  worked through with you come back more often than ideas you only read.
 
 ### Changed
+- Explain It is there at every tutor question, not only after two answers that fell short. Being told doesn't count
+  toward how well you know the idea.
 - An empty Highlights & Bookmarks list is quieter: a faint highlighter, one line on how to highlight, and ⌘D shown
   as a key for bookmarking the page, in place of the large title.
 - Time spent in practice no longer counts as reading the page beneath it.

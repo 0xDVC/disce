@@ -93,9 +93,10 @@ private let explanation = move("The loop pushes back against any change: push th
                                quote: "If you push a stock too far up, a balancing loop will try to pull it back down")
 private let pushback = move("Some stocks keep drifting further from their starting value even with a loop like that in place.")
 
-@MainActor private func session(_ model: Model, rightCold: Int = 1, newCase: TutorSession.NewCase? = nil) -> TutorSession {
+@MainActor private func session(_ model: Model, rightCold: Int = 1, newCase: TutorSession.NewCase? = nil,
+                                skip: Bool = false) -> TutorSession {
     TutorSession(card: card, gateway: Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: model),
-                 setup: .init(rightCold: rightCold, newCase: newCase))
+                 setup: .init(rightCold: rightCold, newCase: newCase, skip: skip))
 }
 
 /// The tutor session through its own actions, against a scripted model: what he sees, and what leaves the Mac.
@@ -123,8 +124,9 @@ private let pushback = move("Some stocks keep drifting further from their starti
                                   .explain: [explanation]])
         let s = session(model)
         await s.answer("it snaps straight back to where it was")
-        // Each move gets a second try before the next is asked.
-        #expect(await model.asked == ["label", "counter", "counter", "narrower", "narrower", "explain"])
+        // Each move gets a second try before the next is asked, and so does the explanation's re-test case; with none
+        // that passes the checks, he says the idea back instead.
+        #expect(await model.asked == ["label", "counter", "counter", "narrower", "narrower", "explain", "case", "case"])
         #expect(s.turns.map(\.move) == [.explain])
         #expect(!s.shown)
     }
@@ -192,5 +194,45 @@ private let pushback = move("Some stocks keep drifting further from their starti
         await plain.start()
         #expect(plain.question == card.cue)
         #expect(!plain.finding)
+    }
+
+    /// The skill's \u{201C}just tell me\u{201D} and its re-test: he can have the explanation at the tutor's first question,
+    /// and one case follows it, read against that case. What he writes there was just told him, so it doesn't count as
+    /// having reached the idea.
+    @Test func `the explanation is his at any question, and a case re-tests it without counting`() async {
+        let retest = "Your phone sits near five unread messages, then a busy morning leaves forty waiting. What happens to that number over the afternoon?"
+        let model = Model(labels: [label(.missing), label(.idea)], moves: [.narrower: [narrower], .explain: [explanation]],
+                          newCase: move(retest))
+        let s = session(model)
+        await s.answer("it stays where it is")
+        #expect(s.offers.contains(.explain))
+        await s.take(.explain)
+        #expect(s.turns.map(\.move) == [.narrower, .explain, .retest])
+        #expect(s.turns.last?.say == retest)
+        #expect(!s.shown)
+        await s.answer("I'd read them until it's back near five")
+        #expect(await model.asked == ["label", "narrower", "explain", "case", "label"])
+        #expect(await model.texts.last?.contains("NEW CASE he was asked: \(retest)") == true)
+        #expect(s.turns.last?.showed == .idea)
+        #expect(s.reached == .missing)
+        #expect(s.shown)
+    }
+
+    /// One cold miss in five goes straight to the book's words, so tutored ideas can be compared with ideas only read.
+    /// Only a miss: an idea in his own words still gets the book's word for it.
+    @Test func `a card drawn to skip the tutor shows the book's words on a miss, and only on a miss`() async {
+        let named = move("Pushing back the other way is what the book calls a balancing feedback loop.", quote: quote)
+        let model = Model(labels: [label(.missing), label(.idea)], moves: [.narrower: [narrower], .name: [named]])
+        let missed = session(model, skip: true)
+        await missed.answer("it stays where it is")
+        #expect(missed.skipped)
+        #expect(missed.shown)
+        #expect(missed.turns.isEmpty)
+        #expect(await model.asked == ["label"])
+
+        let idea = session(model, skip: true)
+        await idea.answer("it pushes back the other way")
+        #expect(!idea.skipped)
+        #expect(await model.asked == ["label", "label", "name"])
     }
 }

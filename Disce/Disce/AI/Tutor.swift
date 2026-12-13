@@ -1,8 +1,9 @@
 import Foundation
 
 /// What the tutor does when an answer falls short, in the socratic-tutor skill's order. It never starts with the
-/// answer: first a narrower question at what's missing, then, if he asks, the same idea in a world he knows, and only
-/// after two tries the explanation, which he then says back.
+/// answer: first a narrower question at what's missing, then the same idea in a world he knows, then the explanation,
+/// which he can also ask for at any question, and straight after it one question that tests the idea from another
+/// angle.
 nonisolated enum Move: String, Codable, Sendable {
     /// One narrower question, aimed at what the answer lacks.
     case narrower
@@ -24,10 +25,13 @@ nonisolated enum Move: String, Codable, Sendable {
     case answer
     /// He holds something the passage contradicts: one question that has him test his own claim against it.
     case counter
+    /// Straight after the explanation, the skill's re-test: a case the explanation didn't give, where the idea decides
+    /// what happens. It shows whether the explanation landed; being just told, he earns nothing on his rung by it.
+    case retest
 
     /// What an answer after this move counts as having seen.
     var help: Help {
-        switch self { case .narrower: .hint; case .simpler, .bridge, .breaks, .again: .simpler; case .explain: .explained; case .name, .answer, .counter: .hint; case .pushback: .none }
+        switch self { case .narrower: .hint; case .simpler, .bridge, .breaks, .again: .simpler; case .explain, .retest: .explained; case .name, .answer, .counter: .hint; case .pushback: .none }
     }
 }
 
@@ -88,6 +92,8 @@ nonisolated struct Turn: Codable, Sendable, Equatable {
     /// For an answer to his question: what the tutor told him, before its question (`say`).
     var told = ""
     var reply = ""
+    /// What the grader read in his reply to this move: after a re-test, whether the explanation landed.
+    var showed: Showed? = nil
     /// Whether his reply got him closer to the idea than what he had written before it, as the grader read it.
     var closer: Bool? = nil
     /// The grader's reason for that reading.
@@ -177,8 +183,8 @@ nonisolated extension Grounding {
                   quoted(f.quote, in: passage), !echoes(question, answer, run: 6), !repeats(question, asked),
                   !recalls(question) else { return nil }
             return Turn(move: move, say: question, quote: f.quote, told: told)
-        case .bridge, .breaks, .again:
-            // The bridge has its own form and checks; the rest are set by code, not asked of the model.
+        case .bridge, .breaks, .again, .retest:
+            // The bridge and the re-test have their own forms and checks; the rest are set by code, not asked of the model.
             return nil
         }
     }

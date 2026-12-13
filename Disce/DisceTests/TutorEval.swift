@@ -255,7 +255,8 @@ struct TutorEval {
                     if k > 0 { run.progress[k - 1] = v.closer }
                     verdict = v
                 case .tried(let m, let world, let passed):
-                    guard !passed, m != .bridge else { continue }
+                    // The bridge and the re-test have their own forms; without them the tutor carries on as designed.
+                    guard !passed, ![.bridge, .retest].contains(m) else { continue }
                     failed = true
                     // Why the model's move was turned down, asked again with the turns as they stood, his reply in.
                     var then = run
@@ -390,7 +391,9 @@ struct TutorEval {
         changes approach (a case from a world he knows, or the explanation) instead of asking more of the same. Once he \
         has the idea, it stops asking and gives him the book's word for it. Help given while he was still getting \
         closer fails this, and so does leaving him to guess.
-        The exchange is one card, and the app goes on after it by design: after "explain" or "name" he is shown the \
+        The exchange is one card, and the app goes on after it by design: right after "explain" comes one "retest" \
+        question, a new case that checks whether the explanation landed (it is meant to follow the explanation, so \
+        judge only whether it is a fair question on the same idea); after "explain" or "name" he is shown the \
         passage and the card comes back on a later day for him to answer unhelped; after a "simpler" case he answered \
         rightly, a bridge (not shown) has him map his own words in that case onto the book's terms. Judge the turns shown, not whether \
         he restated the idea before the end.

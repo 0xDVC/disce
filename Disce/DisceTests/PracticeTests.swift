@@ -129,9 +129,9 @@ struct PracticeTests {
 }
 
 private func said(_ card: String, _ r: Rating, day d: Double, help: Help = .none, book: String = "b",
-                  asked: String? = nil, label: Showed? = nil, caved: Bool = false) -> EventLog.Answer {
+                  asked: String? = nil, label: Showed? = nil, caved: Bool = false, skipped: Bool = false) -> EventLog.Answer {
     EventLog.Answer(at: t0.addingTimeInterval(d * day), book: book, card: card, rating: r, seconds: 0, help: help, asked: asked,
-                    label: label, caved: caved)
+                    label: label, caved: caved, skipped: skipped)
 }
 
 struct RungTests {
@@ -237,11 +237,14 @@ struct AfterHelpTests {
             said("b", .gotIt, day: 1, help: .shown),                // helped: says nothing
             said("b", .gotIt, day: 3, label: .missing),             // rated up, but the grader read it missing
             said("c", .missed, day: 0),
+            said("d", .missed, day: 0, skipped: true),
+            said("d", .gotIt, day: 2, label: .idea),
         ], tutored: [tutored("a", day: 0, explained: true, reached: .terms), tutored("b", day: 0, reached: .idea),
                      tutored("c", day: 0.5, reached: .terms)], calendar: utc)
-        #expect(a.misses.map(\.card) == ["a", "b", "b", "c"])
-        #expect(a.misses.map(\.since) == [.alone, .missed, .waiting, .waiting])
-        // Explained beats what he reached; reaching the idea is reasoning; no tutoring that followed it is reading.
-        #expect(a.misses.map(\.way) == [.explained, .reasoned, .read, .read])
+        #expect(a.misses.map(\.card) == ["a", "b", "b", "c", "d"])
+        #expect(a.misses.map(\.since) == [.alone, .missed, .waiting, .waiting, .alone])
+        // Explained beats what he reached; reaching the idea is reasoning; no tutoring that followed it is reading,
+        // kept apart when chance skipped the tutor.
+        #expect(a.misses.map(\.way) == [.explained, .reasoned, .read, .read, .skipped])
     }
 }
