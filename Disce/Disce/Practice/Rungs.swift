@@ -90,9 +90,10 @@ nonisolated struct Ladder: Equatable, Sendable {
 /// as a tutor can (Bastani and colleagues, 2025: practice scores up, the exam without it down). That kind of help
 /// shows here as ideas that stop coming back alone. Code counts, from the event log; no model.
 nonisolated struct AfterHelp: Equatable, Sendable {
-    /// What followed the miss: he reasoned his way to the idea with the tutor's questions, the tutor explained it, or
-    /// the book's words came up and he read them.
-    enum Way: CaseIterable, Sendable { case reasoned, explained, read }
+    /// What followed the miss: he reasoned his way to the idea with the tutor's questions, the tutor explained it, the
+    /// book's words came up and he read them, or they came up because chance skipped the tutor. Only the last is a fair
+    /// match for the first two together: \u{201C}read\u{201D} is mostly second misses in a row, the harder ones.
+    enum Way: CaseIterable, Sendable { case reasoned, explained, read, skipped }
     /// Since the miss: answered on his own on a later day, answered on a later day and missed again, or not asked yet.
     enum Since: Equatable, Sendable { case alone, missed, waiting }
     /// One miss and what followed it. An idea missed twice is two of these: each help is judged by what came after it.
@@ -119,7 +120,8 @@ nonisolated struct AfterHelp: Equatable, Sendable {
             guard shown == 0 else { continue }
             // The tutor's work on a card is logged just after the answer it followed.
             let t = tutored.first { $0.card == a.card && $0.at >= a.at && $0.at < a.at.addingTimeInterval(300) }
-            let way: Way = if t?.explained == true { .explained } else if t?.reached.map({ $0 != .missing }) == true { .reasoned } else { .read }
+            let way: Way = if a.skipped { .skipped } else if t?.explained == true { .explained }
+                else if t?.reached.map({ $0 != .missing }) == true { .reasoned } else { .read }
             open[a.card] = misses.count
             misses.append(Miss(card: a.card, at: a.at, way: way))
         }

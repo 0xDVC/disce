@@ -35,9 +35,17 @@ _Avoid_: conversation, chat
 
 **Move**:
 One step the tutor takes in a **Tutor session**: a narrower question, a counter to a claim the passage contradicts,
-an answer to his question, a pushback on a right **Cold answer**, a **Familiar case**, the explanation, or naming the
-book's term.
+an answer to his question, a pushback on a right **Cold answer**, a **Familiar case**, the explanation, a **Re-test**,
+or naming the book's term.
 _Avoid_: hint, message
+
+**Re-test**:
+The **Move** straight after the explanation: one case the explanation didn't give, where the **Concept** decides what
+happens. His answer shows whether the explanation landed and places nothing.
+
+**Skip**:
+A cold miss that goes straight to the book's words with no tutor, drawn by chance for one miss in five, so ideas
+tutored and ideas only read can be compared on what comes back.
 
 **Stall**:
 A reply to the tutor's question that gets him no closer to the **Concept** than what he wrote before it.

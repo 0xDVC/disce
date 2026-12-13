@@ -109,6 +109,8 @@ final class EventLog {
         var label: Showed? = nil
         /// A right answer that gave way when the tutor pushed back on it.
         var caved = false
+        /// A cold miss that went straight to the book's words, the tutor skipped by chance.
+        var skipped = false
     }
 
     /// Every practice answer in every book, oldest first: the evidence card memories are rebuilt from.
@@ -116,7 +118,8 @@ final class EventLog {
         var stmt: OpaquePointer?
         sqlite3_prepare_v2(db, """
             SELECT at, book, ref, json_extract(data, '$.rating'), coalesce(seconds, 0), json_extract(data, '$.help'),
-                   json_extract(data, '$.case'), json_extract(data, '$.label'), coalesce(json_extract(data, '$.caved'), 0)
+                   json_extract(data, '$.case'), json_extract(data, '$.label'), coalesce(json_extract(data, '$.caved'), 0),
+                   coalesce(json_extract(data, '$.skipped'), 0)
             FROM event WHERE kind = 'answered' ORDER BY at, id
             """, -1, &stmt, nil)
         defer { sqlite3_finalize(stmt) }
@@ -129,7 +132,7 @@ final class EventLog {
                               help: sqlite3_column_text(stmt, 5).flatMap { Help(rawValue: String(cString: $0)) } ?? .none,
                               asked: sqlite3_column_text(stmt, 6).map { String(cString: $0) },
                               label: sqlite3_column_text(stmt, 7).flatMap { Showed(rawValue: String(cString: $0)) },
-                              caved: sqlite3_column_int64(stmt, 8) != 0))
+                              caved: sqlite3_column_int64(stmt, 8) != 0, skipped: sqlite3_column_int64(stmt, 9) != 0))
         }
         return out
     }

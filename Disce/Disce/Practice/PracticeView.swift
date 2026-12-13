@@ -57,7 +57,7 @@ struct PracticeSpace: View {
                     } else if let card = practice.queue.first, let s = session {
                         CardView(card: card, cue: s.question, finding: s.finding, mixed: !s.among.isEmpty,
                                  prompt: s.novel == nil ? practice.prompt(card) : s.among.isEmpty ? "Your answer" : "Which idea is at work, and how?",
-                                 answer: $answer, shown: s.shown, graded: s.graded, reading: s.reading,
+                                 answer: $answer, shown: s.shown, graded: s.graded, skipped: s.skipped, reading: s.reading,
                                  first: s.first, turns: s.turns, asking: s.asking, offers: s.offers, term: $term,
                                  typing: $typing, check: check, ask: { m in act(s) { await s.take(m) } }, name: name,
                                  flag: s.flag, open: { go(card) })
@@ -256,7 +256,8 @@ struct PracticeSpace: View {
         s.end()
         withAnimation {
             practice.answer(r, seconds: min(Date.now.timeIntervalSince(started), 120), graded: s.graded,
-                            tutored: s.turns, reached: s.turns.isEmpty ? nil : s.reached, asked: s.novel, among: s.among)
+                            tutored: s.turns, reached: s.turns.isEmpty ? nil : s.reached, asked: s.novel, among: s.among,
+                            skipped: s.skipped)
         }
         session = practice.queue.first.map(practice.tutor)
         (practice.queue.isEmpty ? Sound.done : Sound.place).play()
@@ -541,6 +542,7 @@ private extension AfterHelp.Way {
         case .reasoned: "You reasoned it out"
         case .explained: "The tutor explained it"
         case .read: "You read the book\u{2019}s words"
+        case .skipped: "No tutor, by chance"
         }
     }
 }
@@ -771,6 +773,8 @@ private struct CardView: View {
     @Binding var answer: String
     let shown: Bool
     var graded: Graded? = nil
+    /// The miss went straight to the book's words: chance skipped the tutor.
+    var skipped = false
     var reading = false
     /// His cold answer once the tutor has stepped in, and the exchange since.
     var first = ""
@@ -1067,11 +1071,20 @@ private struct CardView: View {
         if case .model(let v, _, _)? = graded {
             // The suggested rating is already tinted below, so this line says only what isn't there yet.
             let gap = v.missing.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-            Text(gap.isEmpty ? v.showed.rating.name : "Missing: \(gap)")
-                .font(.system(size: 12)).foregroundStyle(.secondary)
-                .lineLimit(1)
-                .help(v.missing)
-                .transition(.opacity)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(gap.isEmpty ? v.showed.rating.name : "Missing: \(gap)")
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .help(v.missing)
+                // Questions were due, so say why none came: by chance, and for what.
+                if skipped {
+                    Text("No tutor this time. One miss in five goes straight to the book, so Disce can tell whether the tutor helps you remember.")
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .font(.system(size: 12))
+            .transition(.opacity)
         }
     }
 

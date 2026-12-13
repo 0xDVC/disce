@@ -34,9 +34,9 @@ nonisolated enum Tutoring {
     /// the passage contradicts, as the grader found it. Each turn's `closer` says whether his reply to it got closer.
     static func next(turns: [Turn], showed: Showed, reply: String, missesInRow: Int, rightCold: Int, wrong: String = "",
                      patience: Int = Self.patience) -> Step {
-        // After an explanation, the term named, the bridge or a pushback, the book's words come up whatever he wrote:
-        // the card comes back tomorrow, when he says it unhelped.
-        if [.explain, .name, .again, .pushback].contains(turns.last?.move) { return .reveal }
+        // After an explanation and its re-test, the term named, the bridge or a pushback, the book's words come up
+        // whatever he wrote: the card comes back tomorrow, when he says it unhelped.
+        if [.explain, .retest, .name, .again, .pushback].contains(turns.last?.move) { return .reveal }
         // After a case in a world he knows, `showed` is about that case. Reasoned out there, it bridges to the book's
         // terms; got wrong there, it would only map his mistake onto them, so the explanation comes instead. A question
         // he asks with it, such as how the case bears on the book, is answered first, as anywhere else.

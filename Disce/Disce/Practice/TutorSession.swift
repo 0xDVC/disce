@@ -22,6 +22,9 @@ import SwiftUI
         var newCase: NewCase?
         /// Replies in a row that get him no closer before the tutor goes up a rung.
         var patience = Tutoring.patience
+        /// A cold miss on this card goes straight to the book's words, with no tutor: one card in five, by chance, so
+        /// that what comes back of ideas tutored and not tutored can be compared fairly.
+        var skip = false
     }
 
     struct NewCase {
@@ -61,10 +64,10 @@ import SwiftUI
     private(set) var asking = false
     /// The book's words are up, and he rates.
     private(set) var shown = false
+    /// He missed it cold and the book's words came up with no tutor, by chance (`Setup.skip`).
+    private(set) var skipped = false
     private(set) var log: [Event] = []
 
-    /// Answers that fell short since the card came up: two, and Explain It is offered.
-    private var tries = 0
     /// The grader's latest reading of the book's idea: what his writing lacks, what of it the passage contradicts, and
     /// the idea's words. It aims the tutor's next move.
     private var read: Verdict?
@@ -84,11 +87,12 @@ import SwiftUI
     /// He is naming the book's terms for his own phrases.
     var naming: Bool { turns.last?.move == .bridge }
 
-    /// The tutor's offers beside its latest question: a familiar case, once; the explanation after two tries, as the
-    /// socratic-tutor skill allows.
+    /// The tutor's offers beside its latest question: a familiar case, once, and the explanation, his at any question
+    /// as the socratic-tutor skill's \u{201C}just tell me\u{201D} is. Being told earns nothing on his rung: only his cold
+    /// answer places the card.
     var offers: [Move] {
         guard let last = turns.last, [.narrower, .simpler, .answer, .counter].contains(last.move), !shown else { return [] }
-        return (turns.contains { $0.move == .simpler } ? [] : [.simpler]) + (tries >= 2 ? [.explain] : [])
+        return (turns.contains { $0.move == .simpler } ? [] : [.simpler]) + [.explain]
     }
 
     /// The rating the reading of his cold answer suggests, for him to confirm or change. A right answer that gave way
@@ -137,7 +141,6 @@ import SwiftUI
         // won't reach him. The tutor steps back, and nothing leaves the Mac to read his reply.
         if [.narrower, .pushback, .answer, .counter].contains(turns.last?.move), Tutoring.stuck(written),
            case .ask(let m) = Tutoring.stepBack(turns) {
-            tries += 1
             return await run { await self.ask(m) }
         }
         // Where the case breaks is his to reason out, not graded. Then the idea again, with the case gone.
@@ -198,8 +201,10 @@ import SwiftUI
     private func label() async {
         let said = ([first] + turns.map(\.reply)).filter { !$0.isEmpty }
         // His answer to a case in a world he knows is read against that case alone: whether he reasoned it out there
-        // decides between the bridge and the explanation. It says nothing yet of what he has of the book's idea.
-        let familiar = turns.last?.move == .simpler ? turns.last?.say : nil
+        // decides between the bridge and the explanation. It says nothing yet of what he has of the book's idea. The
+        // re-test after an explanation is such a case too: what he writes there, just told, shows only whether the
+        // explanation landed.
+        let familiar = [.simpler, .retest].contains(turns.last?.move) ? turns.last?.say : nil
         reading = true
         let g: Graded
         if let familiar {
@@ -218,6 +223,7 @@ import SwiftUI
         if familiar == nil { reached = v.showed }
         // Whether this reply got him closer decides how long the tutor keeps asking before it helps more.
         if !turns.isEmpty {
+            turns[turns.count - 1].showed = v.showed
             turns[turns.count - 1].closer = v.closer
             turns[turns.count - 1].why = v.why
         }
@@ -225,9 +231,13 @@ import SwiftUI
                                  missesInRow: setup.missesInRow, rightCold: setup.rightCold, wrong: v.wrong ?? "",
                                  patience: setup.patience)
         guard case .ask(let m) = step else { return reveal() }
+        // A cold miss on a card drawn to skip the tutor gets the book's words, as reading alone would give them.
+        if turns.isEmpty, v.showed == .missing, setup.skip {
+            skipped = true
+            return reveal()
+        }
         read = v
         if m == .bridge { return await bridge(reply: said.last ?? "") }
-        if ![.pushback, .answer].contains(m) { tries += 1 }
         await ask(m)
     }
 
@@ -275,6 +285,22 @@ import SwiftUI
         withAnimation(Self.lands) { turns.append(t) }
         // Naming the term asks nothing of him: the book's words come up under it, and he rates.
         if t.move == .name { reveal() }
+        if t.move == .explain { await retest() }
+    }
+
+    /// The skill's re-test, straight after an explanation: one case the explanation didn't give, in a world he knows,
+    /// where the idea decides what happens. With no case that passes the checks, he says the idea back instead.
+    private func retest() async {
+        let used = Set(turns.compactMap(\.world))
+        guard let world = setup.worlds.first(where: { !used.contains($0) }) ?? setup.worlds.first else { return }
+        asking = true
+        let q = await gateway.newCase(concept: concept, passage: card.answer, world: world,
+                                      before: turns.filter { $0.move == .simpler }.map(\.say) + [novel].compactMap { $0 })
+        guard !ended else { return }
+        asking = false
+        log.append(.tried(.retest, world: world, passed: q != nil))
+        guard let q else { return }
+        withAnimation(Self.lands) { turns.append(Turn(move: .retest, say: q, world: world)) }
     }
 
     /// `typed` nil gives the term.
