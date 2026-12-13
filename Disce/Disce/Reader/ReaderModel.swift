@@ -94,6 +94,9 @@ nonisolated struct Highlight: Codable, Identifiable, Hashable {
     /// The text just before and after the words, so they can be found again if their offset drifts.
     var prefix: String?
     var suffix: String?
+    /// The figure a highlight of its caption stands for: in a book, the picture's path in it; in a PDF, "pdf" and the
+    /// figure's area on its page. Ask shows the model the figure itself.
+    var figure: String?
 
     /// Reading order: where the highlight starts in the book.
     static func inBook(_ a: Highlight, _ b: Highlight) -> Bool { (a.spine, a.start) < (b.spine, b.start) }
@@ -109,6 +112,8 @@ nonisolated struct PageSelection: Equatable {
     var endSpine: Int?
     var prefix: String?
     var suffix: String?
+    /// The figure whose caption these words are, when they came from a figure's menu.
+    var figure: String?
 }
 
 struct MarkRef: Identifiable, Hashable { let id: UUID }
@@ -627,6 +632,19 @@ final class ReaderModel {
             DispatchQueue.main.async {
                 menu.popUp(positioning: nil, at: web.isFlipped ? p : NSPoint(x: p.x, y: web.bounds.height - p.y), in: web)
             }
+        case "figureContext":
+            guard let web, let epub, let src = m["src"] as? String, let url = URL(string: src) else { return }
+            let path = String(url.path(percentEncoded: false).dropFirst())
+            let start = m["start"] as? Int ?? -1, end = m["end"] as? Int ?? -1
+            let caption = start >= 0 && end > start
+                ? PageSelection(text: m["text"] as? String ?? "", start: start, end: end, rect: rect(m["rect"]),
+                                prefix: m["prefix"] as? String, suffix: m["suffix"] as? String, figure: path)
+                : nil
+            let menu = figureMenu(caption: caption, image: epub.data(path).flatMap(NSImage.init(data:)))
+            let p = NSPoint(x: m["x"] as? Double ?? 0, y: m["y"] as? Double ?? 0)
+            DispatchQueue.main.async {
+                menu.popUp(positioning: nil, at: web.isFlipped ? p : NSPoint(x: p.x, y: web.bounds.height - p.y), in: web)
+            }
         case "select":
             guard let text = m["text"] as? String, let start = m["start"] as? Int, let end = m["end"] as? Int else { return }
             openMark = nil
@@ -785,7 +803,7 @@ final class ReaderModel {
         lastMeaning = meaning
         let first = s.spine ?? spine
         var h = Highlight(spine: first, start: s.start, end: s.end, endSpine: s.endSpine == first ? nil : s.endSpine,
-                          text: s.text, meaning: meaning, prefix: s.prefix, suffix: s.suffix)
+                          text: s.text, meaning: meaning, prefix: s.prefix, suffix: s.suffix, figure: s.figure)
         // Words that run into a highlight join it, as in Books: one highlight over both, in the meaning just
         // picked. It keeps the earliest one's identity, so its Ask conversation and practice stay with it, and
         // every note.
@@ -801,10 +819,11 @@ final class ReaderModel {
             let last = to.endSpine ?? to.spine
             h.endSpine = last == h.spine ? nil : last
             h.note = joined.map(\.note).filter { !$0.isEmpty }.joined(separator: "\n")
+            h.figure = s.figure ?? joined.lazy.compactMap(\.figure).first
             for o in joined.dropFirst() { talks[h.id, default: []] += talks.removeValue(forKey: o.id) ?? [] }
             if joined.count > 1 { saveTalks() }
             h.text = longest(all)
-            if let sel = pdfSelection(h), let t = sel.string { h.text = t.trimmingCharacters(in: .whitespacesAndNewlines) }
+            if let sel = pdfSelection(h) { h.text = pdfText(sel) }
         }
         // Lays the highlight down. A joined one is found again on the page by its words, so in a book it waits
         // for the page to read out the joined words first.
@@ -859,6 +878,7 @@ final class ReaderModel {
         let around = context(h)
         let outline = outline(at: h.spine)
         let index = searchIndex()
+        let figure = figurePNG(h)
         Task {
             // The rest of the book, found on this Mac: what he has read before the text around his passage, and where
             // a later chapter takes the question up.
@@ -870,7 +890,7 @@ final class ReaderModel {
                     to: Position(spine: last.spine, offset: last.start), chapterKey: own.chapterKey, most: Grounding.askEarlier)
             }
             var t = await Gateway.shared.ask(depth, question: q, selected: h.text, around: around, earlier: earlier,
-                                             outline: outline, before: before)
+                                             outline: outline, before: before, figure: figure)
             t?.ahead = ahead.map { Signpost(chapter: $0.chapter, spine: $0.spine, offset: $0.start, page: $0.page) }
             thinking = nil
             guard var turns = talks[h.id], !turns.isEmpty else { return }
@@ -1525,6 +1545,11 @@ final class ReaderModel {
         guard let v = pdfView, let page = v.page(for: p, nearest: false),
               case let at = v.convert(p, to: page),
               let f = PDFFigures.find(on: page).first(where: { $0.area.contains(at) }) else { return nil }
+        return pdfFigure(f, on: page)
+    }
+
+    private func pdfFigure(_ f: PDFFigure, on page: PDFPage) -> Figure? {
+        guard let v = pdfView else { return nil }
         let crop = page.bounds(for: .cropBox)
         let area = f.area.union(f.captionArea.insetBy(dx: -3, dy: -3)).intersection(crop)
         let from = pdfRect(area, on: page)
@@ -1611,19 +1636,8 @@ final class ReaderModel {
     /// The mouse came up on a PDF page: words selected show the capsule; a click on a highlight opens its card, and
     /// one on a figure opens the figure.
     func pdfMouseUp(at p: NSPoint) {
-        guard let v = pdfView, let pdf else { return }
-        if let picked = v.currentSelection, let sel = wholeWords(picked, in: pdf), let raw = sel.string,
-           case let text = pdfProse(raw), !text.isEmpty,
-           let first = sel.pages.first, let last = sel.pages.last, sel.numberOfTextRanges(on: last) > 0 {
-            let a = sel.range(at: 0, on: first), b = sel.range(at: sel.numberOfTextRanges(on: last) - 1, on: last)
-            openMark = nil
-            if sel !== picked { v.setCurrentSelection(sel, animate: false) }
-            selection = PageSelection(text: text, start: a.location, end: NSMaxRange(b), rect: pdfRect(sel),
-                                      spine: pdf.index(for: first), endSpine: pdf.index(for: last),
-                                      prefix: (first.string ?? "").around(a.location).before,
-                                      suffix: (last.string ?? "").around(NSMaxRange(b)).after)
-            return
-        }
+        guard let v = pdfView else { return }
+        if let picked = v.currentSelection, take(picked) { return }
         selection = nil
         guard let (id, r) = pdfMark(at: p) else {
             openMark = nil
@@ -1633,6 +1647,29 @@ final class ReaderModel {
         // The card hangs from the line clicked, which matters when a highlight runs over two pages.
         markRect = r
         openMark = MarkRef(id: id)
+    }
+
+    /// Words selected on a PDF page become the selection the capsule and menu act on, widened to whole words.
+    private func take(_ picked: PDFSelection) -> Bool {
+        guard let v = pdfView, let pdf, let sel = wholeWords(picked, in: pdf),
+              case let text = pdfText(sel), !text.isEmpty,
+              let first = sel.pages.first, let last = sel.pages.last, sel.numberOfTextRanges(on: last) > 0 else { return false }
+        let a = sel.range(at: 0, on: first), b = sel.range(at: sel.numberOfTextRanges(on: last) - 1, on: last)
+        openMark = nil
+        if sel !== picked { v.setCurrentSelection(sel, animate: false) }
+        selection = PageSelection(text: text, start: a.location, end: NSMaxRange(b), rect: pdfRect(sel),
+                                  spine: pdf.index(for: first), endSpine: pdf.index(for: last),
+                                  prefix: (first.string ?? "").around(a.location).before,
+                                  suffix: (last.string ?? "").around(NSMaxRange(b)).after)
+        return true
+    }
+
+    /// A right click in a code listing on a PDF page, with nothing selected, selects the whole listing, as in a book.
+    func pdfSelectListing(at p: NSPoint) -> Bool {
+        guard let v = pdfView, let page = v.page(for: p, nearest: false),
+              let sel = codeListing(on: page, at: v.convert(p, to: page)) else { return false }
+        v.setCurrentSelection(sel, animate: false)
+        return take(sel)
     }
 
     /// The highlight under a point in the PDF view, and the line of it there.
@@ -1682,6 +1719,84 @@ final class ReaderModel {
             item("Remove Highlight", "trash") { [self] in remove(id) }
         }
         return menu
+    }
+
+    /// A figure's right-click menu. A figure is highlighted by its caption, the words that name it, so it is in the
+    /// list, keeps its notes and its Ask conversation, and is found again, as any highlight is; Ask also shows the
+    /// model the figure. Its caption already highlighted, the menu is that highlight's. With no caption, a figure
+    /// can only be copied.
+    func figureMenu(caption: PageSelection?, image: NSImage?) -> NSMenu {
+        var menu = NSMenu()
+        if let c = caption {
+            let probe = Highlight(spine: c.spine ?? spine, start: c.start, end: c.end, endSpine: c.endSpine, text: c.text, meaning: .key)
+            if let i = marks.firstIndex(where: { Self.overlap($0, probe) }) {
+                if marks[i].figure == nil { marks[i].figure = c.figure; saveMarks(redraw: false) }
+                menu = contextMenu(mark: marks[i].id, at: c.rect) ?? menu
+            } else {
+                menu.autoenablesItems = false
+                for m in Meaning.allCases {
+                    let i = MenuAction(m.name) { [self] in selection = c; mark(m) }
+                    i.image = .dot(m.inkColor(settings.theme, dark: dark).withAlphaComponent(0.92))
+                    menu.addItem(i)
+                }
+                menu.addItem(.separator())
+                menu.addItem(MenuAction("Add Note", symbol: "note.text") { [self] in selection = c; mark(lastMeaning, openNote: true) })
+                menu.addItem(MenuAction("Ask About Figure", symbol: "text.bubble") { [self] in selection = c; mark(.question, ask: true) })
+            }
+        }
+        if let image {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            menu.addItem(MenuAction("Copy Image", symbol: "photo.on.rectangle") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.writeObjects([image])
+            })
+        }
+        return menu
+    }
+
+    /// The menu for the PDF figure under a point, or nil when there is no figure there.
+    func pdfFigureMenu(at p: NSPoint) -> NSMenu? {
+        guard let v = pdfView, let pdf, let page = v.page(for: p, nearest: false),
+              case let at = v.convert(p, to: page),
+              let f = PDFFigures.find(on: page).first(where: { $0.area.contains(at) }) else { return nil }
+        var caption: PageSelection?
+        if !f.captionArea.isNull, let sel = page.selection(for: f.captionArea), sel.numberOfTextRanges(on: page) > 0,
+           case let text = pdfProse(sel.string ?? ""), !text.isEmpty {
+            let a = sel.range(at: 0, on: page), b = sel.range(at: sel.numberOfTextRanges(on: page) - 1, on: page)
+            let i = pdf.index(for: page), string = page.string ?? ""
+            let r = f.area
+            caption = PageSelection(text: text, start: a.location, end: NSMaxRange(b), rect: pdfRect(f.area, on: page),
+                                    spine: i, endSpine: i, prefix: string.around(a.location).before,
+                                    suffix: string.around(NSMaxRange(b)).after,
+                                    figure: "pdf \(r.minX) \(r.minY) \(r.width) \(r.height)")
+        }
+        return figureMenu(caption: caption, image: pdfFigure(at: p)?.image)
+    }
+
+    /// The picture a figure highlight stands for, as Ask sends it: a PNG no longer than 1,568 pixels a side, the
+    /// most the models look at before shrinking it themselves.
+    func figurePNG(_ h: Highlight) -> Data? {
+        guard let ref = h.figure else { return nil }
+        var image: NSImage?
+        if let epub, !ref.hasPrefix("pdf ") {
+            image = epub.data(ref).flatMap(NSImage.init(data:))
+        } else if let pdf, let page = pdf.page(at: h.spine) {
+            let n = ref.split(separator: " ").dropFirst().compactMap { Double($0) }
+            guard n.count == 4 else { return nil }
+            let saved = CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
+            if let f = PDFFigures.find(on: page).first(where: { $0.area.intersects(saved) }) { image = pdfFigure(f, on: page)?.image }
+        }
+        guard let image, let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let k = min(1, 1568 / Double(max(cg.width, cg.height)))
+        let w = max(1, Int(Double(cg.width) * k)), h = max(1, Int(Double(cg.height) * k))
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.setFillColor(.white)
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.interpolationQuality = .high
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage().flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
     }
 
     /// A selection widened to whole words, as a drag that starts or ends inside a word means the whole word.
@@ -1882,6 +1997,83 @@ final class BookSchemeHandler: NSObject, WKURLSchemeHandler {
 nonisolated func pdfProse(_ raw: String) -> String {
     raw.replacing(/(\p{L})-\s*\n\s*(\p{Ll})/, with: { "\($0.1)\($0.2)" })
         .replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespaces)
+}
+
+/// A PDF selection's words as the book means them: code line for line, each line indented as far as it sits on the
+/// page (a PDF rarely keeps the spaces that indent a line, and Python's meaning is in them); anything else as prose.
+/// Code is told by its typewriter face, from the page itself: every word is as wide per letter as every other,
+/// where prose's “ill” and “mom” differ by a third or more. PDFKit's own font names can't say, since it reports
+/// most books' text as Helvetica.
+nonisolated func pdfText(_ sel: PDFSelection) -> String {
+    let prose = pdfProse(sel.string ?? "")
+    var lines: [(x: CGFloat, text: String, lead: Int, widths: [CGFloat])] = []
+    for line in sel.selectionsByLine() {
+        guard let page = line.pages.first else { continue }
+        let raw = (line.string ?? "").trimmingCharacters(in: .newlines)
+        let text = raw.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { continue }
+        lines.append((line.bounds(for: page).minX, text, raw.prefix { $0 == " " }.count, letterWidths(line, on: page)))
+    }
+    let even = lines.filter { l in
+        guard let lo = l.widths.min(), let hi = l.widths.max(), hi > 0 else { return false }
+        return (hi - lo) / hi < 0.05
+    }
+    let code = even.flatMap(\.widths).count, all = lines.flatMap(\.widths).count
+    guard lines.count > 1, code >= 3, Double(code) >= Double(all) * 0.6, let left = lines.map(\.x).min() else { return prose }
+    let pitch = even.flatMap(\.widths).sorted()[code / 2]
+    return lines.map { l in
+        let measured = Int(((l.x - left) / pitch).rounded())
+        return String(repeating: " ", count: measured > 0 ? measured : l.lead) + l.text
+    }.joined(separator: "\n")
+}
+
+/// The code listing a point on a PDF page falls in: the line there, when it is set in a typewriter face, and the
+/// lines above and below it at the same letter width, across at most one blank line. A line with no word of two
+/// letters, such as a closing brace, joins the listing round it. Nil anywhere else, and for a lone line of one word,
+/// which a heading in an even face could be.
+nonisolated func codeListing(on page: PDFPage, at point: CGPoint) -> PDFSelection? {
+    guard let all = page.selection(for: page.bounds(for: .cropBox)) else { return nil }
+    let lines = all.selectionsByLine().filter { !($0.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    let boxes = lines.map { $0.bounds(for: page) }
+    guard let i = boxes.firstIndex(where: { $0.minY - 2 <= point.y && point.y <= $0.maxY + 2 && point.x >= $0.minX - 24 }) else { return nil }
+    let widths = lines.map { letterWidths($0, on: page) }
+    func pitch(_ w: [CGFloat]) -> CGFloat? {
+        guard let lo = w.min(), let hi = w.max(), hi > 0, (hi - lo) / hi < 0.05 else { return nil }
+        return w.sorted()[w.count / 2]
+    }
+    guard let p = pitch(widths[i]) else { return nil }
+    func joins(_ k: Int, _ near: Int) -> Bool {
+        guard lines.indices.contains(k),
+              abs(boxes[k].midY - boxes[near].midY) <= max(boxes[k].height, boxes[near].height) * 3 else { return false }
+        if widths[k].isEmpty { return true }
+        guard let q = pitch(widths[k]) else { return false }
+        return abs(q - p) / p < 0.05
+    }
+    var lo = i, hi = i
+    while joins(lo - 1, lo) { lo -= 1 }
+    while joins(hi + 1, hi) { hi += 1 }
+    guard widths[lo...hi].joined().count >= 2 else { return nil }
+    guard let sel = lines[lo].copy() as? PDFSelection else { return nil }
+    for k in lo...hi where k > lo { sel.add(lines[k]) }
+    return sel
+}
+
+/// The width per letter of each word of two letters or more on one line of a PDF page.
+private nonisolated func letterWidths(_ line: PDFSelection, on page: PDFPage) -> [CGFloat] {
+    guard line.numberOfTextRanges(on: page) > 0, let s = page.string as NSString? else { return [] }
+    let r = line.range(at: 0, on: page), end = min(NSMaxRange(r), s.length)
+    var out: [CGFloat] = [], start = -1
+    for i in r.location...end {
+        if i < end, !CharacterSet.whitespacesAndNewlines.contains(UnicodeScalar(s.character(at: i)) ?? " ") {
+            if start < 0 { start = i }
+            continue
+        }
+        if start >= 0, i - start >= 2, let w = page.selection(for: NSRange(location: start, length: i - start)) {
+            out.append(w.bounds(for: page).width / CGFloat(i - start))
+        }
+        start = -1
+    }
+    return out
 }
 
 /// Text with every space, line break and soft hyphen taken out, so two layouts of the same words compare equal.
