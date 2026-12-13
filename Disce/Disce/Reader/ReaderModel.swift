@@ -1292,9 +1292,10 @@ final class ReaderModel {
         if Reading.read(spell, pdf: pdf != nil) { stretchSeconds += s.seconds }
         var data: [String: Any] = ["to": [to.spine, to.offset]]
         if let chars = spell.chars { data["chars"] = chars }
-        log.add(.read, book: record.id, at: from, seconds: s.seconds.rounded(), data: data, time: s.start)
-        // As the log now gives it back, so what's kept and what's reloaded agree.
-        rereads?.read(Reading.Spell(from: from, to: to, seconds: s.seconds.rounded(), at: s.start, chars: spell.chars))
+        // Kept only once it's in the log, and as the log now gives it back, so what's kept and what's reloaded agree.
+        if log.add(.read, book: record.id, at: from, seconds: s.seconds.rounded(), data: data, time: s.start) {
+            rereads?.read(Reading.Spell(from: from, to: to, seconds: s.seconds.rounded(), at: s.start, chars: spell.chars))
+        }
         offerAgain()
     }
 
