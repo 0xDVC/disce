@@ -1503,16 +1503,7 @@ final class ReaderModel {
     /// rated by whether his words had it. The case moves no idea: it is about the two together.
     func recordCheck(_ c: ChapterCheck, words: String, got: Set<String>, connected: Connected? = nil) {
         var data: [String: Any] = ["entry": c.entry, "title": c.title, "text": words, "ideas": c.ideas.count, "got": got.count]
-        if let k = connected {
-            var d: [String: Any] = ["ideas": k.connection.ideas.map(\.id), "case": k.connection.question, "answer": k.answer]
-            if case .model(let v, let model, let retention) = k.graded {
-                d["label"] = v.showed.rawValue
-                d["missing"] = v.missing
-                d["model"] = model
-                d["retention"] = retention
-            }
-            data["connect"] = d
-        }
+        if let connected { data["connect"] = connected.logged }
         logEvent(.recalled, data)
         // He ticks whether his own words had each idea, not whether he had the book's terms.
         for card in c.ideas { Practice.shared.record(card, got.contains(card.id) ? .partly : .missed) }

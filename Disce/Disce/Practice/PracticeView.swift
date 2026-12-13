@@ -338,6 +338,8 @@ private struct KeptView: View {
     @State private var filled = false
     /// Read once from the event log when the page comes up: nothing on it changes while it's showing.
     @State private var after: AfterHelp?
+    /// The chapters' connecting cases he answered, newest first, read with `after`.
+    @State private var joined: [EventLog.ConnectingCase] = []
 
     var body: some View {
         let days = recalled
@@ -356,6 +358,7 @@ private struct KeptView: View {
                 .padding(.top, 40)
                 chapters.padding(.top, 36)
                 misses.padding(.top, 40)
+                together.padding(.top, 40)
             }
             .frame(maxWidth: 680, alignment: .leading)
             .padding(.horizontal, 48)
@@ -367,6 +370,7 @@ private struct KeptView: View {
         .onAppear {
             let book = model.record.id
             after = AfterHelp(practice.answers.filter { $0.book == book }, tutored: EventLog.shared.tutored(book: book))
+            joined = EventLog.shared.connectingCases(book: book).reversed()
         }
     }
 
@@ -534,6 +538,95 @@ private struct KeptView: View {
                 }
             }
         }
+    }
+
+    /// Each chapter's connecting case, newest first: the two ideas it took and how his answer went, counted like
+    /// After a miss. A click shows the case and what he wrote.
+    @ViewBuilder private var together: some View {
+        if !joined.isEmpty {
+            let read = joined.filter { $0.label != nil }
+            let had = read.filter { $0.label != .missing }.count
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Two ideas together").font(.system(size: 13, weight: .semibold))
+                    Spacer(minLength: 12)
+                    if !read.isEmpty {
+                        Text("\(had) of \(read.count)").font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
+                            .accessibilityLabel("\(had) of \(read.count) had both ideas")
+                    }
+                }
+                .padding(.bottom, 8)
+                // The rows' press highlight reaches past the text, so the marks line up with the heading.
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(joined.enumerated()), id: \.offset) { _, c in CaseRow(item: c) }
+                }
+                .padding(.horizontal, -10)
+            }
+        }
+    }
+}
+
+/// One chapter's connecting case: a mark filled when his answer had both ideas, a ring when it didn't, faint when it
+/// couldn't be read; the chapter and the two ideas; and, open, the case and what he wrote.
+private struct CaseRow: View {
+    let item: EventLog.ConnectingCase
+    @State private var open = false
+
+    private var result: String { item.label?.rating.name ?? "" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.25)) { open.toggle() }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    MissMark(since: item.label.map { $0 == .missing ? .missed : .alone } ?? .waiting)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(chapterLabel(item.title)).font(.system(size: 13)).lineLimit(1)
+                        if !item.names.isEmpty {
+                            Text(item.names.joined(separator: " and ")).font(.system(size: 12)).foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 12)
+                    Text(result).font(.system(size: 12)).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                }
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressRow())
+            .focusEffectDisabled()
+            .accessibilityValue(result)
+            .accessibilityHint(open ? "Hides the case" : "Shows the case and your answer")
+            if open {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(item.question)
+                        .font(.system(size: 15, design: .serif)).lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !item.answer.isEmpty {
+                        HStack(alignment: .top, spacing: 12) {
+                            RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
+                            Text(item.answer).font(.system(size: 13)).foregroundStyle(.secondary).lineSpacing(2)
+                                .textSelection(.enabled)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if item.label == .missing, !item.missing.isEmpty {
+                        Text("Missing: \(item.missing)").font(.system(size: 12)).foregroundStyle(.secondary)
+                    }
+                }
+                // Under the chapter's name, past the mark.
+                .padding(.leading, 10 + MissMark.size + 12).padding(.trailing, 10).padding(.top, 2).padding(.bottom, 12)
+                // Closing, it fades before the row below has come up through it.
+                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: -4)),
+                                        removal: .opacity.animation(.easeOut(duration: 0.1))))
+            }
+        }
+        // A closing case shrinks away inside its own row, as a Mac disclosure does, never over the next one.
+        .clipped()
     }
 }
 

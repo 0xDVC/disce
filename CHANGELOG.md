@@ -48,6 +48,9 @@ Unreleased to the version and date, and copy that section into the update's note
 - A chapter's check ends on a case the chapter doesn't give, where two of its ideas are at work together. Say what
   happens and why; the answer is read for both ideas and how one bears on the other, and then the two are shown in the
   book's words. Skip passes it by, and it doesn't count toward how well you know either idea.
+- Done for today lists your chapters' connecting cases under Two ideas together, newest first: each chapter, the two
+  ideas its case took, and how your answer went, with a count like After a miss. Click one to see the case, what
+  you wrote, and what was missing.
 - One miss in five, chosen by chance, goes straight to the book's words with no tutor, and the card says why. After a
   miss, on the practice screen, lists these apart as "No tutor, by chance", so you can see whether the ideas the tutor
   worked through with you come back more often than ideas you only read.

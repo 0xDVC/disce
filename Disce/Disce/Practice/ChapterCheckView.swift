@@ -124,6 +124,19 @@ struct Connected {
     let connection: Connection
     let answer: String
     let graded: Graded
+
+    /// What the chapter's `recalled` event keeps of it, under \u{201C}connect\u{201D}: what the practice screen lists.
+    var logged: [String: Any] {
+        var d: [String: Any] = ["ideas": connection.ideas.map(\.id), "names": connection.ideas.map { $0.concept ?? $0.cue },
+                                "case": connection.question, "answer": answer]
+        if case .model(let v, let model, let retention) = graded {
+            d["label"] = v.showed.rawValue
+            d["missing"] = v.missing
+            d["model"] = model
+            d["retention"] = retention
+        }
+        return d
+    }
 }
 
 /// Practice's opening step after a chapter read to its end: first \u{201C}What do you understand?\u{201D} in his own
@@ -459,7 +472,7 @@ private struct IdeaRow: View {
 }
 
 /// A row that darkens the moment it's pressed, as a Mac list row does.
-private struct PressRow: ButtonStyle {
+struct PressRow: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.primary.opacity(configuration.isPressed ? 0.06 : 0)))

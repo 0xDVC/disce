@@ -24,7 +24,8 @@ final class EventLog {
         /// The tutor worked a card with him after his cold answer: `ref` is the card, `data` each move and what he
         /// wrote back, the world a simpler case used, and what his writing reached in the end.
         case tutored
-        /// A chapter recalled in his own words at its end: `data` has the entry, the words, and how many of its ideas he had.
+        /// A chapter recalled in his own words at its end: `data` has the entry, the words, how many of its ideas he
+        /// had, and under "connect" the connecting case he answered, when he did.
         case recalled
         /// Two cold misses in a row in a chapter: the rest of it waits until he reads it again. `ref` is the chapter,
         /// the place is the first passage he missed there, and `data` has the chapter's title and each card he missed
@@ -166,6 +167,33 @@ final class EventLog {
                                 reached: sqlite3_column_text(stmt, 3).flatMap { Showed(rawValue: String(cString: $0)) }))
         }
         return out
+    }
+
+    /// A chapter's connecting case, as he answered it at the chapter's end.
+    struct ConnectingCase {
+        let at: Date
+        /// The chapter's title.
+        let title: String
+        /// The two ideas it took, by name, as they were when he answered.
+        let names: [String]
+        let question: String
+        let answer: String
+        /// What the grader read in his answer; nil when it couldn't be read.
+        let label: Showed?
+        /// What it found missing, in a few words.
+        let missing: String
+    }
+
+    /// Every connecting case answered in a book, oldest first.
+    func connectingCases(book: String) -> [ConnectingCase] {
+        events(book: book).compactMap { e in
+            guard e.kind == Kind.recalled.rawValue, let data = e.data?.data(using: .utf8),
+                  let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let c = o["connect"] as? [String: Any], let question = c["case"] as? String else { return nil }
+            return ConnectingCase(at: e.at, title: o["title"] as? String ?? "", names: c["names"] as? [String] ?? [],
+                                  question: question, answer: c["answer"] as? String ?? "",
+                                  label: (c["label"] as? String).flatMap(Showed.init), missing: c["missing"] as? String ?? "")
+        }
     }
 
     /// Every spell of reading in a book: where it began, where it ended, and how long it took.
