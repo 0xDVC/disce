@@ -51,6 +51,8 @@ final class EventLog {
 
     init(at url: URL) {
         guard sqlite3_open(url.path, &db) == SQLITE_OK else { sqlite3_close(db); db = nil; return }
+        // The book-and-kind indexes are built here, on the main thread, the first time a log from before them is
+        // opened: once, and about a tenth of a second for 200,000 events, years of reading.
         sqlite3_exec(db, """
             PRAGMA journal_mode = WAL;
             CREATE TABLE IF NOT EXISTS event (
@@ -60,18 +62,44 @@ final class EventLog {
             CREATE INDEX IF NOT EXISTS event_book_kind ON event (book, kind, at);
             CREATE INDEX IF NOT EXISTS event_kind ON event (kind, at);
             """, nil, nil, nil)
+        seen = dataVersion
     }
 
-    /// Goes up each time an answer or a chapter set aside is logged: what was read from the log about practice
-    /// before then is out of date.
-    private(set) var practiced = 0
+    /// Goes up each time an answer or a chapter set aside is logged, and whenever another connection has written to
+    /// the file: what was read from the log about practice before then is out of date.
+    var practiced: Int {
+        catchUp()
+        return logged
+    }
+    private var logged = 0
     /// Every answer, as `answers()` last read them, until the next answer is logged.
     private var answered: [Answer]?
+    /// The file's `data_version` when last looked at. It moves when another connection commits, which this one's
+    /// counts and kept answers can't see.
+    private var seen: Int64 = 0
+
+    private var dataVersion: Int64 {
+        var stmt: OpaquePointer?
+        sqlite3_prepare_v2(db, "PRAGMA data_version", -1, &stmt, nil)
+        defer { sqlite3_finalize(stmt) }
+        return sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : seen
+    }
+
+    /// Another connection wrote to the log: anything may have been added, so what's kept is read again.
+    private func catchUp() {
+        let v = dataVersion
+        guard v != seen else { return }
+        seen = v
+        answered = nil
+        logged += 1
+    }
 
     isolated deinit { sqlite3_close(db) }
 
+    /// Whether the event went in: a busy or full disk, or a log that wouldn't open, loses it.
+    @discardableResult
     func add(_ kind: Kind, book: String, at p: Position?, ref: String? = nil, seconds: Double? = nil,
-             data: [String: Any] = [:], time: Date = .now) {
+             data: [String: Any] = [:], time: Date = .now) -> Bool {
         var stmt: OpaquePointer?
         sqlite3_prepare_v2(db, "INSERT INTO event (at, book, kind, spine, place, ref, seconds, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", -1, &stmt, nil)
         defer { sqlite3_finalize(stmt) }
@@ -84,9 +112,10 @@ final class EventLog {
         if !data.isEmpty, let json = try? JSONSerialization.data(withJSONObject: data, options: .sortedKeys) {
             sqlite3_bind_text(stmt, 8, String(decoding: json, as: UTF8.self), -1, Self.transient)
         }
-        sqlite3_step(stmt)
+        guard sqlite3_step(stmt) == SQLITE_DONE else { return false }
         if kind == .answered { answered = nil }
-        if kind == .answered || kind == .setAside { practiced += 1 }
+        if kind == .answered || kind == .setAside { logged += 1 }
+        return true
     }
 
     /// A book's events, oldest first: only those of `kinds`, when any are given.
@@ -130,6 +159,7 @@ final class EventLog {
 
     /// Every practice answer in every book, oldest first: the evidence card memories are rebuilt from.
     func answers() -> [Answer] {
+        catchUp()
         if let answered { return answered }
         var stmt: OpaquePointer?
         sqlite3_prepare_v2(db, """
