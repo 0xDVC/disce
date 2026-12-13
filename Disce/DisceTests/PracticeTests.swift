@@ -55,6 +55,20 @@ struct PracticeTests {
         #expect(aside.again(aside.since([after], pdf: false), answers: [miss, retried]).isEmpty)
     }
 
+    @Test func `two misses send him back only when both are from the chapter, wherever in the run they fall`() {
+        let q = { (id: String, chapter: String) in
+            Card(id: id, book: "b", source: .concept, context: "\(chapter) \u{00B7} 12", cue: "", prompt: "", answer: "",
+                 lead: nil, note: nil, spine: 0, offset: 0)
+        }
+        let (a1, a2, b1, b2) = (q("a1", "Stocks"), q("a2", "Stocks"), q("b1", "Flows"), q("b2", "Flows"))
+        #expect(Practice.setAside([a1]) == nil)
+        #expect(Practice.setAside([a1, b1]) == nil)
+        #expect(Practice.setAside([a1, b1, b2]) == "b/Flows")
+        #expect(Practice.setAside([a1, b1, a2]) == "b/Stocks")
+        // A miss that came straight back and was missed again is still two misses in its chapter.
+        #expect(Practice.setAside([a1, a1]) == "b/Stocks")
+    }
+
     @Test func `new cards come from nearest his place: just read, then further back, then ahead`() {
         func at(_ id: String, _ spine: Int, _ offset: Int) -> Card {
             Card(id: id, book: "b", source: .concept, context: "", cue: "", prompt: "", answer: "", lead: nil, note: nil,

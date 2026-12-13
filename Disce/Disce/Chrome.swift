@@ -13,14 +13,16 @@ extension View {
     }
 
     /// The window's title, centred over this view in the title bar's band, in quiet grey: always there, never in the way.
-    func quietTitle(_ title: Text, shown: Bool = true) -> some View {
-        modifier(QuietTitle(title: title, shown: shown))
+    /// `clear` is how far it keeps from each side, so a long title gives way before the buttons it shares the band with.
+    func quietTitle(_ title: Text, shown: Bool = true, clear: CGFloat = 110) -> some View {
+        modifier(QuietTitle(title: title, shown: shown, clear: clear))
     }
 }
 
 private struct QuietTitle: ViewModifier {
     let title: Text
     let shown: Bool
+    let clear: CGFloat
     @State private var band: CGFloat = 52
 
     func body(content: Content) -> some View {
@@ -29,7 +31,7 @@ private struct QuietTitle: ViewModifier {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .padding(.horizontal, 110)
+                .padding(.horizontal, clear)
                 .frame(maxWidth: .infinity)
                 .frame(height: band)
                 .offset(y: -band)

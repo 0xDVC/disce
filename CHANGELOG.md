@@ -61,6 +61,12 @@ Unreleased to the version and date, and copy that section into the update's note
   reaches the top.
 - A Show Me figure's question and the book's sentence it quotes are a size smaller, 16 points beside 14-point words
   and a 22-point title, so the pane reads quieter than the page beside it.
+- The library's turning shelf holds the ten books you read last. The rest of what you're reading stands on a Still
+  Reading shelf below it, and one you open from there comes round to the front. The shelf used to take every book
+  you were reading and grow its front cover with each one, until at sixty it filled the window.
+- A highlight's note shows whole, in as many lines as there's room for beside the passage, where it used to stop
+  after six lines with no sign of the rest.
+- The end of practice gives a best day of two hours or more in hours, such as "14 h", not "840 min".
 
 ### Fixed
 - Picking a quick model on OpenRouter that thinks at length, such as Gemini 4 Neon, no longer leaves practice
@@ -102,6 +108,15 @@ Unreleased to the version and date, and copy that section into the update's note
 - A PDF section starts at its own heading, not at the top of its page, so Ask, practice and Show Me see what it
   says. In Inference Engineering, 1.4.1 Latency Percentiles held one sentence and its explanation fell under 1.4.2.
 - Show Me no longer drops an idea because the PDF splits a word, such as "fi ne-tune" for "fine-tune".
+- Read It Again sends you back to a chapter only after two misses in that chapter. A miss in one chapter and then
+  one in another used to send you back to the second after its first miss.
+- With the sidebar hidden, a long section title stops short of the window's buttons instead of running under
+  them. Opening Show Me, which hides the sidebar, always showed it.
+- A bookmark whose page opens on the second half of a hyphenated word lists the page's first words from the next
+  whole word, not "ence as the service…".
+- Holding the pointer over a book's title in the library shows it in full when the shelf cuts it short.
+- With ten books in progress, the library's shelf no longer shows the last of them to the left of the first,
+  where the shelf doesn't turn.
 
 ## [0.2] - 2026-12-11
 

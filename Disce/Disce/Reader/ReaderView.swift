@@ -27,7 +27,9 @@ struct ReaderView: View {
                 .scaleEffect(model.receded ? 0.96 : 1)
                 .blur(radius: model.receded ? 8 : 0)
                 .navigationTitle(model.chapterTitle)
-                .quietTitle(Text(model.chapterTitle))
+                // With the sidebar hidden, the window buttons, the sidebar button and Back all sit over the page, so
+                // the title keeps clear of them on both sides and stays centred.
+                .quietTitle(Text(model.chapterTitle), clear: columns == .detailOnly ? 200 : 110)
                 // Practice takes over the page, not the window: the Contents sidebar stays live beside it, and
                 // choosing anything there gives the page back at that place.
                 .overlay {
@@ -504,13 +506,24 @@ struct BookmarkCommand: View {
 struct BookmarkRow: View {
     let bookmark: Bookmark
 
+    /// The page's first words, from its first whole one: a page can open on the second half of a word hyphenated
+    /// across the turn, which shows as lower-case letters straight after the letters before it. (A paragraph after a
+    /// heading can follow a letter too, with no space between the blocks, but it opens on a capital.)
+    private var opening: String? {
+        guard var q = bookmark.quote?.split(whereSeparator: \.isWhitespace).joined(separator: " "), !q.isEmpty else { return nil }
+        if bookmark.prefix?.last?.isLetter == true, q.first?.isLowercase == true, let space = q.firstIndex(of: " ") {
+            q = String(q[q.index(after: space)...])
+        }
+        return q
+    }
+
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: "bookmark.fill").font(.system(size: 11)).foregroundStyle(.red)
             // The chapter, then the page's first words: two marks in one long chapter still read apart.
             VStack(alignment: .leading, spacing: 2) {
                 Text(bookmark.chapter).font(.system(size: 13)).lineLimit(1)
-                if let q = bookmark.quote?.split(whereSeparator: \.isWhitespace).joined(separator: " "), !q.isEmpty {
+                if let q = opening {
                     Text(q).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
@@ -974,9 +987,15 @@ struct MoreMenu: View {
 struct NoteCard: View {
     let model: ReaderModel
     let mark: Highlight
+    /// The height there is for the card on the side of the passage it opens on.
+    let room: CGFloat
     @State private var note = ""
     @FocusState private var editing: Bool
     @Namespace private var swatches
+
+    /// Note lines that fit beside the passage: the rest of the card (four lines of passage at most, the colours, the
+    /// padding) takes about 160 points, and a line of the note about 16.
+    private var lines: Int { min(14, max(3, Int((room - 160) / 16))) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -987,8 +1006,10 @@ struct NoteCard: View {
             }
             HStack(alignment: .top, spacing: 10) {
                 RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
+                // A note is his own words, so it shows whole as far as the room beside the passage allows, and
+                // scrolls past that.
                 TextField(mark.meaning.prompt, text: $note, axis: .vertical)
-                    .textFieldStyle(.plain).font(.system(size: 13)).lineLimit(1...6)
+                    .textFieldStyle(.plain).font(.system(size: 13)).lineLimit(1...lines)
                     .focused($editing)
                     .onChange(of: note) { model.setNote(mark.id, note) }
                     .onSubmit { model.openMark = nil }
@@ -1379,11 +1400,12 @@ struct PageLayer: View {
         if let ref = model.openMark, let h = model.mark(ref.id) {
             let r = model.markRect
             let w: CGFloat = model.asking ? 400 : 364, need: CGFloat = model.asking ? 320 : 250
-            // Below the words when the card fits there, else on whichever side has more room; Ask fits itself to it.
+            // Below the words when the card fits there, else on whichever side has more room; Ask and the note fit
+            // themselves to it.
             let under = size.height - r.maxY - 20, over = r.minY - 20
             let below = under >= need || under >= over
             Group {
-                if model.asking { AskCard(model: model, mark: h, room: below ? under : over) } else { NoteCard(model: model, mark: h) }
+                if model.asking { AskCard(model: model, mark: h, room: below ? under : over) } else { NoteCard(model: model, mark: h, room: below ? under : over) }
             }
                 .frame(width: w)
                 .fixedSize(horizontal: false, vertical: true)

@@ -60,7 +60,7 @@ struct StandingCalendar<Detail: View>: View {
             HStack(alignment: .lastTextBaseline, spacing: 0) {
                 figure(stats.hours, "Hours read")
                 figure("\(stats.active)", "Active days")
-                figure("\(stats.best) min", "Best day")
+                figure(stats.best, "Best day")
                 Spacer(minLength: 12)
                 // Always shown: the pointer crosses the figures to reach it, so it can't wait to be hovered into view.
                 switcher
@@ -202,14 +202,21 @@ struct StandingCalendar<Detail: View>: View {
     }
 
     private struct Stats {
-        var hours = "0", active = 0, best = 0
+        var hours = "0", active = 0, best = ""
         init(_ days: [ReadingDay]) {
-            let total = days.reduce(0) { $0 + $1.minutes }
-            hours = total / 60 < 10 ? (total / 60).formatted(.number.precision(.fractionLength(1))) : "\(Int(total / 60))"
+            hours = Self.hours(days.reduce(0) { $0 + $1.minutes })
+            var most = 0.0
             for d in days {
                 if d.minutes >= 1 || d.ideas > 0 { active += 1 }
-                best = max(best, Int(d.minutes.rounded()))
+                most = max(most, d.minutes)
             }
+            // Minutes for an evening's reading; a long day reads in hours, as \u{201C}840 min\u{201D} doesn't.
+            best = most < 120 ? "\(Int(most.rounded())) min" : "\(Self.hours(most)) h"
+        }
+
+        /// Hours to a tenth under ten, whole above.
+        static func hours(_ minutes: Double) -> String {
+            minutes / 60 < 10 ? (minutes / 60).formatted(.number.precision(.fractionLength(1))) : "\(Int(minutes / 60))"
         }
     }
 }
