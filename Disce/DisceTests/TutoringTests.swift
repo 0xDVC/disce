@@ -41,6 +41,16 @@ struct TutoringTests {
         #expect(next(.terms) == .reveal)
     }
 
+    /// The eval's confused learner, 13 Dec: he got the photo case wrong but asked how it bore on the dealer, and was
+    /// handed the whole answer. His question is answered first; once his questions are used up, the explanation.
+    @Test func `a familiar case answered wrongly with a question gets the question answered first`() {
+        let asking = "uh i'd probably just ask again, like send 'hey can u send the photos' a couple more times? but wait is this about the car thing, like she keeps reordering cars cause she can't see the ones already coming?"
+        let after = [turn(.answer, "a?", "so she should cut the reaction time to two days, right?"), turn(.simpler, "s?", asking)]
+        #expect(Tutoring.next(turns: after, showed: .missing, reply: asking, missesInRow: 0, rightCold: 1) == .ask(.answer))
+        let answered = [turn(.answer, "a2?", "hm")] + after
+        #expect(Tutoring.next(turns: answered, showed: .missing, reply: asking, missesInRow: 0, rightCold: 1) == .ask(.explain))
+    }
+
     @Test func `saying he's lost steps back instead of narrowing`() {
         let lost = "not sure, i know what part of teh brain that does that and how is that related to this topic?"
         #expect(Tutoring.stuck(lost))

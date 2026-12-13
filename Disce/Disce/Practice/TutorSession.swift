@@ -250,11 +250,12 @@ import SwiftUI
         let used = Set(turns.compactMap(\.world))
         let world = move == .simpler ? setup.worlds.first { !used.contains($0) } : nil
         let said = [first] + turns.map(\.reply)
+        let familiar = turns.last?.move == .simpler ? turns.last?.say ?? "" : ""
         asking = true
         func tutor(_ m: Move) async -> Turn? {
             let t = await gateway.tutor(m, concept: concept, question: question, passage: card.answer, said: said,
                                         missing: read?.missing ?? "", world: world, asked: turns.map(\.say),
-                                        wrong: read?.wrong ?? "", idea: read?.quote ?? "")
+                                        wrong: read?.wrong ?? "", idea: read?.quote ?? "", familiar: familiar)
             if !ended { log.append(.tried(m, world: world, passed: t != nil)) }
             return t
         }

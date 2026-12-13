@@ -38,9 +38,14 @@ nonisolated enum Tutoring {
         // the card comes back tomorrow, when he says it unhelped.
         if [.explain, .name, .again, .pushback].contains(turns.last?.move) { return .reveal }
         // After a case in a world he knows, `showed` is about that case. Reasoned out there, it bridges to the book's
-        // terms; got wrong there, it would only map his mistake onto them, so the explanation comes instead.
+        // terms; got wrong there, it would only map his mistake onto them, so the explanation comes instead. A question
+        // he asks with it, such as how the case bears on the book, is answered first, as anywhere else.
         if turns.last?.move == .simpler {
-            switch showed { case .missing: return .ask(.explain); case .idea: return .ask(.bridge); case .terms: return .reveal }
+            switch showed {
+            case .missing: return asks(reply) && answers(turns) < mostAnswers ? .ask(.answer) : .ask(.explain)
+            case .idea: return .ask(.bridge)
+            case .terms: return .reveal
+            }
         }
         if showed == .terms {
             // Right cold: now and then, \u{201C}Are you sure?\u{201D}, so he can show it holds.
@@ -56,7 +61,7 @@ nonisolated enum Tutoring {
         // He asked something, cold or on the way, and hasn't the idea yet: the tutor responds to it before asking
         // anything more, with evidence to reason from rather than the conclusion.
         if turns.last.map({ questions.contains($0.move) }) ?? true, asks(reply) {
-            return turns.filter { $0.move == .answer }.count < mostAnswers ? .ask(.answer) : .reveal
+            return answers(turns) < mostAnswers ? .ask(.answer) : .reveal
         }
         // He holds something the passage contradicts: he tests his own claim against it. Otherwise, what's missing.
         let ask: Move = wrong.isEmpty ? .narrower : .counter
@@ -69,6 +74,9 @@ nonisolated enum Tutoring {
         if stalls(turns) >= max(1, patience) || asked >= mostQuestions { return stepBack(turns) }
         return .ask(ask)
     }
+
+    /// His questions the tutor has answered on this card.
+    static func answers(_ turns: [Turn]) -> Int { turns.filter { $0.move == .answer }.count }
 
     /// A right cold answer that gave way when the tutor pushed back on it: it didn't hold, whatever came after.
     static func caved(_ turns: [Turn], reached: Showed?) -> Bool {
