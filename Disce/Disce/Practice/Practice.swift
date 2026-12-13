@@ -68,6 +68,8 @@ final class Practice {
     private(set) var missesInRow = 0
     /// The cards of those misses.
     private var missedRow: [Card] = []
+    /// Cold answers in the book's terms since practice opened: every third, from the first, the tutor pushes back on.
+    private(set) var rightCold = 0
     /// The chapter this session just set aside, and the questions he missed there: the space offers to read it again.
     var sentBack: SentBack?
     /// Chapters set aside, in every book, whose missed passages he hasn't read again yet.
@@ -202,6 +204,7 @@ final class Practice {
         shownInSession.insert(c.id)
         queue.removeFirst()
         done += 1
+        if case .model(let v, _, _)? = graded, v.showed == .terms { rightCold += 1 }
         let missedCold: Bool = if case .model(let v, _, _)? = graded { v.showed == .missing } else { r == .missed }
         // A question asked again after rereading never sends him back a second time.
         let counts = missedCold && retests.remove(c.id) == nil
@@ -291,6 +294,18 @@ final class Practice {
         let have = cards.filter { $0.book == c.book && $0.id != c.id && $0.source == .concept && earned($0) >= 1 }
         let near = Array(Deck.nearest(have, to: c.position).prefix(3))
         return near.count >= 2 ? near : []
+    }
+
+    /// The tutor session for a card, with what it takes from this run: the misses before it, the right cold answers,
+    /// the worlds that have worked for him, and at rung 2 and up the new case to ask it through.
+    func tutor(_ c: Card) -> TutorSession {
+        let newCase = c.source == .concept && rung(c) >= 2
+            ? TutorSession.NewCase(before: answers.filter { $0.card == c.id }.compactMap(\.asked),
+                                   among: among(c).map { $0.concept ?? $0.cue })
+            : nil
+        // Asked again after rereading, a miss gets the tutor: the passage alone didn't do it.
+        return TutorSession(card: c, setup: .init(missesInRow: retests.contains(c.id) ? 0 : missesInRow, rightCold: rightCold,
+                                                  worlds: Worlds.ranked(log.worlds()), newCase: newCase))
     }
 
     /// The card's rung now: 0 new, 1 the idea, 2 the book's terms, 3 applies them to a new case.

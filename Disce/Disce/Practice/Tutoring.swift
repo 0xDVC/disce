@@ -99,6 +99,13 @@ nonisolated enum Tutoring {
         turns.contains { $0.move == .simpler } ? .ask(.explain) : .ask(.simpler)
     }
 
+    /// \u{201C}I don't know\u{201D}, \u{201C}no idea\u{201D}, \u{201C}?\u{201D}, and the like, as a cold answer.
+    static func unknown(_ s: String) -> Bool {
+        let t = s.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        if t.isEmpty || t.count > 40 { return t.isEmpty }
+        return t.firstMatch(of: /^(i\s+)?(really\s+)?(do\s*n.?t|do not|dont)\s+(know|remember|recall)|^no\s+(idea|clue)|^not\s+sure|^idk|^dunno|^no\s+idea/) != nil
+    }
+
     /// He says he's lost, or asks what the question has to do with anything: narrowing further won't reach him.
     static func stuck(_ reply: String) -> Bool {
         let t = Grounding.normalize(reply)

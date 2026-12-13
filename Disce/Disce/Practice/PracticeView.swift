@@ -6,32 +6,13 @@ import SwiftUI
 struct PracticeSpace: View {
     let model: ReaderModel
     @State private var practice: Practice
+    /// The tutoring of the card showing. A new one each time a card comes up.
+    @State private var session: TutorSession?
     @State private var answer = ""
-    @State private var shown = false
     @State private var started = Date()
     @State private var leaving = false
     /// A card or memory to go to once the page is back.
     @State private var goTo: Card?
-    /// The model's reading of the answer showing, once it's back; nil while it reads or when there was nothing to read.
-    @State private var graded: Graded?
-    @State private var reading: Task<Void, Never>?
-    /// The tutor at work on this card: his cold answer, then each move and what he wrote back.
-    @State private var first = ""
-    @State private var turns: [Turn] = []
-    /// Answers that fell short since the card came up: two, and Explain It is offered.
-    @State private var tries = 0
-    /// The grader's latest reading: what his writing lacks, what of it the passage contradicts, and the idea's words.
-    @State private var read: Verdict?
-    /// What his writing showed last, cold or after the tutor's moves.
-    @State private var reached: Showed?
-    @State private var asking: Task<Void, Never>?
-    /// Cold answers already in the book's terms this session: every third, from the first, gets pushed back on.
-    @State private var rightCold = 0
-    /// At rung 2 and up, a concept is asked through a case the book doesn't give, found when the card comes up.
-    @State private var novel: String?
-    @State private var finding = false
-    /// The other ideas a mixed case is set among: while it's up, the card doesn't say which section it's from.
-    @State private var among: [String] = []
     /// The book's term he's typing for the underlined phrase, in the bridge.
     @State private var term = ""
     @FocusState private var typing: Bool
@@ -57,6 +38,8 @@ struct PracticeSpace: View {
                     if let words { model.recordCheck(chapter, words: words, got: got) }
                     Task {
                         await practice.reload()
+                        // The card already up, its case found, stays: the check only came first.
+                        if session?.card.id != practice.queue.first?.id { session = practice.queue.first.map(practice.tutor) }
                         withAnimation(.easeOut(duration: 0.2)) { self.chapter = nil }
                     }
                 }
@@ -71,14 +54,13 @@ struct PracticeSpace: View {
                             .transition(.asymmetric(
                                 insertion: .opacity.combined(with: .offset(y: 8)).animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2)),
                                 removal: .opacity.animation(.easeOut(duration: 0.12))))
-                    } else if let card = practice.queue.first {
-                        CardView(card: card, cue: novel ?? card.cue, finding: finding, mixed: !among.isEmpty,
-                                 prompt: novel == nil ? practice.prompt(card) : among.isEmpty ? "Your answer" : "Which idea is at work, and how?",
-                                 answer: $answer, shown: shown, graded: graded, reading: reading != nil,
-                                 first: first, turns: turns, asking: asking != nil, offers: offers, term: $term,
-                                 typing: $typing, check: check, ask: ask, name: name,
-                                 flag: { i, f in if turns.indices.contains(i) { turns[i].flag = f } },
-                                 open: { go(card) })
+                    } else if let card = practice.queue.first, let s = session {
+                        CardView(card: card, cue: s.question, finding: s.finding, mixed: !s.among.isEmpty,
+                                 prompt: s.novel == nil ? practice.prompt(card) : s.among.isEmpty ? "Your answer" : "Which idea is at work, and how?",
+                                 answer: $answer, shown: s.shown, graded: s.graded, reading: s.reading,
+                                 first: s.first, turns: s.turns, asking: s.asking, offers: s.offers, term: $term,
+                                 typing: $typing, check: check, ask: { m in act(s) { await s.take(m) } }, name: name,
+                                 flag: s.flag, open: { go(card) })
                             .id("\(card.id)#\(practice.done)")
                             // A rated card lifts away softly and the next rises into its place, quick enough that
                             // pressing 1, 2 or 3 never waits on it.
@@ -108,27 +90,24 @@ struct PracticeSpace: View {
         }
         // Esc gives the page back from anywhere in the space, the chapter's check included.
         .background { Button("Close Practice", action: leave).keyboardShortcut(.cancelAction).opacity(0) }
-        .task { await practice.reload() }
-        .task(id: practice.loaded ? practice.queue.first.map { "\($0.id)#\(practice.done)" } : nil) { await findCase() }
-    }
-
-    /// Once a concept is in the book's terms, the cold question has done its work: the card asks him to use the idea
-    /// on a new case, in a world he knows, a different one each time. After his first, the case is set among the
-    /// ideas near it, and which idea it is about is his to see. Without the model it stays the cold question.
-    private func findCase() async {
-        novel = nil
-        among = []
-        finding = false
-        guard let card = practice.queue.first, card.source == .concept, practice.rung(card) >= 2 else { return }
-        let before = practice.answers.filter { $0.card == card.id }.compactMap(\.asked)
-        let worlds = Worlds.ranked(EventLog.shared.worlds())
-        let mix = practice.among(card).map { $0.concept ?? $0.cue }
-        finding = true
-        let q = await Gateway.shared.newCase(concept: card.concept ?? card.cue, passage: card.answer,
-                                             world: worlds[before.count % worlds.count], before: before, among: mix)
-        guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
-        withAnimation(.easeOut(duration: 0.2)) { novel = q; among = q == nil ? [] : mix; finding = false }
-        Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }
+        .task {
+            await practice.reload()
+            session = practice.queue.first.map(practice.tutor)
+        }
+        // A card at rung 2 and up finds its new case as it comes up, and the field is his once it's there.
+        .task(id: session.map(ObjectIdentifier.init)) {
+            guard let s = session, s.findsCase else { return }
+            await s.start()
+            guard session === s else { return }
+            try? await Task.sleep(for: .milliseconds(170))
+            typing = true
+        }
+        // The book's words come up: the page turns, and the field lets go.
+        .onChange(of: session?.shown == true) { _, shown in
+            guard shown else { return }
+            Sound.flip.play()
+            typing = false
+        }
     }
 
     /// Where he is in the session, quiet in the band the window's title would use.
@@ -189,11 +168,9 @@ struct PracticeSpace: View {
                             .keyboardShortcut(.return, modifiers: .command)
                     }
                 }
-            } else if shown {
+            } else if let s = session, s.shown {
                 // The model's reading is a suggestion: its rating is the tinted one, and ⌘Return takes it.
-                // A right answer that gave way under pushback didn't hold: the suggestion steps down to the idea.
-                let caved = Tutoring.caved(turns, reached: reached)
-                let suggested: Rating? = if case .model(let v, _, _)? = graded { caved ? .partly : v.showed.rating } else { nil }
+                let suggested = s.suggested
                 HStack(spacing: 10) {
                     ForEach(Rating.allCases, id: \.self) { r in
                         let help = practice.preview(r).map { $0 == 1 ? "Again tomorrow" : "Again in \($0) days" } ?? ""
@@ -222,7 +199,7 @@ struct PracticeSpace: View {
                     Button(action: leave) { Text("Later").frame(minWidth: 72) }
                         .buttonStyle(.glass)
                     Button(action: check) {
-                        Text(empty && turns.isEmpty ? "Show Answer" : "Check").frame(minWidth: 120).foregroundStyle(.white)
+                        Text(empty && session?.turns.isEmpty != false ? "Show Answer" : "Check").frame(minWidth: 120).foregroundStyle(.white)
                     }
                     .buttonStyle(.glassProminent).tint(.coralFill)
                     .keyboardShortcut(.return, modifiers: .command)
@@ -235,188 +212,57 @@ struct PracticeSpace: View {
         .opacity(practice.loaded ? 1 : 0)
     }
 
-    /// The tutor's offers beside its latest question: a case from a world he knows, once; the explanation after two
-    /// tries, as the socratic-tutor skill allows.
-    private var offers: [Move] {
-        guard let last = turns.last, [.narrower, .simpler, .answer, .counter].contains(last.move), !shown else { return [] }
-        return (turns.contains { $0.move == .simpler } ? [] : [.simpler]) + (tries >= 2 ? [.explain] : [])
-    }
-
-    /// Reads what he has written against the book's passage. The book's terms, or an answer after an explanation,
-    /// show the book's words; anything short of them gets the tutor's next question instead. Without the model it
-    /// shows the book's words and he rates himself, as before.
+    /// Check: in the bridge it names the term he typed; otherwise the session reads what he wrote.
     private func check() {
-        guard !shown, !finding, reading == nil, asking == nil, let card = practice.queue.first else { return }
-        if turns.last?.move == .bridge { return name(give: false) }
+        guard let s = session, !s.shown, !s.finding, !s.reading, !s.asking else { return }
+        if s.naming { return name(give: false) }
         let written = answer.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !written.isEmpty else { if turns.isEmpty { reveal() }; return }
-        if turns.isEmpty { first = written } else { turns[turns.count - 1].reply = written }
+        // Nothing written after the tutor has asked: there is nothing to read, and the field keeps his place.
+        guard !written.isEmpty || s.turns.isEmpty else { return }
+        act(s) { await s.answer(written) }
+    }
+
+    /// One of his actions on the session. The field lets go while the tutor works; once a new move is up, what he
+    /// wrote clears (the bridge keeps it, to underline), and the field is his again unless the book's words came up.
+    private func act(_ s: TutorSession, _ work: @escaping @MainActor () async -> Void) {
         typing = false
-        // \u{201C}I don't know\u{201D} is an answer: there is nothing to narrow, so the book's words come up, and nothing
-        // leaves the Mac to read it.
-        if turns.isEmpty, Self.unknown(written) { return reveal() }
-        // Lost partway, or asking what this has to do with anything: nothing to grade, and another narrower question
-        // won't reach him. The tutor steps back, and nothing leaves the Mac to read his reply.
-        if !turns.isEmpty, [.narrower, .pushback, .answer, .counter].contains(turns.last?.move), Tutoring.stuck(written),
-           case .ask(let m) = Tutoring.stepBack(turns) { tries += 1; return ask(m) }
-        switch turns.last?.move {
-        case .breaks?:
-            // Where the case breaks is his to reason out, not graded. Then the idea again, with the case gone.
-            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3)) { turns.append(Turn(move: .again, say: Self.again)) }
-            answer = ""
-            Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }
-            return
-        default: label(card)
+        Task {
+            let before = s.turns.count
+            await work()
+            guard session === s else { return }
+            if s.turns.count > before { if s.naming { term = "" } else { answer = "" } }
+            guard !s.shown else { return }
+            try? await Task.sleep(for: .milliseconds(170))
+            typing = true
         }
     }
 
-    /// \u{201C}I don't know\u{201D}, \u{201C}no idea\u{201D}, \u{201C}?\u{201D}, and the like.
-    static func unknown(_ s: String) -> Bool {
-        let t = s.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-        if t.isEmpty || t.count > 40 { return t.isEmpty }
-        return t.firstMatch(of: /^(i\s+)?(really\s+)?(do\s*n.?t|do not|dont)\s+(know|remember|recall)|^no\s+(idea|clue)|^not\s+sure|^idk|^dunno|^no\s+idea/) != nil
-    }
-
-    /// Meaning, not wording: his own explanation, now carrying the terms he named. Judged on whether it's right, never
-    /// on how close it sits to the author's sentence.
-    private static let again = "Now explain it again, using the terms you named."
-
-    /// Reads all he has written against the passage, and decides the tutor's next step from it.
-    private func label(_ card: Card) {
-        let said = ([first] + turns.map(\.reply)).filter { !$0.isEmpty }
-        let concept = card.concept ?? card.lead ?? card.cue
-        // His answer to a case in a world he knows is read against that case alone: whether he reasoned it out there
-        // decides between the bridge and the explanation. It says nothing yet of what he has of the book's idea.
-        let familiar = turns.last?.move == .simpler ? turns.last?.say : nil
-        reading = Task {
-            let g: Graded
-            if let familiar {
-                g = await Gateway.shared.label(said.last ?? "", concept: concept, passage: card.answer, asked: familiar)
-            } else {
-                g = await Gateway.shared.label(said.last ?? "", earlier: said.dropLast().joined(separator: "\n"),
-                                               concept: concept, passage: card.answer, asked: novel,
-                                               question: card.source == .concept ? card.cue : nil, among: among)
-            }
-            guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
-            reading = nil
-            // The cold answer is the evidence: it alone is rated and places the concept.
-            if turns.isEmpty { withAnimation(.easeOut(duration: 0.2)) { graded = g } }
-            guard case .model(let v, _, _) = g else { return reveal() }
-            if familiar == nil { reached = v.showed }
-            // Whether this reply got him closer decides how long the tutor keeps asking before it helps more.
-            if !turns.isEmpty { turns[turns.count - 1].closer = v.closer; turns[turns.count - 1].why = v.why }
-            // Asked again after rereading, a miss gets the tutor: the passage alone didn't do it.
-            let step = Tutoring.next(turns: turns, showed: v.showed, reply: turns.last?.reply ?? first,
-                                     missesInRow: practice.retests.contains(card.id) ? 0 : practice.missesInRow,
-                                     rightCold: rightCold, wrong: v.wrong ?? "")
-            if v.showed == .terms, turns.isEmpty { rightCold += 1 }
-            guard case .ask(let m) = step else { return reveal() }
-            read = v
-            if m == .bridge { return bridge(card, reply: said.last ?? "") }
-            if ![.pushback, .answer].contains(m) { tries += 1 }
-            ask(m)
-        }
-    }
-
-    /// From his reasoning in the familiar world to the book's terms: his own phrases, one at a time, each for him to
-    /// name. Nothing in his reply that maps to a term, and the explanation comes instead, the ladder's last rung.
-    private func bridge(_ card: Card, reply: String) {
-        let world = turns.last?.world, question = turns.last?.say ?? novel ?? card.cue
-        asking = Task {
-            let b = await Gateway.shared.bridge(concept: card.concept ?? card.lead ?? card.cue, question: question,
-                                                passage: card.answer, reply: reply, world: world)
-            guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
-            asking = nil
-            guard let b else { return ask(.explain) }
-            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3)) { turns.append(b) }
-            term = ""
-            Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }
-        }
-    }
-
-    /// He names the book's term for the underlined phrase; code checks it against the book's words. After two wrong
-    /// tries Show Me gives it, set apart as given. Once every phrase has its term: where the case breaks, then the idea
-    /// again in the book's words.
+    /// He names the book's term for the underlined phrase, or after two wrong tries has it given. Once every phrase
+    /// has its term, the next move comes up below, and the field is his once it has.
     private func name(give: Bool) {
-        guard var t = turns.last, t.move == .bridge, let i = t.glosses.firstIndex(where: { !$0.done }) else { return }
-        if give {
-            t.glosses[i].given = true
-            t.glosses[i].done = true
-        } else {
-            let typed = term.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !typed.isEmpty else { return }
-            if t.glosses[i].earns(typed) { t.glosses[i].done = true; t.glosses[i].named = typed } else { t.glosses[i].tried.append(typed) }
-        }
+        guard let s = session, s.naming else { return }
+        let typed = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard give || !typed.isEmpty else { return }
+        let before = s.turns.count
+        if give { s.giveTerm() } else { s.name(typed) }
         term = ""
-        withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.28)) { turns[turns.count - 1] = t }
-        guard !t.glosses.contains(where: { !$0.done }) else { return }
-        let next = t.breaks.isEmpty ? Turn(move: .again, say: Self.again) : Turn(move: .breaks, say: t.breaks)
-        withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3).delay(0.24)) { turns.append(next) }
+        guard s.turns.count > before else { return }
         answer = ""
         Task { try? await Task.sleep(for: .milliseconds(420)); typing = true }
     }
 
-    /// Asks the model for the tutor's next move. A reply that fails the checks gives way to the book's words.
-    private func ask(_ move: Move) {
-        guard asking == nil, let card = practice.queue.first else { return }
-        typing = false
-        let used = Set(turns.compactMap(\.world))
-        let world = move == .simpler ? Worlds.ranked(EventLog.shared.worlds()).first { !used.contains($0) } : nil
-        let said = [first] + turns.map(\.reply)
-        asking = Task {
-            func tutor(_ m: Move) async -> Turn? {
-                await Gateway.shared.tutor(m, concept: card.concept ?? card.lead ?? card.cue, question: novel ?? card.cue,
-                                           passage: card.answer, said: said, missing: read?.missing ?? "", world: world,
-                                           asked: turns.map(\.say), wrong: read?.wrong ?? "", idea: read?.quote ?? "")
-            }
-            // Nothing that passes the checks: the next move to try, rather than leaving him where he was.
-            var m = move, t = await tutor(move)
-            while t == nil, let f = Tutoring.fallback(m), !Task.isCancelled { m = f; t = await tutor(f) }
-            guard !Task.isCancelled, practice.queue.first?.id == card.id else { return }
-            asking = nil
-            // No move that passes the checks: before the tutor's first question the book's words come up; after it,
-            // the question he has stays, with its field, rather than ending the card on him.
-            guard let t else {
-                if turns.isEmpty { reveal() } else { Task { try? await Task.sleep(for: .milliseconds(170)); typing = true } }
-                return
-            }
-            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3)) { turns.append(t) }
-            answer = ""
-            // Naming the term asks nothing of him: the book's words come up under it, and he rates.
-            if t.move == .name { return reveal() }
-            Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }
-        }
-    }
-
-    private func reveal() {
-        guard !shown else { return }
-        Sound.flip.play()
-        shown = true
-        typing = false
-    }
-
     private func rate(_ r: Rating) {
-        reading?.cancel()
-        reading = nil
-        asking?.cancel()
-        asking = nil
+        guard let s = session else { return }
+        s.end()
         withAnimation {
-            practice.answer(r, seconds: min(Date.now.timeIntervalSince(started), 120), graded: graded,
-                            tutored: turns, reached: turns.isEmpty ? nil : reached, asked: novel, among: among)
+            practice.answer(r, seconds: min(Date.now.timeIntervalSince(started), 120), graded: s.graded,
+                            tutored: s.turns, reached: s.turns.isEmpty ? nil : s.reached, asked: s.novel, among: s.among)
         }
-        novel = nil
-        among = []
-        graded = nil
-        first = ""
-        turns = []
-        tries = 0
-        read = nil
-        reached = nil
+        session = practice.queue.first.map(practice.tutor)
         (practice.queue.isEmpty ? Sound.done : Sound.place).play()
         // A section's check is one question: answered, the book comes straight back.
         if practice.focus != nil, practice.queue.isEmpty { return leave() }
         answer = ""
-        shown = false
         started = .now
         // Focus the next card's field once it is on screen; set in the same update, the old field takes it with it.
         Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }

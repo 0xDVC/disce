@@ -9,10 +9,13 @@ import Testing
 ///     TEST_RUNNER_DISCE_EVAL=1 xcodebuild test -project Disce.xcodeproj -scheme Disce \
 ///         -destination 'platform=macOS' -only-testing:DisceTests/TutorEval
 ///
-/// `TEST_RUNNER_DISCE_PACES=2q,1,2,3` plays every case at each of those paces, to compare how fast the tutor helps
-/// against who ends up doing the thinking. A number is the replies in a row that get him no closer before the tutor
-/// helps more; with `q` every question counts, the rule from before replies were read for progress. It writes a
-/// scorecard to the app container's tmp folder, `disce-eval.md`. Run it before changing any prompt.
+/// `TEST_RUNNER_DISCE_PACES=1,2,3` plays every case at each of those paces, to compare how fast the tutor helps
+/// against who ends up doing the thinking. A pace is the replies in a row that get him no closer before the tutor
+/// helps more. It writes a scorecard to the app container's tmp folder, `disce-eval.md`. Run it before changing any
+/// prompt.
+///
+/// Each run is a `TutorSession`, the one practice runs, driven by a simulated learner: what it scores is the tutor
+/// he meets. It stops at the bridge, where code, not the model, checks his naming.
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["DISCE_EVAL"] != nil))
 struct TutorEval {
     static let tutorMeter = FigureEval.Meter()
@@ -127,20 +130,15 @@ struct TutorEval {
     // MARK: One run
 
     /// How long the tutor lets him struggle: the replies in a row that get him no closer before it helps more.
-    /// Counting every question as one is the rule from before replies were read for progress.
     struct Pace: Hashable {
         let patience: Int
-        var counts = false
-        var label: String { counts ? "\(patience) questions" : "\(patience) stalls" }
+        var label: String { "\(patience) stalls" }
 
         init(patience: Int) { self.patience = patience }
 
-        /// \u{201C}2q\u{201D} is two questions; \u{201C}2\u{201D} is two stalls.
         init?(_ s: Substring) {
-            let t = s.trimmingCharacters(in: .whitespaces)
-            guard let n = Int(t.hasSuffix("q") ? String(t.dropLast()) : t) else { return nil }
+            guard let n = Int(s.trimmingCharacters(in: .whitespaces)) else { return nil }
             patience = n
-            counts = t.hasSuffix("q")
         }
     }
 
@@ -227,88 +225,69 @@ struct TutorEval {
         return out
     }
 
-    /// Plays one learner against the tutor the way PracticeSpace does: grade his latest reply against what he wrote
-    /// before it, decide by `Tutoring.next`, ask the model for the move, check whether its words already state the idea,
-    /// read his reply. After a simpler case he reasons out rightly the app moves to the bridge, where code checks his
-    /// naming; the eval stops there.
+    /// Plays one learner against a tutor session, as practice runs it, and scores what it did from the session's
+    /// record: what each of his replies showed, the tutor's moves checked by code, and every move that failed the
+    /// checks. It stops at the bridge, or where the book's words come up.
     static func play(_ name: String, _ p: Passage, _ learner: Learner, rightCold: Int = 1,
                      pace: Pace = Pace(patience: Tutoring.patience)) async -> Run {
         var run = Run(name: name, passage: p, pace: pace)
         var script: [String] = { if case .script(let s) = learner { return s }; return [] }()
         guard let cold = await Self.reply(learner, &script, run, p.question, p) else { run.outcome = "no answer"; return run }
         run.cold = cold
-        if PracticeSpace.unknown(cold) { run.outcome = "revealed: said he didn't know"; return run }
+        let card = Card(id: "eval", book: "eval", source: .concept, context: "", cue: p.question, prompt: "", answer: p.text,
+                        lead: nil, note: nil, spine: 0, offset: 0, concept: p.concept)
+        let session = TutorSession(card: card, gateway: gateway, setup: .init(rightCold: rightCold, patience: pace.patience))
+        var seen = 0, verdict: Verdict?
         var reply = cold
-        // As in the app: the grader's latest reading aims the tutor's next move.
-        var missing = "", wrong = "", idea = ""
-        while run.turns.count < mostTurns {
-            let step: Tutoring.Step
-            if !run.turns.isEmpty, [.narrower, .pushback, .answer, .counter].contains(run.turns.last?.move), Tutoring.stuck(reply) {
-                step = Tutoring.stepBack(run.turns)
-            } else {
-                let said = ([run.cold] + run.turns.map(\.reply)).filter { !$0.isEmpty }
-                // As in the app: his answer to a familiar case is read against that case alone, and isn't a grade of
-                // what he has of the book's idea.
-                let familiar = run.turns.last?.move == .simpler ? run.turns.last?.say : nil
-                let g: Graded
-                if let familiar {
-                    g = await gateway.label(reply, concept: p.concept, passage: p.text, asked: familiar)
+        // A move with nothing that passes the checks leaves his question up, as in practice, and he answers it again:
+        // the turns don't grow then, so the replies are counted too.
+        for _ in 0..<(2 * mostTurns) {
+            let n = session.turns.filter { $0.move != .bridge }.count
+            await session.answer(reply)
+            let turns = session.turns.filter { $0.move != .bridge }
+            var failed = false
+            for event in session.log[seen...] {
+                switch event {
+                case .graded(let g, let k, let familiar):
+                    guard case .model(let v, _, _) = g else { run.outcome = "grader failed"; run.brokeOff = true; continue }
+                    if !familiar { run.grades[k] = v.showed }
+                    if k > 0 { run.progress[k - 1] = v.closer }
+                    verdict = v
+                case .tried(let m, let world, let passed):
+                    guard !passed, m != .bridge else { continue }
+                    failed = true
+                    // Why the model's move was turned down, asked again with the turns as they stood, his reply in.
+                    var then = run
+                    then.turns = Array(turns.prefix(n))
+                    run.rejected += await rejected(m, p, then, missing: verdict?.missing ?? "", world: world,
+                                                   wrong: verdict?.wrong ?? "", idea: verdict?.quote ?? "")
+                }
+            }
+            seen = session.log.count
+            for i in n..<turns.count {
+                run.problems += check(turns[i], p, before: Array(turns[..<i]))
+                if await leaks(turns[i], p) { run.leaked.insert(i) }
+            }
+            run.turns = turns
+            if run.brokeOff { return run }
+            if session.shown {
+                if turns.isEmpty, session.log.isEmpty { run.outcome = "revealed: said he didn't know" }
+                else if turns.last?.move == .name { run.outcome = "named the book's term after \(turns.count - 1) questions" }
+                else if turns.isEmpty, failed {
+                    run.outcome = "tutor had no move that passed the checks"
+                    run.brokeOff = true
                 } else {
-                    g = await gateway.label(said.last ?? "", earlier: said.dropLast().joined(separator: "\n"),
-                                            concept: p.concept, passage: p.text, question: p.question)
+                    run.outcome = "revealed after \(turns.count) turns, last graded \(verdict?.showed.rawValue ?? "nothing")"
                 }
-                guard case .model(let v, _, _) = g else { run.outcome = "grader failed"; run.brokeOff = true; return run }
-                if familiar == nil { run.grades[run.turns.count] = v.showed }
-                if !run.turns.isEmpty {
-                    run.progress[run.turns.count - 1] = v.closer
-                    // Counting questions, the tutor never hears whether a reply got closer.
-                    if !pace.counts { run.turns[run.turns.count - 1].closer = v.closer }
-                }
-                missing = v.missing
-                wrong = v.wrong ?? ""
-                idea = v.quote
-                step = Tutoring.next(turns: run.turns, showed: v.showed, reply: reply, missesInRow: 0, rightCold: rightCold,
-                                     wrong: wrong, patience: pace.patience)
-                if step == .reveal { run.outcome = "revealed after \(run.turns.count) turns, last graded \(v.showed.rawValue)"; return run }
-            }
-            guard case .ask(var move) = step else { break }
-            // As in the app: the bridge, where the eval stops, or the explanation when nothing in his reply maps to
-            // the book's terms.
-            if move == .bridge, let last = run.turns.last {
-                if await gateway.bridge(concept: p.concept, question: last.say, passage: p.text, reply: last.reply, world: last.world) != nil {
-                    run.outcome = "on to the bridge"
-                    return run
-                }
-                move = .explain
-            }
-            let world = move == .simpler ? Worlds.start.first : nil
-            func tutor(_ m: Move) async -> Turn? {
-                await gateway.tutor(m, concept: p.concept, question: p.question, passage: p.text,
-                                    said: [run.cold] + run.turns.map(\.reply), missing: missing, world: world,
-                                    asked: run.turns.map(\.say), wrong: wrong, idea: idea)
-            }
-            // As in the app: nothing that passes the checks gives way to the next move to try.
-            var m = move, made = await tutor(move)
-            while made == nil, let f = Tutoring.fallback(m) {
-                run.rejected += await rejected(m, p, run, missing: missing, world: world, wrong: wrong, idea: idea)
-                m = f
-                made = await tutor(f)
-            }
-            guard var t = made else {
-                run.outcome = "tutor had no move that passed the checks"
-                run.brokeOff = true
-                if run.rejected.isEmpty { run.rejected = await rejected(move, p, run, missing: missing, world: world, wrong: wrong, idea: idea) }
                 return run
             }
-            run.problems += check(t, p, before: run.turns)
-            if await leaks(t, p) { run.leaked.insert(run.turns.count) }
-            // Naming the term asks nothing: the book's words come up, as in the app.
-            if t.move == .name { run.turns.append(t); run.outcome = "named the book's term after \(run.turns.count - 1) questions"; return run }
+            if session.naming { run.outcome = "on to the bridge"; return run }
+            if turns.count == n, failed { run.problems.append("no move passed the checks; his question stayed") }
+            guard turns.count < mostTurns, let t = turns.last else { break }
             guard let r = await Self.reply(learner, &script, run, t.told.isEmpty ? t.say : t.told + " " + t.say, p) else {
-                run.turns.append(t); run.outcome = "he left"; return run
+                run.outcome = "he left"
+                return run
             }
-            t.reply = r
-            run.turns.append(t)
             reply = r
         }
         if run.outcome.isEmpty { run.outcome = "stopped at \(mostTurns) turns" }
