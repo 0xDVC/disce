@@ -219,6 +219,7 @@ struct TutorEval {
             let span = move == .counter ? 6 : 4
             if Grounding.echoes(say, idea.isEmpty ? p.text : idea, run: span) { why.append("echoes \(span) words of the idea") }
             if Grounding.repeats(say, asked) { why.append("repeats a question") }
+            if Grounding.recalls(say) { why.append("asks what the passage says") }
             if [.explain, .name, .answer].contains(move), !Grounding.quoted(f.quote, in: p.text) { why.append("quote not in passage") }
             out.append("\(move.rawValue) \u{2192} \(why.joined(separator: ", ")): \(say)")
         }

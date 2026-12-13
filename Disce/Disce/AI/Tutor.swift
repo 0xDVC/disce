@@ -146,7 +146,7 @@ nonisolated extension Grounding {
             guard say.hasSuffix("?"), say.filter({ $0 == "?" }).count == 1, (4...(move == .narrower ? 40 : 50)).contains(words),
                   say.firstMatch(of: /(?i)\band (what|how|why|which|where|who|when|does|do|is|are)\b/) == nil,
                   // A counter states what the passage shows happening, so it may share a few of the idea's words.
-                  !echoes(say, answer, run: move == .counter ? 6 : 4), !repeats(say, asked) else { return nil }
+                  !echoes(say, answer, run: move == .counter ? 6 : 4), !repeats(say, asked), !recalls(say) else { return nil }
             return Turn(move: move, say: say, world: move == .simpler ? world : nil)
         case .explain:
             guard (4...80).contains(words), quoted(f.quote, in: passage) else { return nil }
@@ -174,12 +174,20 @@ nonisolated extension Grounding {
             guard (3...45).contains(told.split(separator: " ").count), (4...40).contains(question.split(separator: " ").count),
                   told.firstMatch(of: /(?i)\b(good|great|nice) (question|thinking|point)\b|well done/) == nil,
                   question.firstMatch(of: /(?i)\band (what|how|why|which|where|who|when|does|do|is|are)\b/) == nil,
-                  quoted(f.quote, in: passage), !echoes(question, answer, run: 6), !repeats(question, asked) else { return nil }
+                  quoted(f.quote, in: passage), !echoes(question, answer, run: 6), !repeats(question, asked),
+                  !recalls(question) else { return nil }
             return Turn(move: move, say: question, quote: f.quote, told: told)
         case .bridge, .breaks, .again:
             // The bridge has its own form and checks; the rest are set by code, not asked of the model.
             return nil
         }
+    }
+
+    /// A question that asks him what the book says, which he hasn't in front of him: \u{201C}What does the passage say
+    /// happens\u{2026}?\u{201D} has him recall, not reason.
+    static func recalls(_ question: String) -> Bool {
+        question.firstMatch(of: /(?i)\b(what|how) (does|did|do) the (passage|book|author|text|chapter) (say|describe|call|mean|tell)\b/) != nil
+            || question.firstMatch(of: /(?i)\bwhat the (passage|book|author|text|chapter) (says|said|describes|calls|means)\b/) != nil
     }
 }
 
@@ -306,9 +314,8 @@ extension Gateway {
         his claim doesn't predict: something the passage shows happening, or a consequence of his claim he can check \
         from everyday life. That fact is evidence, never the answer: if his claim names the wrong thing, it must not \
         name the right one. When what the passage shows happening is itself the answer, as when the question asks \
-        what something does, set a consequence of his claim instead. Ask how his claim explains it. Never ask him to \
-        recall what the passage says: he may not have it. Do not say his claim is wrong, do not give the reason or \
-        the book's term, and do not ask about anything else.
+        what something does, set a consequence of his claim instead. Ask how his claim explains it. Do not say his \
+        claim is wrong, do not give the reason or the book's term, and do not ask about anything else.
         - "explain": he has stopped making progress, so now the book's idea, plainly, in two or three sentences, as \
         the book means it, for this question only. Begin from what he wrote: in one clause, where his reasoning parts \
         from the book (if he holds WHAT HE HOLDS, name that claim and what the passage shows instead), then the idea, \
@@ -317,18 +324,22 @@ extension Gateway {
         situation, then the idea. Put in "quote" the words from the PASSAGE that state it, copied exactly.
         - "name": what he wrote already shows he understands the idea; only the book's word for it is missing. In one \
         or two sentences, tie his own words to the book's term: what he described is what the book calls that term, \
-        and what the book means by it. Use his words. If his last reply asks you something or voices a doubt, settle \
-        it first in one sentence, from the passage, speaking to him; if the passage doesn't settle it, say so. Ask nothing, and do not quiz him on the term. Put in "quote" the words from the \
+        and what the book means by it. Use his words. If his last reply asks you something, voices a doubt or floats \
+        another possibility ("or is it…"), settle it first, in one sentence, speaking to him, from his own words or \
+        the passage and nothing else: when his own words already answer it, point to them and show how they do; when \
+        the passage does, say what it says; when neither does, say the passage doesn't settle it. Ask nothing, and \
+        do not quiz him on the term. Put in "quote" the words from the \
         PASSAGE that name it, copied exactly. Saying plainly that his idea is the book's is not praise. At most 60 words.
         - "answer": his last reply asks YOU something. If he asks what your question or a word in it means, answer \
         that plainly. If he asks about the idea itself, give him evidence, not the conclusion: the one thing the \
         PASSAGE shows or says that bears on his question, stated as a fact, so he can reason the answer out himself; \
         if the passage doesn't touch his question, say so in a few words. Never hand him the idea the QUESTION HE WAS \
         ASKED is after. One or two sentences. Then ask ONE short question that carries him on toward the idea from \
-        your answer, about what the PASSAGE says, not about his example; if WHAT HE HOLDS is given, the question \
-        tests that claim, as a counter does. It must not ask anything your answer just told him. The question is the \
-        last sentence and the only one with a question mark. Put in "quote" the words from the PASSAGE your answer \
-        rests on, copied exactly. Never call it a good question.
+        your answer, in his words rather than the book's terms: what happens, how or why in the passage's \
+        situation, not in his example; if WHAT HE HOLDS is given, the question tests that claim, as a counter does. \
+        It must not ask anything your answer just told him. The question is the last sentence and the only one with \
+        a question mark. Put in "quote" the words from the PASSAGE your answer rests on, copied exactly. Never call \
+        it a good question.
         - "pushback": his answer may be right, but never say whether. Give ONE point he must weigh to keep it: a \
         plausible alternative, a case that seems to cut the other way, or a reason someone might doubt it, built on \
         his own words. One short sentence, a statement or a single question. Do not start with "Are you sure", do \
@@ -337,10 +348,10 @@ extension Gateway {
         Never repeat a correction you already made: a later counter or answer sets a different fact against his \
         claim than any earlier one.
         Keep it short: a narrower question at most 30 words in all, a counter at most 40, a simpler case at most 35, counting any lead-in.
-        The book leads: everything you say must agree with the passage. Ask only about what the PASSAGE says; never \
-        go beyond it into other subjects. Never ask him to name a term or a label: ask about the idea, and the book \
-        gives the word. Never ask again what one of the QUESTIONS ALREADY ASKED asked, in any wording. \
-        "say" is plain text, no markdown.
+        The book leads: everything you say must agree with the passage. Ask only about the subject the PASSAGE \
+        covers; never go beyond it into other subjects. He hasn't the passage in front of him: never ask him what it \
+        says. Never ask him to name a term or a label: ask about the idea, and the book gives the word. Never ask \
+        again what one of the QUESTIONS ALREADY ASKED asked, in any wording. "say" is plain text, no markdown.
         """
 
     /// The tutor's next move on one concept, or nil when the model can't be used or its reply fails the checks.

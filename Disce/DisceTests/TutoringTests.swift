@@ -141,6 +141,10 @@ struct TutoringTests {
         #expect(Grounding.turn(filled("Good question, it does. What happens when it gets too cold?"), move: .answer, passage: passage, world: nil) == nil)
         #expect(Grounding.turn(filled("Yes, it does. What does your body do when it gets too cold?"), move: .answer, passage: passage, world: nil,
                                asked: ["What does your body do when it gets too cold?"]) == nil)
+        // Nor one that asks what the passage says, which he hasn't in front of him (the eval's confused learner, 13 Dec).
+        #expect(Grounding.turn(filled("They are all ways of writing it down. What does the passage say happens when it gets too cold?"),
+                               move: .answer, passage: passage, world: nil) == nil)
+        #expect(Grounding.turn(filled("You said it stays put. What does the book say the loop does next?"), move: .narrower, passage: passage, world: nil) == nil)
     }
 
     /// The eval's confused learners: \u{201C}long-term memory fills up\u{201D} got a narrower question about what was

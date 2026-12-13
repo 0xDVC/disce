@@ -131,6 +131,11 @@ Unreleased to the version and date, and copy that section into the update's note
 - After a familiar case, the tutor works from your answer to it. A question you ask there, such as how the case
   bears on the book, gets answered before anything is explained, and an explanation starts from what you said in
   the case, where it used to start from your first answer and leave the case unused.
+- The tutor no longer asks you what the book says, which you don't have in front of you in practice: after
+  answering your question it asks what happens, or why, in your own words.
+- When you have the idea but ask something, doubt it, or wonder about another possibility, the tutor settles that
+  before giving the book's word: from your own words when they already answer it, otherwise from the book, or it
+  says the book doesn't say. It used to skip a possibility you raised, or answer with what the book never said.
 
 ## [0.2] - 2026-12-11
 
