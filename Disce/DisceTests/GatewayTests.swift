@@ -438,6 +438,33 @@ struct GatewayTests {
         #expect(c.card(book: "kurose").context == "3.7 TCP Congestion Control \u{00B7} page 264")
     }
 
+    /// Pearl's ladder: a mechanism is first asked what happens when something changes (doing); why it happened
+    /// (imagining) waits for the what-ifs. Ideas that aren't cause and effect have no what-ifs to climb to.
+    @Test func `a mechanism is asked what happens when something changes, and only a mechanism climbs to what-ifs`() async throws {
+        let fake = Fake(org: "org-zdr", reply: ["concepts": [
+            ["name": "Multiplicative decrease", "quote": "When a loss is detected, the sender halves its congestion window.",
+             "mechanism": true, "question": "Why does a sender cut back after a loss?"],
+            ["name": "Multiplicative decrease", "quote": "When a loss is detected, the sender halves its congestion window.",
+             "mechanism": true, "question": "When does a sender cut back on what it sends?"],
+            ["name": "Multiplicative decrease", "quote": "When a loss is detected, the sender halves its congestion window.",
+             "mechanism": true, "question": "If a sender's packets start going missing, what happens to how much it sends next?"],
+            ["name": "Additive increase", "quote": "It then grows the window again, one segment per round trip.",
+             "mechanism": false, "question": "How quickly does a sender's window grow back?"],
+        ]])
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        await ConceptWriter(gateway: Gateway(config: confirmed, transport: fake), folder: folder)
+            .prepare(book: "kurose") { Chunk.cut(Self.section) }
+        let concepts = ConceptWriter.concepts(folder, book: "kurose")
+        #expect(concepts.map(\.question) == ["If a sender's packets start going missing, what happens to how much it sends next?",
+                                             "How quickly does a sender's window grow back?"])
+        #expect(concepts.map { $0.card(book: "kurose").mechanism } == [true, false])
+        // Ideas written before the flag keep their what-ifs.
+        var saved = try json(JSONEncoder().encode(concepts[1]))
+        saved["mechanism"] = nil
+        let old = try JSONDecoder().decode(Concept.self, from: JSONSerialization.data(withJSONObject: saved))
+        #expect(old.mechanism == nil && old.card(book: "kurose").mechanism)
+    }
+
     @Test func `a card shows one whole sentence, never the neighbours' brackets or half a sentence`() {
         let text = "You drink coffee (or enjoy it.) It is the gap that drives you. Next one."
         let r = (text as NSString).range(of: "the gap that drives")

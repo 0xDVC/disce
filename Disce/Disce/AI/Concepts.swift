@@ -15,12 +15,15 @@ nonisolated struct Concept: Codable, Hashable, Sendable {
     let passage: String
     let section: String
     let page: String?
+    /// The idea is cause and effect: changing one thing in it changes another. Nil for ideas written before
+    /// 13 December, which are taken to be.
+    var mechanism: Bool? = nil
 
     func card(book: String) -> Card {
         Card(id: "concept:\(spine):\(offset)", book: book, source: .concept,
              context: [section, page.map { "page \($0)" }].compactMap { $0 }.joined(separator: " \u{00B7} "),
              cue: question, prompt: "In your own words",
-             answer: passage, lead: nil, note: nil, spine: spine, offset: offset, concept: name)
+             answer: passage, lead: nil, note: nil, spine: spine, offset: offset, concept: name, mechanism: mechanism ?? true)
     }
 }
 
@@ -139,14 +142,18 @@ extension Gateway {
                                               schema: Data("""
         {"type": "object", "required": ["concepts"], "additionalProperties": false,
          "properties": {"concepts": {"type": "array", "items": {
-           "type": "object", "required": ["name", "quote", "question"], "additionalProperties": false,
+           "type": "object", "required": ["name", "quote", "mechanism", "question"], "additionalProperties": false,
            "properties": {
              "name": {"type": "string", "description": "The idea's name in the book's own term, at most six words."},
+             "mechanism": {"type": "boolean", "description": "Whether the idea is cause and effect: changing one thing in it changes another."},
              "quote": {"type": "string", "description": "One sentence or clause copied exactly from the text that states the idea."},
              "question": {"type": "string", "description": "One open question, asked before the learner has the book's words."}}}}}}
         """.utf8))
 
     /// The question rules come from the socratic-tutor skill: one question, open, asked cold, never giving the answer.
+    /// A mechanism's question sits on the middle rung of Pearl's ladder of causation, doing: what happens when
+    /// something changes takes a working model of it, where what goes with what (seeing) can be passed from memory.
+    /// Imagining, whether it would have happened had one thing been different, waits for the what-ifs of rung 3.
     nonisolated static let conceptRules = """
         You read one section of a book a learner is about to study, and pick the ideas in it worth understanding: \
         the two to four ideas the author is teaching here, not passing details, examples or asides. If the section \
@@ -157,8 +164,12 @@ extension Gateway {
         running prose that states the idea itself, short where the text allows. Never a caption, figure label, table, \
         equation, or a sentence that only announces or introduces the idea. It must appear in the text exactly as written, \
         including any hyphen where a word breaks across lines; do not fix, shorten inside, or join sentences.
+        - "mechanism": true when the idea is cause and effect, so that changing one thing in it changes another (a \
+        cause, a loop, a process, a trade-off); false for a definition, a classification, a convention or a fact.
         - "question": one open question a person could answer from understanding the idea, before reading the \
-        section. Ask about how or why something works, or what would happen in a situation, in plain words. Do not \
+        section, in plain words. For a mechanism, ask what happens when one thing in it changes: a prediction a learner \
+        can make only by running the idea in his head (if this changes, what happens to that?), never why something \
+        already happened or what goes with what. For any other idea, ask how it works or what it is for. Do not \
         put the author's term, the answer or a hint in the question, do not ask two things, and do not ask for a \
         definition or a phrase to recall. Plain and short: at most 20 words, one clause where you can, ending with a \
         question mark.
@@ -171,7 +182,7 @@ nonisolated extension Grounding {
     /// passage of the chunk (which gives it its place), and a single open question that doesn't hand over the quote.
     static func concepts(_ data: Data, in chunk: Chunk) -> [Concept] {
         struct Filled: Decodable {
-            struct Item: Decodable { let name: String; let quote: String; let question: String }
+            struct Item: Decodable { let name: String; let quote: String; let question: String; let mechanism: Bool? }
             let concepts: [Item]
         }
         guard let filled = try? JSONDecoder().decode(Filled.self, from: data) else { return [] }
@@ -182,18 +193,25 @@ nonisolated extension Grounding {
             let length = question.split(separator: " ").count
             guard !name.isEmpty, name.split(separator: " ").count <= 8, question.hasSuffix("?"),
                   question.filter({ $0 == "?" }).count == 1, (4...24).contains(length), clean(c.quote), c.quote.count <= 280,
-                  !echoes(question, c.quote) else { continue }
+                  !echoes(question, c.quote), c.mechanism == false || doing(question) else { continue }
             for p in chunk.passages {
                 guard let r = locate(c.quote, in: p.text) else { continue }
                 let offset = p.start + r.location
                 guard !out.contains(where: { $0.spine == p.spine && $0.offset == offset }) else { break }
                 out.append(Concept(name: name, quote: mend((p.text as NSString).substring(with: r), words: words), question: question,
                                    spine: p.spine, offset: offset, passage: sentence(around: r, in: p.text, words: words),
-                                   section: chunk.section, page: p.page))
+                                   section: chunk.section, page: p.page, mechanism: c.mechanism))
                 break
             }
         }
         return out
+    }
+
+    /// A question about a mechanism that asks what happens when something changes: it sets the change, and doesn't ask
+    /// why something already happened or when it does.
+    static func doing(_ question: String) -> Bool {
+        question.firstMatch(of: /(?i)\b(if|when|after|once|suppose|without)\b/) != nil
+            && question.firstMatch(of: /(?i)^(why|when (do|does|did|is|are|was|were|will|can|could|should|has|have))\b/) == nil
     }
 
     /// Running prose, not a figure's labels or an equation caught in a PDF's text: mostly letters, no figure or

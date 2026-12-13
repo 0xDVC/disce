@@ -305,11 +305,12 @@ final class Practice {
     /// the worlds that have worked for him, at rung 2 and up the new case to ask it through, a what-if from rung 3,
     /// and whether a miss on it skips the tutor.
     func tutor(_ c: Card) -> TutorSession {
-        let r = rung(c)
         // A what-if asks how the idea itself works, so it isn't set among the others: telling them apart is rung 3's.
+        // Only cause and effect has a what-if: a definition or a convention stays with new cases.
+        let r = rung(c), whatIf = r >= 3 && c.mechanism
         let newCase = c.source == .concept && r >= 2
             ? TutorSession.NewCase(before: answers.filter { $0.card == c.id }.compactMap(\.asked),
-                                   among: r >= 3 ? [] : among(c).map { $0.concept ?? $0.cue }, whatIf: r >= 3)
+                                   among: whatIf ? [] : among(c).map { $0.concept ?? $0.cue }, whatIf: whatIf)
             : nil
         // Asked again after rereading, a miss gets the tutor: the passage alone didn't do it. Otherwise one card in
         // five, drawn now, skips it on a miss: what comes back of ideas tutored can only be told from what comes back

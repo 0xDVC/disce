@@ -11,6 +11,12 @@ to the ones he misses.
 One idea a passage of the book explains, the thing practice asks about.
 _Avoid_: fact, topic
 
+**Mechanism**:
+A **Concept** that is cause and effect, where changing one thing changes another: a cause, a loop, a process or a
+trade-off. Its **Card** asks what happens when something changes, and only a mechanism goes on to **What-ifs**. A
+definition, a classification or a convention isn't one.
+_Avoid_: causal idea
+
 **Card**:
 One question practice asks, about a **Concept** or one of his highlights, with the book's passage as its answer.
 
@@ -30,9 +36,9 @@ A situation the book doesn't give, in which a **Card** on the second **Rung** or
 **Concept**. A mixed case sets it among nearby **Concepts** without saying which one is at work.
 
 **What-if**:
-A **New case** on the third **Rung** and above that tells what happened and asks whether it would still have happened
-had one thing been different. The change alternates between something the **Concept** depends on and something it
-seems to but doesn't.
+A **New case** for a **Mechanism** on the third **Rung** and above that tells what happened and asks whether it would
+still have happened had one thing been different. The change alternates between something the **Concept** depends on
+and something it seems to but doesn't.
 
 ### Tutoring
 
