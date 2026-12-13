@@ -49,6 +49,22 @@ struct TutoringTests {
         #expect(!Tutoring.stuck("it halves the window when a packet is lost"))
         let turns = [turn(.narrower, "q?", lost)]
         #expect(Tutoring.next(turns: turns, showed: .missing, reply: lost, missesInRow: 0, rightCold: 1) == .ask(.simpler))
+        #expect(Tutoring.stuck("idk"))
+        #expect(Tutoring.stuck("hmm not sure tbh"))
+        #expect(Tutoring.stuck("no idea what that means"))
+    }
+
+    /// The eval's confused learner, 13 Dec: his guess at overshooting ended in \u{201C}idk\u{201D}, was taken as lost, and
+    /// never read; the tutor turned to a group chat just as he reached the book's idea.
+    @Test func `a guess that ends in idk is his answer, read and asked on from`() {
+        let hedged = "i guess i figured if she fixes the shortfall quicker the lot just gets back to normal sooner, so less swinging? like faster is usually better with delays, right? unless you mean it makes her overshoot or something, idk."
+        #expect(!Tutoring.stuck(hedged))
+        var t = turn(.answer, "Given that, what makes you expect shortening her reaction time to calm them?", hedged)
+        t.closer = true
+        #expect(Tutoring.next(turns: [t], showed: .missing, reply: hedged, missesInRow: 0, rightCold: 1) == .ask(.narrower))
+        #expect(Tutoring.next(turns: [t], showed: .idea, reply: hedged, missesInRow: 0, rightCold: 1) == .ask(.name))
+        // A question beside the hedge is answered.
+        #expect(Tutoring.asks("idk, is it the delay before her orders arrive?"))
     }
 
     @Test func `the cold rules still hold: pushback on every third right answer, the book after a second miss`() {

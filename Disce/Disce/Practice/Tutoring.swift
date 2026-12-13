@@ -107,9 +107,18 @@ nonisolated enum Tutoring {
     }
 
     /// He says he's lost, or asks what the question has to do with anything: narrowing further won't reach him.
+    /// \u{201C}Not sure\u{201D} or \u{201C}idk\u{201D} says so only with little else beside it. Tacked onto a reply that
+    /// reasons (\u{201C}unless you mean it makes her overshoot or something, idk\u{201D}), it hedges a guess, and the guess
+    /// is his answer to read: taken as lost, the eval's confused learner was moved to a familiar case just as he
+    /// reached the idea.
     static func stuck(_ reply: String) -> Bool {
         let t = Grounding.normalize(reply)
-        return t.firstMatch(of: /\b(not sure|no idea|no clue|idk|dunno|(do ?n.?t|do not) (know|get|understand|follow)|confused|lost me|i'?m lost|what do you mean(?! by)|how is (that|this|it) (related|relevant|connected)|what does (that|this) have to do)\b/) != nil
+        if t.firstMatch(of: /\b((do ?n.?t|do not) (get|understand|follow)|confused|lost me|i'?m lost|what do you mean(?! by)|how is (that|this|it) (related|relevant|connected)|what does (that|this) have to do)\b/) != nil {
+            return true
+        }
+        let hedge = /\b(not sure|no idea|no clue|idk|dunno|(i )?(do ?n.?t|do not) know)\b/
+        guard t.firstMatch(of: hedge) != nil else { return false }
+        return t.replacing(hedge, with: " ").split { !$0.isLetter && $0 != "'" }.count < 5
     }
 
     /// He asks the tutor something real: a clause shaped as a question (\u{201C}is sweating an example?\u{201D}), not a
