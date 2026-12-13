@@ -11,16 +11,22 @@ nonisolated enum Help: String, Sendable {
 /// a case the book doesn't give.
 nonisolated struct Rung: Equatable, Sendable {
     var level: Int
-    /// When it was placed or last went up: the next step up needs a later day.
-    var raised: Date
+    /// An unhelped answer that showed more than `level`, waiting for a second on a later day to confirm it.
+    var check: Check?
+
+    struct Check: Equatable, Sendable {
+        let level: Int
+        let at: Date
+    }
 }
 
 /// Every concept's rung, and where a book's unanswered concepts start, rebuilt from the answers in the event log.
-/// Fixed rules, no model: the first unhelped answer places a concept; after that it climbs one rung at a time, only on
-/// an unhelped answer on a later day than its last step up; a miss drops it one rung. Rung 3 is never placed, only
-/// earned: an unhelped answer that applies the idea rightly to a new case, on a later day than rung 2.
+/// Fixed rules, no model, after the socratic-tutor skill's: a level is earned, not given, by two independent checks.
+/// A rung goes up only when two unhelped answers in a row, on different days, both showed more than it: to the lower of
+/// the two. The second is then recall a day on, not what the book or the tutor had just told him. A concept's first
+/// unhelped answer is the first check, from where its book starts; a miss drops it one rung and the checks start over.
+/// Rung 3 is only earned: two new cases applied rightly.
 nonisolated struct Ladder: Equatable, Sendable {
-    static let top = 3
     /// Below this chance of recall, a concept shows one rung lower until it's answered again.
     static let fade = 0.7
     /// How many first placements in a book decide where the rest of it starts.
@@ -40,7 +46,9 @@ nonisolated struct Ladder: Equatable, Sendable {
             let shown = Self.shows(a)
             guard var r = rungs[a.card] else {
                 guard a.help == .none else { continue }
-                rungs[a.card] = Rung(level: min(shown, 2), raised: a.at)
+                // Where the book starts is all that's given; the answer checks it, and above it waits for a second.
+                let start = knowsTerms.contains(a.book) ? 2 : 0
+                rungs[a.card] = Rung(level: min(shown, start), check: shown > start ? .init(level: shown, at: a.at) : nil)
                 if placed[a.book, default: 0] < Self.opening {
                     placed[a.book, default: 0] += 1
                     if shown >= 2 { atTwo[a.book, default: 0] += 1 }
@@ -53,11 +61,20 @@ nonisolated struct Ladder: Equatable, Sendable {
             }
             if shown == 0 {
                 r.level = max(0, r.level - 1)
+                r.check = nil
                 knowsTerms.remove(a.book); off.insert(a.book)
-            } else if a.help == .none, shown > r.level, r.level < Self.top,
-                      calendar.startOfDay(for: a.at) > calendar.startOfDay(for: r.raised) {
-                r.level += 1
-                r.raised = a.at
+            } else if a.help == .none {
+                if shown <= r.level {
+                    // Not more than it has: the two checks above it weren't in a row.
+                    r.check = nil
+                } else if let c = r.check, calendar.startOfDay(for: a.at) > calendar.startOfDay(for: c.at) {
+                    r.level = min(shown, c.level)
+                    // What this answer showed beyond the rung it just confirmed is the first check for the next.
+                    r.check = shown > r.level ? .init(level: shown, at: a.at) : nil
+                } else if r.check == nil {
+                    r.check = .init(level: shown, at: a.at)
+                }
+                // Above it again the same day: not a check of its own.
             }
             rungs[a.card] = r
         }

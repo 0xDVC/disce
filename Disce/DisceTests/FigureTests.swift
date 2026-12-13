@@ -93,5 +93,9 @@ import Testing
         #expect(FigureWriter.level(book: "b", answers: [], picks: []) == 1)
         #expect(FigureWriter.level(book: "b", answers: [], picks: [true, false, false, false]) == 0)
         #expect(FigureWriter.level(book: "b", answers: [], picks: [false, true, true, true]) == 2)
+        // Ideas he answered once, in the book's terms, pitch it at the terms though no rung is earned yet.
+        let once = (1...3).map { EventLog.Answer(at: Date(timeIntervalSince1970: Double($0)), book: "b", card: "c\($0)",
+                                                  rating: .gotIt, seconds: 0, help: .none, asked: nil, label: .terms) }
+        #expect(FigureWriter.level(book: "b", answers: once, picks: []) == 2)
     }
 }

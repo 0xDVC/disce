@@ -407,13 +407,14 @@ actor FigureWriter {
     }
 
     /// How hard a figure asks, from 0 to 2: the rungs of the last ideas he answered in this book on his own, or 1
-    /// before there are any (2 when the book's first answers showed he has its terms). Then his first picks on the
-    /// last three figures move it: all three wrong takes it down one, all three right up one.
+    /// before there are any (2 when the book's first answers showed he has its terms). A rung still waiting for its
+    /// second check counts at what the first showed: pitching a figure needs his latest answers, not earned credit.
+    /// Then his first picks on the last three figures move it: all three wrong takes it down one, all three right up one.
     nonisolated static func level(book: String, answers: [EventLog.Answer], picks: [Bool]) -> Int {
         let ladder = Ladder(answers)
         var seen = Set<String>(), rungs: [Int] = []
         for a in answers.reversed() where a.book == book && rungs.count < 8 && seen.insert(a.card).inserted {
-            if let r = ladder.rungs[a.card] { rungs.append(min(r.level, 2)) }
+            if let r = ladder.rungs[a.card] { rungs.append(min(max(r.level, r.check?.level ?? 0), 2)) }
         }
         var level = rungs.isEmpty ? (ladder.knowsTerms.contains(book) ? 2 : 1)
             : Int((Double(rungs.reduce(0, +)) / Double(rungs.count)).rounded())

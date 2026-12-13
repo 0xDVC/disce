@@ -21,6 +21,7 @@ _Avoid_: first try, attempt
 
 **Rung**:
 How far he has a **Concept**: new, the idea in his own words, the book's terms, or using it rightly in a **New case**.
+Earned by two **Cold answers** in a row, on different days, that both show it.
 _Avoid_: level, mastery
 
 **New case**:
