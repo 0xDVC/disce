@@ -1,0 +1,51 @@
+# Disce
+
+A reading app for one learner: he reads a book, practises its ideas, and a Socratic tutor helps him reason his way
+to the ones he misses.
+
+## Language
+
+### Practice
+
+**Concept**:
+One idea a passage of the book explains, the thing practice asks about.
+_Avoid_: fact, topic
+
+**Card**:
+One question practice asks, about a **Concept** or one of his highlights, with the book's passage as its answer.
+
+**Cold answer**:
+His first answer to a **Card**, written before any help. Only a cold answer places a **Concept** on a **Rung** or
+moves it.
+_Avoid_: first try, attempt
+
+**Rung**:
+How far he has a **Concept**: new, the idea in his own words, the book's terms, or using it rightly in a **New case**.
+_Avoid_: level, mastery
+
+**New case**:
+A situation the book doesn't give, in which a **Card** on the second **Rung** or above asks him to use its
+**Concept**. A mixed case sets it among nearby **Concepts** without saying which one is at work.
+
+### Tutoring
+
+**Tutor session**:
+The tutoring of one **Card**, from his **Cold answer** to the book's words and a suggested rating.
+_Avoid_: conversation, chat
+
+**Move**:
+One step the tutor takes in a **Tutor session**: a narrower question, a counter to a claim the passage contradicts,
+an answer to his question, a pushback on a right **Cold answer**, a **Familiar case**, the explanation, or naming the
+book's term.
+_Avoid_: hint, message
+
+**Stall**:
+A reply to the tutor's question that gets him no closer to the **Concept** than what he wrote before it.
+_Avoid_: wrong answer
+
+**Familiar case**:
+The **Concept** set in a world he knows, which the tutor turns to once narrower questions stop helping.
+
+**Bridge**:
+The step from his reasoning in a **Familiar case** to the book's terms, where he names the book's term for each of
+his own phrases.
