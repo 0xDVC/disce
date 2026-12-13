@@ -117,6 +117,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - Holding the pointer over a book's title in the library shows it in full when the shelf cuts it short.
 - With ten books in progress, the library's shelf no longer shows the last of them to the left of the first,
   where the shelf doesn't turn.
+- A reply to the tutor that reasons and then ends on "idk" or "not sure" is read as your answer. The tutor used
+  to take any such reply as being lost and turn to a familiar case without reading the guess in it.
 
 ## [0.2] - 2026-12-11
 
