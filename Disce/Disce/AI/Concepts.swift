@@ -71,6 +71,11 @@ nonisolated struct Chunk: Sendable {
 actor ConceptWriter {
     @MainActor static let shared = ConceptWriter(gateway: .shared, folder: Library.shared.root.appending(path: "Concepts"))
 
+    /// Off until he turns it on in Settings: each section is a request to the careful model, sent while he only reads.
+    /// What's already written stays, and practice keeps using it.
+    nonisolated static let key = "writeConcepts"
+    nonisolated static var on: Bool { UserDefaults.standard.bool(forKey: key) }
+
     private let gateway: Gateway
     let folder: URL
     /// Books being written now, so reading on doesn't start a second job beside the first.

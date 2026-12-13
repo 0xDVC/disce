@@ -272,6 +272,8 @@ final class FigureShots: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
 extension Notification.Name {
     /// A figure was saved for the book named as the object, or (no object) Show Me was turned on or off.
     static let disceFigures = Notification.Name("disceFigures")
+    /// Practice questions written as he reads were turned on or off.
+    static let disceConcepts = Notification.Name("disceConcepts")
 }
 
 /// Why Show Me stopped writing, until a request goes through: Settings says it under its switch, and the reader of

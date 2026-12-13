@@ -292,6 +292,14 @@ final class ReaderModel {
                 if book == nil { self.figureEntry = nil; self.writeFiguresAhead() }
             }
         }
+        // Practice questions turned on start writing from here.
+        NotificationCenter.default.addObserver(forName: .disceConcepts, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.closed else { return }
+                self.conceptFiles = nil
+                self.writeConceptsAhead()
+            }
+        }
         if Practice.pending == record.id { Practice.pending = nil; practicing = true }
         appearanceWatch = NSApp.observe(\.effectiveAppearance) { [weak self] app, _ in
             let dark = app.effectiveAppearance.isDark
@@ -721,9 +729,10 @@ final class ReaderModel {
     }
 
     /// Concepts and cold questions for the chapter being read and the next one, written in the background by the
-    /// careful model, nearest his place first. Each section is written once and saved; nothing waits on it.
+    /// careful model, nearest his place first, once he has turned them on. Each section is written once and saved;
+    /// nothing waits on it.
     private func writeConceptsAhead() {
-        guard let files = aheadFiles(), files != conceptFiles else { return }
+        guard ConceptWriter.on, let files = aheadFiles(), files != conceptFiles else { return }
         conceptFiles = files
         let book = record.id, place = (spine, offset), make = chunks(files)
         Task(priority: .utility) {

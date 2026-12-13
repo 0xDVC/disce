@@ -43,6 +43,7 @@ struct KeySettings: View {
     @AppStorage(ModelConfig.carefulKey) private var careful = ""
     @AppStorage(ModelConfig.thinkBrieflyKey) private var thinkBriefly = false
     @AppStorage(FigureWriter.key) private var showMe = false
+    @AppStorage(ConceptWriter.key) private var concepts = false
     @State private var key = Keychain.key(ModelConfig.bundle.provider) ?? ""
     @State private var checks: [Row: Check] = [:]
     /// How many checks each row has started, so a result that arrives after he changed the row again is dropped.
@@ -94,6 +95,14 @@ struct KeySettings: View {
                     Text("Only models with an endpoint that keeps nothing and can fill in Disce\u{2019}s forms are listed.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
+            }
+            Section {
+                Toggle("Write practice questions as I read", isOn: $concepts)
+                    // Open books start writing from where they are.
+                    .onChange(of: concepts) { NotificationCenter.default.post(name: .disceConcepts, object: nil) }
+            } footer: {
+                Text("Disce finds the ideas in each section of the chapter you\u{2019}re in and the next, and writes practice questions on them. Each section is one request to the careful model, sent while you read. Off, practice keeps the questions already written and your highlights.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
             Section {
                 Toggle("Write Show Me figures as I read", isOn: $showMe)
