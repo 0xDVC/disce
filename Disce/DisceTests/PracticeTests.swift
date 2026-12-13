@@ -287,3 +287,110 @@ struct AfterHelpTests {
         #expect(a.misses.map(\.way) == [.explained, .reasoned, .read, .read, .skipped])
     }
 }
+
+/// The event log, read for practice.
+struct PracticeLogTests {
+    /// A log in a file of its own, removed after the test.
+    private func withLog(_ body: (EventLog) throws -> Void) rethrows {
+        let url = FileManager.default.temporaryDirectory.appending(path: "events-\(UUID()).sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try body(EventLog(at: url))
+    }
+
+    private func aside(_ log: EventLog, _ book: String = "b", at: Date, missed: [String: [Int]]) {
+        log.add(.setAside, book: book, at: nil, ref: "\(book)/Stocks", data: ["title": "Stocks", "missed": missed], time: at)
+    }
+
+    private func answer(_ log: EventLog, _ card: String, _ book: String = "b", at: Date, _ r: Rating = .partly) {
+        log.add(.answered, book: book, at: nil, ref: card, seconds: 20, data: ["rating": r.rawValue], time: at)
+    }
+
+    private func read(_ log: EventLog, _ book: String = "b", from: Position, to: Position, seconds: Double, at: Date) {
+        log.add(.read, book: book, at: from, seconds: seconds, data: ["to": [to.spine, to.offset]], time: at)
+    }
+
+    @Test func `the log gives back only the kinds asked for, in the order they came, and a book's asides alone`() {
+        withLog { log in
+            let p = Position(spine: 2, offset: 0)
+            read(log, from: p, to: p, seconds: 60, at: t0)
+            log.add(.highlighted, book: "b", at: p, ref: "H1", time: t0 + 1)
+            log.add(.finishedSection, book: "b", at: p, data: ["entry": 3], time: t0 + 2)
+            log.add(.recalled, book: "b", at: p, data: ["entry": 1], time: t0 + 3)
+            read(log, "c", from: p, to: p, seconds: 60, at: t0 + 4)
+            aside(log, at: t0 + 5, missed: ["q1": [2, 0]])
+            aside(log, "c", at: t0 + 6, missed: ["q2": [2, 0]])
+            #expect(log.events(book: "b").map(\.kind) == ["read", "highlighted", "finishedSection", "recalled", "setAside"])
+            #expect(log.events(book: "b", kinds: [.recalled, .finishedSection]).map(\.kind) == ["finishedSection", "recalled"])
+            #expect(log.reads(book: "b").count == 1)
+            #expect(log.asides(book: "b").map(\.missed.keys.first) == ["q1"])
+            #expect(log.asides().map(\.book) == ["b", "c"])
+        }
+    }
+
+    @Test func `logging an answer or a chapter set aside marks what was read about practice out of date, and reading doesn't`() {
+        withLog { log in
+            let p = Position(spine: 0, offset: 0)
+            #expect(log.answers().isEmpty)
+            read(log, from: p, to: p, seconds: 60, at: t0)
+            #expect(log.practiced == 0)
+            answer(log, "q1", at: t0 + 1)
+            #expect(log.practiced == 1)
+            #expect(log.answers().map(\.card) == ["q1"])
+            aside(log, at: t0 + 2, missed: ["q1": [0, 0]])
+            #expect(log.practiced == 2)
+            answer(log, "q2", at: t0 + 3)
+            #expect(log.answers().map(\.card) == ["q1", "q2"])
+        }
+    }
+
+    @Test func `a chapter set aside is kept only while it has questions not asked again, with the reading since it`() {
+        withLog { log in
+            let p = { (s: Int, o: Int) in Position(spine: s, offset: o) }
+            read(log, from: p(2, 0), to: p(2, 10_000), seconds: 600, at: t0 - 600)
+            answer(log, "q1", at: t0 - 1, .missed)
+            aside(log, at: t0, missed: ["q1": [2, 1_000], "q2": [2, 9_000]])
+            read(log, from: p(2, 500), to: p(2, 2_000), seconds: 120, at: t0 + 60)
+            var r = EventLog.Rereads(log, book: "b")
+            // The miss that set it aside isn't asking again; the reading before it doesn't count.
+            #expect(r.asides.map { Set($0.missed.keys) } == [["q1", "q2"]])
+            #expect(r.spells.count == 1)
+            #expect(r.due(nil, pdf: false) == [p(2, 1_000)])
+            // Reading on, logged or still under way, passes over the second passage.
+            let on = Reading.Spell(from: p(2, 8_000), to: p(2, 9_500), seconds: 120, at: t0 + 300)
+            #expect(r.due(on, pdf: false) == [p(2, 1_000), p(2, 9_000)])
+            r.read(on)
+            #expect(r.due(nil, pdf: false) == [p(2, 1_000), p(2, 9_000)])
+            // Asked again: the first is done with, and once both are, so is the chapter, and no reading is kept.
+            answer(log, "q1", at: t0 + 400)
+            #expect(r.practiced != log.practiced)
+            r = EventLog.Rereads(log, book: "b")
+            #expect(r.asides.map { Set($0.missed.keys) } == [["q2"]])
+            #expect(r.due(on, pdf: false) == [p(2, 9_000)])
+            answer(log, "q2", at: t0 + 500)
+            r = EventLog.Rereads(log, book: "b")
+            #expect(r.asides.isEmpty && r.spells.isEmpty)
+            r.read(on)
+            #expect(r.spells.isEmpty && r.due(on, pdf: false).isEmpty)
+        }
+    }
+
+    @Test func `what is kept in memory finds the same passages due as reading the whole log does`() {
+        withLog { log in
+            let p = { (s: Int, o: Int) in Position(spine: s, offset: o) }
+            aside(log, at: t0, missed: ["q1": [2, 1_000], "q2": [3, 0]])
+            aside(log, at: t0 + day, missed: ["q3": [5, 4_000]])
+            answer(log, "q2", at: t0 + 10)
+            var r = EventLog.Rereads(log, book: "b")
+            for (i, s) in [(p(2, 0), p(2, 3_000)), (p(3, 0), p(3, 500)), (p(5, 3_000), p(5, 5_000))].enumerated() {
+                let at = t0 + day * Double(i) + 60
+                read(log, from: s.0, to: s.1, seconds: 120, at: at)
+                r.read(Reading.Spell(from: s.0, to: s.1, seconds: 120, at: at))
+            }
+            let spells = log.reads(book: "b"), answers = log.answers()
+            let whole = log.asides(book: "b").flatMap { $0.again($0.since(spells, pdf: false), answers: answers).values }
+                .sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+            #expect(whole == [p(2, 1_000), p(5, 4_000)])
+            #expect(r.due(nil, pdf: false) == whole)
+        }
+    }
+}
