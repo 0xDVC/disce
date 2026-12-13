@@ -312,8 +312,9 @@ extension Gateway {
         - "explain": he has stopped making progress, so now the book's idea, plainly, in two or three sentences, as \
         the book means it, for this question only. Begin from what he wrote: in one clause, where his reasoning parts \
         from the book (if he holds WHAT HE HOLDS, name that claim and what the passage shows instead), then the idea, \
-        with the reason the passage gives for it where it gives one. Put in "quote" the words from the PASSAGE that \
-        state it, copied exactly.
+        with the reason the passage gives for it where it gives one. If THE CASE HE JUST ANSWERED is given, begin \
+        instead from his answer to that case: in one clause, what his answer there amounts to in the book's \
+        situation, then the idea. Put in "quote" the words from the PASSAGE that state it, copied exactly.
         - "name": what he wrote already shows he understands the idea; only the book's word for it is missing. In one \
         or two sentences, tie his own words to the book's term: what he described is what the book calls that term, \
         and what the book means by it. Use his words. If his last reply asks you something or voices a doubt, settle \
@@ -343,10 +344,11 @@ extension Gateway {
         """
 
     /// The tutor's next move on one concept, or nil when the model can't be used or its reply fails the checks.
+    /// `familiar` is the case in a world he knows that his latest reply answers, if it does.
     func tutor(_ move: Move, concept: String, question: String, passage: String, said: [String], missing: String,
-               world: String?, asked: [String] = [], wrong: String = "", idea: String = "") async -> Turn? {
+               world: String?, asked: [String] = [], wrong: String = "", idea: String = "", familiar: String = "") async -> Turn? {
         let text = Self.tutorText(move, concept: concept, question: question, passage: passage, said: said,
-                                  missing: missing, world: world, asked: asked, wrong: wrong)
+                                  missing: missing, world: world, asked: asked, wrong: wrong, familiar: familiar)
         // A reply that fails the checks gets one more try: the model words a question differently each time.
         for _ in 0..<2 {
             guard let data = try? await fill(Self.turnForm, tier: .live, system: Self.tutorRules, text: text) else { return nil }
@@ -357,7 +359,8 @@ extension Gateway {
 
     /// What the tutor model is given for one move.
     nonisolated static func tutorText(_ move: Move, concept: String, question: String, passage: String, said: [String],
-                                      missing: String, world: String?, asked: [String], wrong: String = "") -> String {
+                                      missing: String, world: String?, asked: [String], wrong: String = "",
+                                      familiar: String = "") -> String {
         """
             Move: \(move.rawValue)\(world.map { "\nWorld: \($0)" } ?? "")
             Concept: \(concept)
@@ -369,7 +372,7 @@ extension Gateway {
             What he has written so far, oldest first:
             \(said.filter { !$0.isEmpty }.map { "- \($0)" }.joined(separator: "\n"))
 
-            What his writing most lacks: \(missing.isEmpty ? "the idea itself" : missing)\(wrong.isEmpty ? "" : "\nWHAT HE HOLDS that the passage contradicts: \(wrong)")\(asked.isEmpty ? "" : "\n\nQUESTIONS ALREADY ASKED:\n" + asked.map { "- \($0)" }.joined(separator: "\n"))
+            What his writing most lacks: \(missing.isEmpty ? "the idea itself" : missing)\(wrong.isEmpty ? "" : "\nWHAT HE HOLDS that the passage contradicts: \(wrong)")\(familiar.isEmpty ? "" : "\nTHE CASE HE JUST ANSWERED, in a world he knows: \(familiar)")\(asked.isEmpty ? "" : "\n\nQUESTIONS ALREADY ASKED:\n" + asked.map { "- \($0)" }.joined(separator: "\n"))
             """
     }
 }

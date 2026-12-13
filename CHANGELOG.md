@@ -128,6 +128,9 @@ Unreleased to the version and date, and copy that section into the update's note
 - The tutor's questions no longer hand you the step they ask for. It used to slip the answer in as a "what if…"
   ("what if she took longer?"), write it into a familiar case ("you want it back down"), or ask you to explain a
   fact that was the answer itself. Now it asks what happens, or why, about what you said.
+- After a familiar case, the tutor works from your answer to it. A question you ask there, such as how the case
+  bears on the book, gets answered before anything is explained, and an explanation starts from what you said in
+  the case, where it used to start from your first answer and leave the case unused.
 
 ## [0.2] - 2026-12-11
 
