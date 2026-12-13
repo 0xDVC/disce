@@ -124,10 +124,18 @@ extension Gateway {
         there is nothing earlier.
         """
 
+    /// For a chapter's connecting case, which takes two ideas at once.
+    nonisolated static let pairRules = """
+        The NEW CASE takes TWO ideas, both in the passage: it is applied rightly only when the answer uses both and \
+        says how one bears on the other there. An answer that uses only one of them is "missing", and "missing" \
+        names the other.
+        """
+
     /// Reads one answer against its passage. Any refusal, failure or unchecked reply becomes self-rating.
-    /// `earlier` is what he wrote before `answer`, his latest reply, in the same exchange.
+    /// `earlier` is what he wrote before `answer`, his latest reply, in the same exchange. `pair` is a chapter's
+    /// connecting case: `passage` holds both ideas.
     func label(_ answer: String, earlier: String = "", concept: String, passage: String, asked: String? = nil,
-               question: String? = nil, among: [String] = []) async -> Graded {
+               question: String? = nil, among: [String] = [], pair: Bool = false) async -> Graded {
         let others = among.isEmpty ? "" : "\nOTHER IDEAS the case was set among: " + among.joined(separator: "; ")
         let text = """
             Concept: \(concept)\(question.map { "\nQUESTION he was asked: \($0)" } ?? "")\(asked.map { "\nNEW CASE he was asked: \($0)" } ?? "")\(others)
@@ -142,7 +150,8 @@ extension Gateway {
         var failed = "reply failed the checks"
         for _ in 0..<2 {
             do {
-                let data = try await fill(Self.labelForm, tier: .live, system: Self.labelRules, text: text)
+                let data = try await fill(Self.labelForm, tier: .live, system: Self.labelRules + (pair ? "\n" + Self.pairRules : ""),
+                                          text: text)
                 if var l = Grounding.label(data, passage: passage) {
                     // A first answer has nothing to be closer than.
                     if earlier.isEmpty { l.closer = nil }

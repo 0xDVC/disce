@@ -34,8 +34,8 @@ struct PracticeSpace: View {
                      if let goTo { practice.open(goTo) }
                  }) { risen in
             if let chapter {
-                ChapterCheckStep(check: chapter, risen: risen, typing: $typing) { words, got in
-                    if let words { model.recordCheck(chapter, words: words, got: got) }
+                ChapterCheckStep(check: chapter, risen: risen, typing: $typing) { words, got, connected in
+                    if let words { model.recordCheck(chapter, words: words, got: got, connected: connected) }
                     Task {
                         await practice.reload()
                         // The card already up, its case found, stays: the check only came first.
