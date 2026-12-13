@@ -28,6 +28,14 @@ struct PracticeTests {
         #expect(pdf.has(p(12, 400)))
         #expect(!pdf.has(p(13, 0)))
         #expect(!pdf.has(p(40, 0)))
+        // With its characters logged, a PDF page is judged by its words, as a book's is: Inference Engineering's
+        // page 37, about 1,500 characters, skimmed in 12 seconds isn't read; in 40 seconds it is.
+        let paced = Reading([.init(from: p(36, 0), to: p(36, 0), seconds: 12, chars: 1_500),
+                             .init(from: p(38, 0), to: p(38, 0), seconds: 40, chars: 1_500)], pdf: true)
+        #expect(!paced.has(p(36, 0)))
+        #expect(paced.has(p(38, 0)))
+        // Passed over at any pace is what practice says waits for the reading.
+        #expect(Reading([.init(from: p(36, 0), to: p(36, 0), seconds: 12, chars: 1_500)], pdf: true, paced: false).has(p(36, 0)))
     }
 
     @Test func `a chapter set aside comes back only through reading done after it, and each missed question once`() {

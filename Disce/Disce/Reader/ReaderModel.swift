@@ -1267,10 +1267,20 @@ final class ReaderModel {
 
     private func logSpell(_ s: ReadingClock.Spell) {
         guard s.seconds >= 1, let from = spellFrom, let to = spellTo else { return }
+        let spell = spell(from, to, s)
         // Only reading counts towards a check: pages turned faster than anyone reads them don't.
-        if Reading.read(.init(from: from, to: to, seconds: s.seconds), pdf: pdf != nil) { stretchSeconds += s.seconds }
-        log.add(.read, book: record.id, at: from, seconds: s.seconds.rounded(), data: ["to": [to.spine, to.offset]], time: s.start)
+        if Reading.read(spell, pdf: pdf != nil) { stretchSeconds += s.seconds }
+        var data: [String: Any] = ["to": [to.spine, to.offset]]
+        if let chars = spell.chars { data["chars"] = chars }
+        log.add(.read, book: record.id, at: from, seconds: s.seconds.rounded(), data: data, time: s.start)
         offerAgain()
+    }
+
+    /// A spell as practice judges it. A PDF's carries the characters on its pages, so its pace is read against the
+    /// words there, as a book's is, not against a page count.
+    private func spell(_ from: Position, _ to: Position, _ s: ReadingClock.Spell) -> Reading.Spell {
+        let chars = pdf.map { doc in (from.spine...max(from.spine, to.spine)).reduce(0) { $0 + (doc.page(at: $1)?.string?.count ?? 0) } }
+        return Reading.Spell(from: from, to: to, seconds: s.seconds, at: s.start, chars: chars)
     }
 
     /// The window came to the front (the clock starts, as the page in view is being read) or went to the back.
@@ -1354,9 +1364,7 @@ final class ReaderModel {
         guard !asides.isEmpty else { return }
         // The spell under way counts too: the questions come once he has read past the passage, not when he stops.
         var spells = log.reads(book: record.id)
-        if let s = clock.spell, let from = spellFrom, let to = spellTo {
-            spells.append(Reading.Spell(from: from, to: to, seconds: s.seconds, at: s.start))
-        }
+        if let s = clock.spell, let from = spellFrom, let to = spellTo { spells.append(spell(from, to, s)) }
         let answers = log.answers()
         let due = asides.flatMap { $0.again($0.since(spells, pdf: pdf != nil), answers: answers).values }
             .sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }

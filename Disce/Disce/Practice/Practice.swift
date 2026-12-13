@@ -74,6 +74,8 @@ final class Practice {
     private(set) var waiting: [EventLog.Aside] = []
     /// Cards in those chapters that no reading since has passed over: none of them comes up until it has.
     private var held: Set<String> = []
+    /// Questions on pages he has passed over only faster than reading pace, in reading order: they wait for it.
+    private(set) var skimmed: [Card] = []
     /// Questions he missed before a chapter was set aside, whose passages he has read again since: asked first, cold.
     /// A miss on one gets the tutor, never another trip back: rereading again adds little.
     private(set) var retests: Set<String> = []
@@ -107,6 +109,13 @@ final class Practice {
         cards = all.filter { c in
             if case .highlight = c.source { return true }
             return read[c.book]?.has(c.position) ?? false
+        }
+        // Questions on pages he went through faster than anyone reads: not asked, since there is nothing to recall
+        // and a blank answer then teaches little, and the session's end says they wait for the reading.
+        let passed = Dictionary(uniqueKeysWithValues: spells.map { ($0.key, Reading($0.value, pdf: pdfs.contains($0.key), paced: false)) })
+        skimmed = all.filter { c in
+            c.source == .concept && (book == nil || c.book == book) && !(read[c.book]?.has(c.position) ?? false)
+                && (passed[c.book]?.has(c.position) ?? false)
         }
         sentBack = nil
         missesInRow = 0

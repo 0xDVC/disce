@@ -45,6 +45,8 @@ Unreleased to the version and date, and copy that section into the update's note
   as words, and name the book's idea in their lesson without its formulas.
 - Show Me leaves out sections that tour several things side by side, or only name an idea another section
   explains. When a section builds through several demonstrations to one point, its figure shows that point.
+- Practice no longer asks about PDF pages you went through faster than anyone reads. It says which pages wait
+  until you've read them, and Read Them takes you to the first.
 - A Show Me mark sits where the book finishes explaining what its figure shows, so you meet it once you've read
   what the figure asks about. It used to sit beside the sentence that starts the explanation, where it seemed to
   be about what you had just read. A figure written before moves to the end of its section as you read near it.
