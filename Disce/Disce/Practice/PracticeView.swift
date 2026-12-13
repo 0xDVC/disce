@@ -176,6 +176,13 @@ struct PracticeSpace: View {
                         Button { go(again) } label: { Text("Read It Again").frame(minWidth: 120).foregroundStyle(.white) }
                             .buttonStyle(.glassProminent).tint(.coralFill)
                             .keyboardShortcut(.return, modifiers: .command)
+                    } else if let skim = practice.skimmed.first(where: { $0.book == model.record.id }) {
+                        // Pages that went by too quickly: the way back goes to the first of them.
+                        Button(action: leave) { Text("Back to the Book").frame(minWidth: 72) }
+                            .buttonStyle(.glass)
+                        Button { go(skim) } label: { Text("Read Them").frame(minWidth: 120).foregroundStyle(.white) }
+                            .buttonStyle(.glassProminent).tint(.coralFill)
+                            .keyboardShortcut(.return, modifiers: .command)
                     } else {
                         Button(action: leave) { Text("Back to the Book").frame(minWidth: 120).foregroundStyle(.white) }
                             .buttonStyle(.glassProminent).tint(.coralFill)
@@ -517,7 +524,7 @@ private struct KeptView: View {
 
     private var line: String {
         guard practice.cards.contains(where: { $0.book == model.record.id }) else {
-            return "Practice asks only about what you\u{2019}ve read. Read on, and the ideas you pass come here to think through."
+            return skimmed.isEmpty ? "Practice asks only about what you\u{2019}ve read. Read on, and the ideas you pass come here to think through." : skimmed
         }
         let n = practice.answeredToday
         let did = n == 0 ? "" : "You practised \(n) idea\(n == 1 ? "" : "s") today. "
@@ -526,8 +533,19 @@ private struct KeptView: View {
         let titles = practice.waiting.filter { $0.book == model.record.id && seen.insert($0.title).inserted }.map { "\u{201C}\($0.title)\u{201D}" }
         let waits = titles.isEmpty ? "" : "The rest of \(ListFormatter.localizedString(byJoining: titles)) "
             + (titles.count == 1 ? "waits until you\u{2019}ve read it again. " : "wait until you\u{2019}ve read them again. ")
-        guard let next = practice.nextDue else { return did + waits }
-        return did + waits + "The next one comes back \(next.formatted(.relative(presentation: .named)))."
+        guard let next = practice.nextDue else { return did + waits + skimmed }
+        return did + waits + skimmed + "The next one comes back \(next.formatted(.relative(presentation: .named)))."
+    }
+
+    /// Pages he went through faster than reading pace, said kindly, with what waits on them: a nudge back to the
+    /// book, never a mark against him.
+    private var skimmed: String {
+        let s = practice.skimmed.filter { $0.book == model.record.id }
+        guard let a = s.first, let b = s.last else { return "" }
+        let one = a.page == b.page && a.section == b.section
+        let span = a.page.map { p in one ? "Page \(p)" : "Pages \(p)\u{2013}\(b.page ?? p)" } ?? "Part of \u{201C}\(a.section)\u{201D}"
+        let questions = s.count == 1 ? "the question on \(one ? "it" : "them") waits" : "the \(s.count) questions on \(one ? "it" : "them") wait"
+        return "\(span) went by quickly, so \(questions) until you\u{2019}ve read \(one ? "it" : "them"). "
     }
 
     // MARK: Days

@@ -166,11 +166,11 @@ final class EventLog {
     func reads(book: String) -> [Reading.Spell] {
         events(book: book).compactMap { e in
             guard e.kind == Kind.read.rawValue, let spine = e.spine, let seconds = e.seconds,
-                  let data = e.data?.data(using: .utf8),
-                  let to = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["to"] as? [Int], to.count == 2
+                  let data = e.data?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let to = o["to"] as? [Int], to.count == 2
             else { return nil }
             return Reading.Spell(from: Position(spine: spine, offset: e.place ?? 0), to: Position(spine: to[0], offset: to[1]),
-                                 seconds: seconds, at: e.at)
+                                 seconds: seconds, at: e.at, chars: o["chars"] as? Int)
         }
     }
 

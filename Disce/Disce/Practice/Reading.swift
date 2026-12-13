@@ -9,28 +9,35 @@ nonisolated struct Reading: Sendable {
         let seconds: Double
         /// When it began: a chapter set aside is read again only by spells after it.
         var at = Date.distantPast
+        /// For a PDF: the characters on the pages it covered, which says how long reading them takes.
+        var chars: Int?
     }
 
     /// A page of an EPUB holds about this many characters: a spell's last position is where its last page starts.
     static let page = 2_500
-    /// Faster than this is turning pages, not reading them: about 600 words a minute.
+    /// Faster than this is turning pages, not reading them: about 600 words a minute, past which comprehension
+    /// falls away (Rayner et al., 2016).
     static let fastest = 60.0  // characters a second
-    /// For a PDF, where a page is a page: under this many seconds a page on average is flicking through.
-    static let pdfSecondsPerPage = 10.0
+    /// For a PDF spell logged without its pages' characters (before 12 December): under this many seconds a page
+    /// on average is skimming. It was ten, which let a skim through Inference Engineering's first chapter count as
+    /// reading it, though its pages hold about 1,500 characters, 25 seconds at the fastest.
+    static let pdfSecondsPerPage = 20.0
     /// For an EPUB spell that crosses files, which can't be measured in characters: seconds per file crossed.
     static let secondsPerFile = 30.0
 
     private let spells: [Spell]
     private let pdf: Bool
 
-    init(_ spells: [Spell], pdf: Bool) {
+    /// `paced` false keeps every spell, read or skimmed: the places he has passed over at all.
+    init(_ spells: [Spell], pdf: Bool, paced: Bool = true) {
         self.pdf = pdf
-        self.spells = spells.filter { Self.read($0, pdf: pdf) }
+        self.spells = paced ? spells.filter { Self.read($0, pdf: pdf) } : spells
     }
 
     /// Whether a spell was reading, at a pace a person reads, rather than turning pages.
     static func read(_ s: Spell, pdf: Bool) -> Bool {
         guard s.from.spine <= s.to.spine else { return false }
+        if pdf, let chars = s.chars { return Double(chars) / max(s.seconds, 1) <= fastest }
         if pdf { return s.seconds >= pdfSecondsPerPage * Double(s.to.spine - s.from.spine + 1) }
         if s.from.spine == s.to.spine {
             return Double(max(0, s.to.offset - s.from.offset) + page) / max(s.seconds, 1) <= fastest
