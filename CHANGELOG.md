@@ -119,6 +119,9 @@ Unreleased to the version and date, and copy that section into the update's note
   where the shelf doesn't turn.
 - A reply to the tutor that reasons and then ends on "idk" or "not sure" is read as your answer. The tutor used
   to take any such reply as being lost and turn to a familiar case without reading the guess in it.
+- The tutor's questions no longer hand you the step they ask for. It used to slip the answer in as a "what if…"
+  ("what if she took longer?"), write it into a familiar case ("you want it back down"), or ask you to explain a
+  fact that was the answer itself. Now it asks what happens, or why, about what you said.
 
 ## [0.2] - 2026-12-11
 
