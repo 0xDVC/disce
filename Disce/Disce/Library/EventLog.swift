@@ -89,20 +89,22 @@ final class EventLog {
     /// Every answer, as `answers()` last read them, until the next answer is logged.
     private var answered: [Answer]?
     /// The file's `data_version` when last looked at. It moves when another connection commits, which this one's
-    /// counts and kept answers can't see.
-    private var seen: Int64 = 0
+    /// counts and kept answers can't see. Nil when the last look failed: then nothing kept is known to be current.
+    private var seen: Int64?
 
-    private var dataVersion: Int64 {
+    /// Nil when SQLite couldn't say.
+    private var dataVersion: Int64? {
         var stmt: OpaquePointer?
         sqlite3_prepare_v2(db, "PRAGMA data_version", -1, &stmt, nil)
         defer { sqlite3_finalize(stmt) }
-        return sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : seen
+        return sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : nil
     }
 
-    /// Another connection wrote to the log: anything may have been added, so what's kept is read again.
+    /// Another connection wrote to the log, or whether one did can't be told: anything may have been added, so
+    /// what's kept is read again. A failed look counts as a change, and so does the first that works after it.
     private func catchUp() {
         let v = dataVersion
-        guard v != seen else { return }
+        guard v == nil || v != seen else { return }
         seen = v
         answered = nil
         logged += 1
@@ -305,9 +307,10 @@ final class EventLog {
         /// For each of `asides`, the cards whose passages a spell of real reading since has passed over.
         private(set) var reread: [Set<String>]
 
-        /// Nil when the log couldn't be read to the end: what was read then would leave chapters out, and is tried
-        /// again on the next turn.
-        init?(_ log: EventLog, book: String, pdf: Bool) {
+        /// Nil when the log couldn't be read to the end, or changed while it was being read: what was read then
+        /// would leave chapters out, or set answers from before the change beside reading from after it. Either way
+        /// it is tried again on the next turn. `midway` runs between reading the answers and the reading, for tests.
+        init?(_ log: EventLog, book: String, pdf: Bool, midway: () -> Void = {}) {
             practiced = log.practiced
             self.pdf = pdf
             let (all, whole) = log.asideRows(book: book)
@@ -322,12 +325,15 @@ final class EventLog {
                 return missed.isEmpty ? nil : Aside(at: a.at, book: a.book, chapter: a.chapter, title: a.title, missed: missed)
             }
             guard !asides.isEmpty else { return }
+            midway()
             let (spells, read) = log.readRows(book: book)
             guard read else { return nil }
             reread = asides.map { a in
                 let since = a.since(spells, pdf: pdf)
                 return Set(a.missed.filter { since.has($0.value) }.keys)
             }
+            // Something came in while this was read: the answers may be older than the reading.
+            guard log.practiced == practiced else { return nil }
         }
 
         /// A spell of reading just logged: the passages it passed over are kept, not the spell.
