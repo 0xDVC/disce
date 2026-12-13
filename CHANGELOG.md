@@ -136,6 +136,10 @@ Unreleased to the version and date, and copy that section into the update's note
 - When you have the idea but ask something, doubt it, or wonder about another possibility, the tutor settles that
   before giving the book's word: from your own words when they already answer it, otherwise from the book, or it
   says the book doesn't say. It used to skip a possibility you raised, or answer with what the book never said.
+- The tutor sees when you've got the idea in your own words and gives you the book's word, where it used to ask
+  again. It now reads your replies together, so a reason in your second reply joins what you said in the first.
+  It no longer holds you to repeating what the question already said, or to tying a familiar case back to the
+  book. A passing doubt such as "only when it's way off?" no longer counts against you.
 
 ## [0.2] - 2026-12-11
 
