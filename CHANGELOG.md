@@ -50,6 +50,10 @@ Unreleased to the version and date, and copy that section into the update's note
   be about what you had just read. A figure written before moves to the end of its section as you read near it.
 - The Show Me pane slides in with its figure already drawn, in one motion with the sidebar folding away, and
   leaves the same way as the sidebar comes back. It used to slide in blank and fill a second later.
+- Disce sends nothing to a model while you only read unless you turn it on in Settings: practice questions written
+  as you read now have a switch of their own, off at first, beside Show Me's. They used to be written for every
+  book you opened once a key was saved, one request to the careful model per section. Questions already written
+  stay in practice.
 - An X at the top right closes the Show Me pane, in place of a sidebar button that looked as if it opened one. It
   stays in view while the pane is open, with the window's other buttons, instead of fading until the pointer
   reaches the top.
