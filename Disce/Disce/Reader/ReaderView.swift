@@ -39,16 +39,18 @@ struct ReaderView: View {
                     // The figure runs up under the title bar as the page does, and fades out beneath its buttons.
                     ShowMePane(model: model)
                         .ignoresSafeArea(edges: .top)
+                        .onGeometryChange(for: CGSize.self) { $0.size } action: { model.stage.fit($0) }
                         .overlay(alignment: .top) { BarFade(paper: model.paper).ignoresSafeArea(edges: .top) }
                         .background(model.paper)
                         .inspectorColumnWidth(min: 380, ideal: 460, max: 760)
-                        // The pane's own button, at the toolbar's trailing end over it, only while it's open.
+                        // An X at the toolbar's trailing end over the pane closes it, only while it's open. The pane
+                        // opens from a figure's mark, so a pane-shaped button here would offer to open what is open.
                         .toolbar {
                             if model.showing != nil {
                                 ToolbarItem(placement: .primaryAction) {
-                                    Button { model.closeShowMe() } label: { Image(systemName: "sidebar.trailing") }
-                                        .help("Hide Show Me")
-                                        .accessibilityLabel("Hide Show Me")
+                                    Button { model.closeShowMe() } label: { Image(systemName: "xmark") }
+                                        .help("Close Show Me")
+                                        .accessibilityLabel("Close Show Me")
                                 }
                             }
                         }
@@ -91,8 +93,9 @@ struct ReaderView: View {
         // Narrowed past room for both, the page keeps the window: the sidebar folds away, as Books does. Only on the
         // way down, so opening it again in a narrow window sticks.
         .onGeometryChange(for: Bool.self) { $0.size.width < 760 } action: { if $0 { columns = .detailOnly } }
-        // The window buttons live in the open sidebar, so they stay while it's open and fade with it closed.
-        .boundless(pinned: columns != .detailOnly)
+        // The window buttons live in the open sidebar, so they stay while it's open and fade with it closed. An open
+        // Show Me pane holds them too, so its X is always there to close it.
+        .boundless(pinned: columns != .detailOnly || model.showing != nil)
         // In full screen the page takes the whole screen, as in Books: the toolbar slides down with the menu bar
         // when the pointer reaches the top, instead of holding a strip of its own (and the line under it) above the page.
         .windowToolbarFullScreenVisibility(.onHover)
@@ -100,10 +103,11 @@ struct ReaderView: View {
         .focusedSceneValue(\.reader, model)
         // ⌘F opens the sidebar if it was hidden, since that is where search lives.
         .onChange(of: model.searchRequest) { columns = .all }
-        // A figure needs the room more than Contents does while it's open.
+        // A figure needs the room more than Contents does while it's open. The sidebar goes and comes back with the
+        // pane's own spring, so the window makes one motion.
         .onChange(of: model.showing == nil) { _, closed in
-            if !closed, columns != .detailOnly { foldedForShowMe = true; withAnimation { columns = .detailOnly } }
-            else if closed, foldedForShowMe { foldedForShowMe = false; withAnimation { columns = .all } }
+            if !closed, columns != .detailOnly { foldedForShowMe = true; withAnimation(ReaderModel.paneIn) { columns = .detailOnly } }
+            else if closed, foldedForShowMe { foldedForShowMe = false; withAnimation(ReaderModel.paneOut) { columns = .all } }
         }
         .onAppear {
             // Only the action: holding the whole view would keep this book open in memory after its window closes.
@@ -558,6 +562,8 @@ struct PageArea: View {
     @Bindable var model: ReaderModel
     /// The title bar's height: the page, and the Show Me pane beside it, run up under it.
     nonisolated static let bar: CGFloat = 52
+    /// Why Show Me just stopped on this book, said for a few seconds each time it tries and is refused.
+    @State private var stopped: ShowMeStatus.Stop?
 
     var body: some View {
         GeometryReader { geo in
@@ -585,7 +591,7 @@ struct PageArea: View {
                     turnZone(-1).frame(width: side, height: geo.size.height)
                     turnZone(1).frame(width: side, height: geo.size.height).offset(x: geo.size.width - side)
                 }
-                if let label = model.pageLabel, paged, model.invite == nil, model.justMarked == nil, model.endAt == nil {
+                if let label = model.pageLabel, paged, model.invite == nil, model.justMarked == nil, model.endAt == nil, stopped == nil {
                     Text(label).font(.system(size: 11)).monospacedDigit().foregroundStyle(.tertiary)
                         .frame(width: geo.size.width).offset(y: geo.size.height - 30)
                 }
@@ -640,8 +646,31 @@ struct PageArea: View {
                         .position(x: geo.size.width / 2, y: geo.size.height - 40)
                         .transition(.opacity.combined(with: .offset(y: 8)))
                 }
+                if let s = stopped, model.kept == nil, model.justMarked == nil, model.removed == nil, model.invite == nil, model.endAt == nil {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.circle").font(.system(size: 13)).foregroundStyle(.secondary)
+                        Text("Show Me stopped: \(s.brief)").font(.system(size: 13, weight: .medium))
+                        SettingsLink { Text("Settings") }
+                            .buttonStyle(.coralLink).font(.system(size: 13, weight: .semibold))
+                            .padding(.leading, 4)
+                    }
+                    .padding(.horizontal, 14).frame(height: 30)
+                    .glassEffect(.regular, in: .capsule)
+                    .position(x: geo.size.width / 2, y: geo.size.height - 40)
+                    .transition(.opacity.combined(with: .offset(y: 8)))
+                }
             }
         }
+        .onChange(of: ShowMeStatus.shared.stop) { _, stop in
+            guard let stop, stop.book == model.record.id, FigureWriter.on else { return }
+            stopped = stop
+        }
+        .task(id: stopped?.at) {
+            guard stopped != nil else { return }
+            try? await Task.sleep(for: .seconds(6))
+            stopped = nil
+        }
+        .animation(.smooth(duration: 0.25), value: stopped)
         .ignoresSafeArea(edges: .top)
         .animation(.smooth(duration: 0.2), value: model.kept)
         .animation(.smooth(duration: 0.2), value: model.removed?.id)

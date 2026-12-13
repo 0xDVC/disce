@@ -144,18 +144,37 @@ actor Gateway {
         do {
             _ = try await fill(Self.checkForm, tier: tier, system: "Fill in the form.", text: "Is this working?")
             return nil
-        } catch Refusal.http(_, let message) where !message.isEmpty {
-            return message
-        } catch Refusal.noKey {
-            return "There\u{2019}s no key to send with."
-        } catch Refusal.notConfirmed {
-            return "No zero-retention account is set up for this key, so Disce sends nothing."
-        } catch Refusal.wrongAccount {
-            return "This key belongs to another Anthropic account than the zero-retention one."
-        } catch Refusal.badReply {
-            return "Its reply didn\u{2019}t follow Disce\u{2019}s form."
         } catch {
-            return "\(error)"
+            return Self.reason(error)
+        }
+    }
+
+    /// Why a request failed, in a sentence: the provider's own words when it gave some.
+    nonisolated static func reason(_ error: any Error) -> String {
+        guard let refusal = error as? Refusal else {
+            return error is URLError ? "Disce couldn\u{2019}t reach the model\u{2019}s provider." : "\(error)"
+        }
+        switch refusal {
+        case .http(let code, let message): return message.isEmpty ? "The provider answered with error \(code)." : message
+        case .noKey: return "There\u{2019}s no key to send with."
+        case .notConfirmed: return "No zero-retention account is set up for this key, so Disce sends nothing."
+        case .wrongAccount: return "This key belongs to another Anthropic account than the zero-retention one."
+        case .badReply: return "Its reply didn\u{2019}t follow Disce\u{2019}s form."
+        case .notAllowed, .tooLong: return "\(refusal)"
+        }
+    }
+
+    /// The same in a few words, to follow \u{201C}Show Me stopped:\u{201D} at the reader's foot.
+    nonisolated static func brief(_ error: any Error) -> String {
+        guard let refusal = error as? Refusal else { return error is URLError ? "no connection" : "a request failed" }
+        switch refusal {
+        case .noKey: return "no API key"
+        case .http(let code, let message):
+            let m = message.lowercased()
+            if code == 402 || m.contains("credit") || m.contains("limit") || m.contains("balance") { return "the key is out of credit" }
+            return code == 401 || code == 403 ? "the key wasn\u{2019}t accepted" : "the provider refused a request"
+        case .badReply: return "the model\u{2019}s reply was unreadable"
+        default: return "a request was refused"
         }
     }
 

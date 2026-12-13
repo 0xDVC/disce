@@ -111,7 +111,7 @@ button, input { font: inherit; color: inherit; }
 .fig-try input:active::-webkit-slider-thumb { transform: scale(1.12); }
 
 .fig-below { margin-top: 24px; display: grid; gap: 12px; }
-.fig-prompt { margin: 0 4px !important; font: 600 17px/22px var(--sans); letter-spacing: -0.3px; text-wrap: pretty; }
+.fig-prompt { margin: 0 4px !important; font: 600 16px/21px var(--sans); letter-spacing: -0.3px; text-wrap: pretty; }
 
 /* The answers are one grouped list, as in a Mac's settings: rows on one rounded surface, divided by hairlines
    that start where the words do, with a radio button that fills in the accent when it's chosen. */
@@ -167,7 +167,7 @@ button, input { font: inherit; color: inherit; }
 /* The book's own sentence, set apart as a pull quote with a short rule beside it. */
 .fig-book { position: relative; margin: 0; padding: 0 0 0 16px; }
 .fig-book::before { content: ''; position: absolute; left: 0; top: 4px; bottom: 4px; width: 3px; border-radius: 2px; background: var(--sep); }
-.fig-book blockquote { margin: 0; font: 400 17px/25px var(--serif); text-wrap: pretty; }
+.fig-book blockquote { margin: 0; font: 400 16px/24px var(--serif); text-wrap: pretty; }
 .fig-page { display: inline-block; margin-top: 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--accent-text); text-decoration: none; }
 .fig-page::after { content: '\2009\203A'; }
 

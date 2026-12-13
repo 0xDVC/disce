@@ -19,7 +19,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - Read It Again: missing two questions in a row in a chapter sends you back to the book with the questions you
   missed. Once you've reread their passages, the page's foot offers them again, and the rest of the chapter opens.
 - Show Me, in any book: turn it on in Settings (⌘,), and as you read, Disce writes a figure you can
-  work for the mechanism each section is about, a section ahead of you and pitched at how your answers have gone.
+  work for the mechanism each section is about, about a quarter of an hour of reading ahead of you and pitched at
+  how your answers have gone.
   A coral mark eases in beside the passage, and opens the figure in a pane on the right that folds the sidebar away.
   Each figure asks what happens, never for a sum, in a few plain words, and its names stay clear of what they name.
 - Disce can use models through OpenRouter as well as Anthropic: in Settings, pick OpenRouter, add its key, and
@@ -29,6 +30,8 @@ Unreleased to the version and date, and copy that section into the update's note
   Anthropic is one choice.
 - Settings takes effect as you change it, with no Save button, and checks each change at once: a key with both
   models, a model as you pick it. A row that fails says why, such as a spent usage limit.
+- Show Me says when it stops: a note at the page's foot gives the reason, such as a key out of credit, with a
+  link to Settings, and Settings keeps the time and reason under the Show Me switch. Fixing the key starts it again.
 
 ### Changed
 - An empty Highlights & Bookmarks list is quieter: a faint highlighter, one line on how to highlight, and ⌘D shown
@@ -42,6 +45,16 @@ Unreleased to the version and date, and copy that section into the update's note
   as words, and name the book's idea in their lesson without its formulas.
 - Show Me leaves out sections that tour several things side by side, or only name an idea another section
   explains. When a section builds through several demonstrations to one point, its figure shows that point.
+- A Show Me mark sits where the book finishes explaining what its figure shows, so you meet it once you've read
+  what the figure asks about. It used to sit beside the sentence that starts the explanation, where it seemed to
+  be about what you had just read. A figure written before moves to the end of its section as you read near it.
+- The Show Me pane slides in with its figure already drawn, in one motion with the sidebar folding away, and
+  leaves the same way as the sidebar comes back. It used to slide in blank and fill a second later.
+- An X at the top right closes the Show Me pane, in place of a sidebar button that looked as if it opened one. It
+  stays in view while the pane is open, with the window's other buttons, instead of fading until the pointer
+  reaches the top.
+- A Show Me figure's question and the book's sentence it quotes are a size smaller, 16 points beside 14-point words
+  and a 22-point title, so the pane reads quieter than the page beside it.
 
 ### Fixed
 - Picking a quick model on OpenRouter that thinks at length, such as Gemini 4 Neon, no longer leaves practice
@@ -80,6 +93,9 @@ Unreleased to the version and date, and copy that section into the update's note
   and keep a faint outline, so their words are readable. Light themes keep the book's own shading.
 - In a running Show Me figure, a caption shows only while the run pauses on its moment and clears when the
   figure moves on, so it never names a number the drawing has already passed.
+- A PDF section starts at its own heading, not at the top of its page, so Ask, practice and Show Me see what it
+  says. In Inference Engineering, 1.4.1 Latency Percentiles held one sentence and its explanation fell under 1.4.2.
+- Show Me no longer drops an idea because the PDF splits a word, such as "fi ne-tune" for "fine-tune".
 
 ## [0.2] - 2026-12-11
 

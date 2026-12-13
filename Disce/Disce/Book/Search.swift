@@ -144,7 +144,10 @@ nonisolated extension EPUBBook {
     }
 }
 
-/// A PDF's pages as passages, one per page, under the outline entry each falls in.
+/// A PDF's pages as passages, under the outline entry each part falls in. A page where a section starts is cut at
+/// the section's heading: the words above it end the section before (Inference Engineering's 1.4.1 runs on under
+/// 1.4.2's page, and filed whole under 1.4.2 it left 1.4.1 one sentence long). Without the heading on the page, the
+/// section starts at the page's top.
 /// Running heads (\u{201C}3.7 \u{2022} TCP CONGESTION CONTROL 263\u{201D}) are left out: a first line whose letters repeat atop
 /// three or more pages is the book's furniture, not its text. A passage still starts at its offset in the page's text.
 nonisolated func pdfPassages(_ pdf: PDFDocument, title: String, pages range: Range<Int>? = nil) -> [Passage] {
@@ -156,16 +159,52 @@ nonisolated func pdfPassages(_ pdf: PDFDocument, title: String, pages range: Ran
     func key(_ line: Substring) -> String { String(line.lowercased().filter(\.isLetter)) }
     var seen: [String: Int] = [:]
     for s in pages { let k = key(firstLine(s)); if !k.isEmpty { seen[k, default: 0] += 1 } }
-    return pages.enumerated().compactMap { k, s in
+    return pages.enumerated().flatMap { k, s -> [Passage] in
         let i = indices.lowerBound + k
         let line = firstLine(s)
         let skip = (seen[key(line)] ?? 0) >= 3 ? line.utf16.count : 0
-        let text = (s as NSString).substring(from: skip)
-        guard text.contains(where: { !$0.isWhitespace }) else { return nil }
-        let head = contents.last { $0.spine <= i }
-        return Passage(spine: i, start: skip, text: text, chapter: head?.title ?? title, chapterKey: head?.id ?? -1,
-                       page: labels[i])
+        let ns = s as NSString
+        // Where each part of the page starts, in outline order: the section running on from before, then each that
+        // starts here. A heading that isn't found starts where the one before it did, so the parts stay in order.
+        var cuts: [(at: Int, head: ContentsEntry?)] = [(skip, contents.last { $0.spine < i })]
+        for e in contents where e.spine == i {
+            let last = cuts[cuts.count - 1].at
+            let heading = headingOffset([e.number.map { "\($0) \(e.title)" }, e.title].compactMap { $0 }, in: s, after: skip)
+            cuts.append((heading.map { max($0, last) } ?? last, e))
+        }
+        return cuts.indices.compactMap { j in
+            let end = j + 1 < cuts.count ? cuts[j + 1].at : ns.length, (at, head) = cuts[j]
+            let text = ns.substring(with: NSRange(location: at, length: end - at))
+            guard text.contains(where: { !$0.isWhitespace }) else { return nil }
+            return Passage(spine: i, start: at, text: text, chapter: head?.title ?? title, chapterKey: head?.id ?? -1,
+                           page: labels[i])
+        }
     }
+}
+
+/// Where a section's heading starts in its page's text: the last run of up to three whole lines whose letters and
+/// digits are one of its titles (\u{201C}1 Introduction\u{201D}, \u{201C}Introduction\u{201D}), so a running head that also carries a page
+/// number (\u{201C}1.4.2 End-to-End Metrics 37\u{201D}) never counts. Broken ligatures (\u{201C}fi rst\u{201D}) and a title wrapped over two
+/// lines still match. Nil when it isn't there.
+nonisolated func headingOffset(_ titles: [String], in text: String, after skip: Int = 0) -> Int? {
+    func bare(_ s: String) -> String { String(s.decomposedStringWithCompatibilityMapping.lowercased().filter { $0.isLetter || $0.isNumber }) }
+    let wants = Set(titles.map(bare).filter { !$0.isEmpty })
+    guard !wants.isEmpty else { return nil }
+    let ns = text as NSString
+    var lines: [(at: Int, bare: String)] = []
+    ns.enumerateSubstrings(in: NSRange(location: skip, length: ns.length - skip), options: .byLines) { line, r, _, _ in
+        lines.append((r.location, bare(line ?? "")))
+    }
+    var found: Int?
+    for s in lines.indices where !lines[s].bare.isEmpty {
+        var run = ""
+        for l in lines[s..<min(lines.count, s + 3)] {
+            run += l.bare
+            if wants.contains(run) { found = lines[s].at; break }
+            if !wants.contains(where: { $0.hasPrefix(run) }) { break }
+        }
+    }
+    return found
 }
 
 /// The page number printed on each page of a PDF. A PDF that numbers its own pages keeps its numbers.

@@ -338,6 +338,23 @@ struct EPUBTests {
         #expect(relocate("certainly not here", prefix: nil, suffix: nil, near: 0, in: page) == nil)
     }
 
+    @Test func `a PDF section starts at its heading, not at its page's running head, however the PDF breaks its letters`() {
+        // Inference Engineering's page 39 as PDFKit reads it: the running head names 1.4.2 with a page number, the end
+        // of 1.4.1 fills the top, and 1.4.2's heading comes halfway down.
+        let page = "1.4.2 End-to-End Metrics 37\nThe naive approach is to simply look at an average.\n"
+            + "focuses on reducing P90/P99 latencies.\n1.4.2 End-to-End Metrics\nThe other important distinction"
+        let heading = (page as NSString).range(of: "1.4.2 End-to-End Metrics\nThe other").location
+        #expect(headingOffset(["1.4.2 End-to-End Metrics", "End-to-End Metrics"], in: page) == heading)
+        // A title the PDF set with a broken ligature and a line-end hyphen, wrapped over two lines.
+        let broken = "1.3.2 Fi ne-Tuning for Domain-\nSpecifi c Quality\nIf you can fi ne-tune a small model"
+        #expect(headingOffset(["Fine-Tuning for Domain- Specific Quality"], in: broken) == nil)  // its number is on the page
+        #expect(headingOffset(["1.3.2 Fine-Tuning for Domain- Specific Quality"], in: broken) == 0)
+        #expect(headingOffset(["Distillation"], in: broken) == nil)
+        // The model copies the sentence whole; the page has it as the PDF set it.
+        let r = Grounding.locate("If you can fine-tune a small model", in: broken)
+        #expect(r.map { (broken as NSString).substring(with: $0) } == "If you can fi ne-tune a small model")
+    }
+
     @Test(arguments: [("One: The Basics", "1", "The Basics"), ("Chapter 12. Delays", "12", "Delays"),
                       ("Part One: Structure", nil, "Part One: Structure"), ("Preface", nil, "Preface"),
                       ("1.1 What Is the Internet?", nil, "1.1 What Is the Internet?")])

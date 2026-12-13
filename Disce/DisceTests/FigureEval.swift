@@ -38,6 +38,8 @@ struct FigureEval {
         var call = "error"
         var should = ""
         var why = ""
+        /// Whether each pick's mark sits where the section has just finished explaining it; nil without a pick.
+        var placed: Verdict?
     }
 
     nonisolated struct Verdict: Codable, Sendable {
@@ -161,10 +163,10 @@ struct FigureEval {
         for chunk in chunks {
             var sec = Section(book: s.name, section: chunk.section)
             let start = Date()
-            guard let picks = try? await writer.plan(chunk) else { sections.append(sec); continue }
+            guard let picks = try? await writer.plan(chunk).picks else { sections.append(sec); continue }
             sec.seconds = Int(Date().timeIntervalSince(start))
             sec.picks = picks.map { "\($0.mechanism) (\($0.shape))" }
-            await Self.judgeCall(&sec, chunk)
+            await Self.judgeCall(&sec, picks, chunk)
             sections.append(sec)
             for pick in picks where left > 0 {
                 left -= 1
@@ -323,10 +325,11 @@ struct FigureEval {
     }
 
     static let callForm = Gateway.Form(name: "call", description: "Whether the planner's call is right.", schema: Data("""
-        {"type": "object", "required": ["call", "should", "why"], "additionalProperties": false,
+        {"type": "object", "required": ["call", "should", "why", "placed"], "additionalProperties": false,
          "properties": {"call": {"type": "string", "enum": ["right", "wrong"]},
            "should": {"type": "string", "description": "When the call is wrong: the mechanism the section is built around in at most eight words, or none."},
-           "why": {"type": "string", "description": "One short sentence."}}}
+           "why": {"type": "string", "description": "One short sentence."},
+           "placed": \(verdictSchema("Each pick's mark sits where the section has just finished explaining what its figure shows; pass when nothing was picked."))}}
         """.utf8))
 
     static let figureForm = Gateway.Form(name: "review", description: "The review of one figure.", schema: Data("""
@@ -355,6 +358,12 @@ struct FigureEval {
         a mechanism the section only mentions; when it picked nothing where the section is built around something \
         that runs; or when it picked two where only one carries the section. A section cut from a PDF page may begin \
         or end mid-section; judge what the text holds.
+
+        Each pick's coral mark sits in the text after one sentence, given with the pick; the learner meets it there \
+        and opens the figure. It is placed right when a reader who stops at the mark has just read everything the \
+        figure shows, and has not gone on past it into another subject. It is placed wrong when it comes before the \
+        explanation ends, so the figure asks about what the reader hasn't reached and looks like it is about what \
+        came before; or when it comes well after, past unrelated text.
         """
 
     static let figureRubric = """
@@ -376,13 +385,16 @@ struct FigureEval {
         - ship: you would show it to a student as it is.
         """
 
-    static func judgeCall(_ sec: inout Section, _ chunk: Chunk) async {
-        let picked = sec.picks.isEmpty ? "nothing" : sec.picks.joined(separator: "; ")
+    static func judgeCall(_ sec: inout Section, _ picks: [FigureWriter.Pick], _ chunk: Chunk) async {
+        let picked = picks.isEmpty ? "nothing" : picks.map {
+            "\($0.mechanism) (\($0.shape)), its mark after \u{201C}\($0.after?.text ?? $0.opens)\u{201D}"
+        }.joined(separator: "; ")
         let text = "Section: \(chunk.section)\n\nThe planner picked: \(picked)\n\nThe section:\n\n\(chunk.text)"
-        struct Call: Decodable { let call, should, why: String }
+        struct Call: Decodable { let call, should, why: String; let placed: Verdict }
         guard let d = try? await judge.fill(callForm, tier: .ahead, system: callRubric, text: text),
               let c = try? JSONDecoder().decode(Call.self, from: d) else { return }
         (sec.call, sec.should, sec.why) = (c.call, c.should, c.why)
+        if !picks.isEmpty { sec.placed = c.placed }
     }
 
     static func judgeFigure(_ fig: Figure, _ words: Words?, _ played: Played?, _ chunk: Chunk) async -> Judged? {
@@ -461,6 +473,7 @@ struct FigureEval {
         var md = [
             "# Show Me eval, level \(level)", "",
             "- Planner calls the judge agrees with: \(pct(judgedCalls.filter { $0.call == "right" }.count, judgedCalls.count)) sections; \(sections.filter { !$0.picks.isEmpty }.count) got a pick.",
+            "- Marks placed where the explanation ends: \(pct(sections.compactMap(\.placed).filter(\.pass).count, sections.compactMap(\.placed).count)) sections with a pick.",
             "- Figures that passed Disce's check: \(pct(passed.count, figures.count)), \(firstTry) on the first write.",
             "- Passed figures the judge would ship: \(pct(judged.filter(\.ship).count, judged.count)).",
         ]
@@ -476,7 +489,8 @@ struct FigureEval {
         for book in books {
             md += ["", "## \(book)", ""]
             for s in sections where s.book == book {
-                md.append("- \(s.section): \(s.picks.isEmpty ? "none" : s.picks.joined(separator: "; ")). Judge: \(s.call)\(s.should.isEmpty || s.call == "right" ? "" : ", should be \(s.should)"). \(s.why)")
+                md.append("- \(s.section): \(s.picks.isEmpty ? "none" : s.picks.joined(separator: "; ")). Judge: \(s.call)\(s.should.isEmpty || s.call == "right" ? "" : ", should be \(s.should)"). \(s.why)"
+                          + (s.placed.map { $0.pass ? "" : " Mark misplaced: \($0.why)" } ?? ""))
             }
             for f in figures where f.book == book {
                 md += ["", "### \(f.title.isEmpty ? f.mechanism : f.title)", ""]
