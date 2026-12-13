@@ -327,6 +327,31 @@ struct EPUBTests {
         #expect(log.readingSeconds(since: day) == 165)
     }
 
+    @Test func `a chapter's connecting case is read back from its check as it was saved, and a check without one gives none`() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "events-\(UUID()).sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        func card(_ id: String, _ name: String?) -> Card {
+            Card(id: id, book: "a", source: name == nil ? .box : .concept, context: "The Basics", cue: "\u{201C}Loops add up.\u{201D}",
+                 prompt: "", answer: "words", lead: nil, note: nil, spine: 0, offset: 0, concept: name)
+        }
+        // An idea without a name, such as a boxed principle, goes by what its card shows.
+        let pair = Connection(ideas: [card("concept:0:900", "Balancing loop"), card("box:0:1300", nil)], question: "Why does the count settle?")
+        let missed = Verdict(showed: .missing, quote: "a balancing loop", missing: "the second loop")
+        let log = EventLog(at: url)
+        log.add(.recalled, book: "a", at: nil, data: ["title": "Stocks", "text": "no case"])
+        log.add(.recalled, book: "a", at: nil, data: ["title": "The Basics", "connect": Connected(
+            connection: pair, answer: "Foxes pull it back.", graded: .model(missed, model: "m", retention: "zdr")).logged])
+        log.add(.recalled, book: "a", at: nil, data: ["title": "Feedback", "connect": Connected(
+            connection: pair, answer: "Both loops.", graded: .selfRate("offline")).logged])
+        let cases = log.connectingCases(book: "a")
+        try #require(cases.map(\.title) == ["The Basics", "Feedback"])
+        #expect(cases[0].names == ["Balancing loop", "\u{201C}Loops add up.\u{201D}"] && cases[0].question == "Why does the count settle?")
+        #expect(cases[0].answer == "Foxes pull it back." && cases[0].label == .missing && cases[0].missing == "the second loop")
+        // An answer the grader couldn't read has no label, so it isn't counted either way.
+        #expect(cases[1].label == nil)
+        #expect(log.connectingCases(book: "b").isEmpty)
+    }
+
     @Test func `saved words are found again by their context, across line breaks and hyphens`() {
         // The words appear twice; the saved context names the second copy, which is also hyphenated over a line break.
         let page = "The future is inherently uncertain. Later: the future is inherently uncer-\ntain, again."
