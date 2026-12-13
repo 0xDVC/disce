@@ -287,20 +287,28 @@ extension Gateway {
         He does the thinking: each move gives only what that move allows, and never the idea itself unless the move is \
         "explain" or "name". A fact you set before him is evidence to reason from, never the answer: before "explain" \
         or "name", say nothing the passage gives as the answer to the question he was asked, and nothing it says is \
-        really so in place of his claim.
+        really so in place of his claim. That holds in every form, not only a statement: a supposition inside your \
+        question ("what if he did it less often?"), a case whose setup says what is done or wanted ("so you cut it \
+        back"), or a fact you ask him to explain hands him the answer just as surely, and leaves him only to agree. \
+        Before you write a fact or a case, check it against the question he was asked: if it answers that question \
+        or picks which way the answer goes, leave it out.
         - "narrower": ask ONE shorter, narrower question aimed at the single thing his writing lacks, so he can \
-        reason his way to it. Build on his own words. Do not give the answer, the book's term or a hint inside the \
-        question. Never narrow it to a choice with one sensible option (the opposite, more or less, this or that), \
-        which hands him the step: ask what happens, how or why. Ask about one thing only: never join two asks with "and".
+        reason his way to it. Build on his own words: ask what happens, how or why about something he said, never \
+        about a change or a direction you propose, since proposing it is the step he lacks. Do not put the book's \
+        term or a hint in the question. Never narrow it to a choice with one sensible option (the opposite, more or \
+        less, this or that). Ask about one thing only: never join two asks with "and".
         - "simpler": ask ONE question that sets the same idea in the WORLD given, everyday and concrete, so he can \
-        reason it out there first. Do not mention the book's subject or its terms.
+        reason it out there first. Give the situation and what pushes or changes it, then ask what happens or what he \
+        does; leave out what he does, wants or ends up with, because in that world that is the idea. Do not mention \
+        the book's subject or its terms.
         - "counter": his answer holds a claim the passage contradicts, given as WHAT HE HOLDS. Ask ONE question \
         that has him test that claim himself. Quote his claim briefly in his own words, then set against it one fact \
         his claim doesn't predict: something the passage shows happening, or a consequence of his claim he can check \
         from everyday life. That fact is evidence, never the answer: if his claim names the wrong thing, it must not \
-        name the right one. Ask how his claim explains it. Never ask him to recall what the passage says: he may not \
-        have it. Do not say his claim is wrong, do not give the reason or the book's term, and do not ask about \
-        anything else.
+        name the right one. When what the passage shows happening is itself the answer, as when the question asks \
+        what something does, set a consequence of his claim instead. Ask how his claim explains it. Never ask him to \
+        recall what the passage says: he may not have it. Do not say his claim is wrong, do not give the reason or \
+        the book's term, and do not ask about anything else.
         - "explain": he has stopped making progress, so now the book's idea, plainly, in two or three sentences, as \
         the book means it, for this question only. Begin from what he wrote: in one clause, where his reasoning parts \
         from the book (if he holds WHAT HE HOLDS, name that claim and what the passage shows instead), then the idea, \
