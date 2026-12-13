@@ -1387,7 +1387,7 @@ final class ReaderModel {
     private func offerAgain() {
         guard !practicing, invite?.again != true, Date.now.timeIntervalSince(lastCheck) >= Self.checkGap else { return }
         // Read again only when an answer or a chapter set aside has been logged since, here or in another window.
-        // A read the log couldn't finish leaves it nil, and the next turn tries again.
+        // A read the log couldn't finish, or that it changed during, leaves it nil, and the next turn tries again.
         if rereads?.practiced != log.practiced { rereads = EventLog.Rereads(log, book: record.id, pdf: pdf != nil) }
         guard let rereads, !rereads.asides.isEmpty else { return }
         // The spell under way counts too: the questions come once he has read past the passage, not when he stops.
