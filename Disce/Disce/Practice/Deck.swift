@@ -122,10 +122,13 @@ nonisolated enum Planner {
     }
 }
 
-/// A chapter's check: its name and the ideas it should have left you with.
+/// A chapter's check: its name, the ideas it should have left you with, and the ideas he read in it.
 nonisolated struct ChapterCheck: Identifiable, Equatable, Sendable {
     let entry: Int
     let title: String
+    /// The author's boxed principles and his Key Ideas, ticked off against what he recalled.
     let ideas: [Card]
+    /// Every idea practice asks about in the chapter that he really read: two of them are put together in a case.
+    var read: [Card] = []
     var id: Int { entry }
 }

@@ -45,6 +45,9 @@ Unreleased to the version and date, and copy that section into the update's note
   happened, and whether it would still have happened had one thing been different. Only an answer with its why
   counts. The what-ifs take turns: one changes something the idea depends on, the next something it seems to depend
   on but doesn't. Answering one of each on different days means you know the idea well enough to teach it.
+- A chapter's check ends on a case the chapter doesn't give, where two of its ideas are at work together. Say what
+  happens and why; the answer is read for both ideas and how one bears on the other, and then the two are shown in the
+  book's words. Skip passes it by, and it doesn't count toward how well you know either idea.
 - One miss in five, chosen by chance, goes straight to the book's words with no tutor, and the card says why. After a
   miss, on the practice screen, lists these apart as "No tutor, by chance", so you can see whether the ideas the tutor
   worked through with you come back more often than ideas you only read.
@@ -59,6 +62,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - A cause-and-effect idea is first asked as a prediction: if one thing changes, what happens? It is no longer asked
   why something happened, which the book's words answer from memory. A definition or a convention is asked how it
   works or what it is for, and doesn't go on to what-ifs. Ideas written before this keep their questions.
+- The check at a chapter's end comes for any chapter Disce has questions on, not only chapters with boxed principles
+  or your Key Ideas, once you've really read most of it.
 - An empty Highlights & Bookmarks list is quieter: a faint highlighter, one line on how to highlight, and ⌘D shown
   as a key for bookmarking the page, in place of the large title.
 - Time spent in practice no longer counts as reading the page beneath it.

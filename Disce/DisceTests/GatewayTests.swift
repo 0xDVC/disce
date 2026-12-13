@@ -187,6 +187,48 @@ struct GatewayTests {
                                                                            world: "building software", before: []) == named)
     }
 
+    /// The socratic-tutor skill's final check ends on one problem that takes several ideas at once: at a chapter's end,
+    /// a case where two of the ideas he read are at work, picked by their numbers, naming and copying neither.
+    @Test func `a chapter's connecting case takes two of its ideas by number, and his answer is read for both`() async throws {
+        func idea(_ n: Int, _ name: String?, _ words: String, _ section: String) -> Card {
+            Card(id: "concept:4:\(n)", book: "kurose", source: name == nil ? .box : .concept, context: "\(section) \u{00B7} page 26\(n)",
+                 cue: "q", prompt: "", answer: words, lead: nil, note: nil, spine: 4, offset: n, concept: name)
+        }
+        let ideas = [
+            idea(0, "Congestion window", "The congestion window limits how much unacknowledged data a sender may have in the network.",
+                 "3.7 TCP Congestion Control"),
+            idea(1, "Round-trip time", "The time for a segment to reach the receiver and its acknowledgment to come back is the round-trip time.",
+                 "3.5 Connection-Oriented Transport"),
+            idea(2, nil, "A sender can send no faster than one window per round trip.", "3.7 TCP Congestion Control"),
+        ]
+        let good = "A video call from a ship goes over a satellite link with a long delay. Why does the picture stay poor even though the link is fast?"
+        let ok = Fake(org: "org-zdr", reply: ["first": 1, "second": 2, "say": good])
+        let c = try #require(await Gateway(config: confirmed, transport: ok).connect(ideas, chapter: "3 Transport Layer"))
+        // Numbered from one, as the list sent shows them; an idea without a name goes by its words.
+        #expect(c.ideas == [ideas[0], ideas[1]] && c.question == good)
+        let sent = String(decoding: try #require(await ok.lastBody), as: UTF8.self)
+        #expect(sent.contains("1. Congestion window: The congestion window limits") && sent.contains("3. A sender can send no faster"))
+        // The same idea twice, a number off the list, either idea's name, or the second idea's words: none passes.
+        for reply: [String: Any] in [
+            ["first": 2, "second": 2, "say": good], ["first": 3, "second": 4, "say": good], ["first": 0, "second": 1, "say": good],
+            ["first": 1, "second": 2, "say": "A ship's video call goes over a slow satellite link. How does a long round-trip time change the picture?"],
+            ["first": 1, "second": 2, "say": "A ship's video call is poor over a satellite link. Why, given its acknowledgment to come back so slowly?"],
+        ] {
+            #expect(Grounding.connect(try JSONSerialization.data(withJSONObject: reply), ideas: ideas) == nil)
+        }
+        // His answer is read for the two together; any other answer is read as before.
+        func grader() -> Fake {
+            Fake(org: "org-zdr", reply: ["why": "Both.", "showed": "idea", "quote": "limits how much unacknowledged data",
+                                         "missing": "", "wrong": "", "closer": false])
+        }
+        let pair = grader(), single = grader()
+        _ = await Gateway(config: confirmed, transport: pair).label("The window waits on each round trip.", concept: "a and b",
+                                                                    passage: ideas[0].answer + "\n\n" + ideas[1].answer, asked: good, pair: true)
+        _ = await Gateway(config: confirmed, transport: single).label("The window waits.", concept: "a", passage: ideas[0].answer, asked: good)
+        #expect(String(decoding: try #require(await pair.lastBody), as: UTF8.self).contains("The NEW CASE takes TWO ideas"))
+        #expect(!String(decoding: try #require(await single.lastBody), as: UTF8.self).contains("The NEW CASE takes TWO ideas"))
+    }
+
     @Test func `Ask keeps only the book's words it can find, with their page, and refuses an answer resting on none`() async throws {
         let around = [Passage(spine: 4, start: 100, text: "Some earlier paragraph about sockets.", chapter: "3", chapterKey: 3, page: "248"),
                       Passage(spine: 4, start: 140, text: passage, chapter: "3", chapterKey: 3, page: "249")]
@@ -459,7 +501,7 @@ struct GatewayTests {
                                              "How quickly does a sender's window grow back?"])
         #expect(concepts.map { $0.card(book: "kurose").mechanism } == [true, false])
         // Ideas written before the flag keep their what-ifs.
-        var saved = try json(JSONEncoder().encode(concepts[1]))
+        var saved = try json(JSONEncoder().encode(#require(concepts.last)))
         saved["mechanism"] = nil
         let old = try JSONDecoder().decode(Concept.self, from: JSONSerialization.data(withJSONObject: saved))
         #expect(old.mechanism == nil && old.card(book: "kurose").mechanism)

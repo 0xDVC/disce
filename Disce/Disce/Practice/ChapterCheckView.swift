@@ -119,26 +119,50 @@ private struct Rise: ViewModifier {
     }
 }
 
+/// A chapter's connecting case as he answered it, and what the grader read in his answer.
+struct Connected {
+    let connection: Connection
+    let answer: String
+    let graded: Graded
+}
+
 /// Practice's opening step after a chapter read to its end: first \u{201C}What do you understand?\u{201D} in his own
-/// words, with the book gone; then the chapter's key ideas in the author's words, ticked off by whether he had them.
-/// `done` gets his words and the ideas he had when he finished, or nil when he put it off for the cards.
+/// words, with the book gone; then the chapter's key ideas in the author's words, ticked off by whether he had them;
+/// last, a case where two of the ideas he read are at work together, as the socratic-tutor skill's final check ends
+/// on one integrative problem. A check is a test, so the case gets no tutor: what he missed is in the cards.
+/// `done` gets his words, the ideas he had and the case he answered when he finished, or nil words when he put it
+/// off for the cards.
 struct ChapterCheckStep: View {
     let check: ChapterCheck
     let risen: Bool
     @FocusState.Binding var typing: Bool
-    let done: (_ words: String?, _ got: Set<String>) -> Void
+    let done: (_ words: String?, _ got: Set<String>, _ connected: Connected?) -> Void
 
-    private enum Step { case recall, compare }
+    private enum Step { case recall, compare, connect }
 
     @State private var step = Step.recall
     @State private var words = ""
     @State private var got: Set<String> = []
+    /// The case, written while he ticks his ideas off: nil until then, or when none passed the checks.
+    @State private var connection: Connection?
+    @State private var writing = false
+    @State private var reply = ""
+    @State private var graded: Graded?
+    @State private var reading = false
+    /// The two ideas are up in the book's words: after his answer is read, or at once when he wrote nothing.
+    @State private var shown = false
 
     var body: some View {
         GeometryReader { g in
             VStack(spacing: 0) {
                 ScrollView {
-                    Group { step == .recall ? AnyView(recall) : AnyView(compare) }
+                    Group {
+                        switch step {
+                        case .recall: AnyView(recall)
+                        case .compare: AnyView(compare)
+                        case .connect: AnyView(connect)
+                        }
+                    }
                         .frame(maxWidth: 560, alignment: .leading)
                         .padding(.horizontal, 48)
                         .padding(.top, max(72, g.size.height * 0.16))
@@ -160,7 +184,58 @@ struct ChapterCheckStep: View {
                     .rises(risen)
             }
         }
+        // No case passed the checks: the check ends where it would have asked one.
+        .onChange(of: writing) { if !writing, connection == nil, step == .connect { finish() } }
     }
+
+    /// Whether the check ends on a case: two ideas he read to put together.
+    private var connects: Bool { check.read.count >= 2 }
+
+    /// The case is written once he's done recalling, while he ticks his ideas off; put off, it costs nothing.
+    private func write() {
+        guard connects, connection == nil, !writing else { return }
+        writing = true
+        Task {
+            connection = await Gateway.shared.connect(check.read, chapter: check.title)
+            writing = false
+        }
+    }
+
+    /// Check reads his answer for both ideas and how one bears on the other; with nothing written, it shows the two
+    /// ideas, as a card's Show Answer does, and nothing is sent.
+    private func checkCase() {
+        guard let c = connection, !shown, !reading else { return }
+        typing = false
+        guard !mine(reply).isEmpty else { return shown = true }
+        reading = true
+        Task {
+            graded = await Gateway.shared.label(reply, concept: c.ideas.map { $0.concept ?? $0.cue }.joined(separator: " and "),
+                                                passage: c.ideas.map(\.answer).joined(separator: "\n\n"), asked: c.question, pair: true)
+            reading = false
+            shown = true
+        }
+    }
+
+    /// The next step, or the cards: the ideas to tick when the chapter has any, then the case when one was written.
+    private func next() {
+        switch step {
+        case .recall:
+            typing = false
+            write()
+            if !check.ideas.isEmpty { step = .compare } else if connects { step = .connect } else { finish() }
+        case .compare:
+            if writing || connection != nil { step = .connect } else { finish() }
+        case .connect:
+            finish()
+        }
+    }
+
+    /// Ends the check; a case skipped before it was read isn't kept.
+    private func finish() {
+        done(mine(words), got, connection.flatMap { c in graded.map { Connected(connection: c, answer: mine(reply), graded: $0) } })
+    }
+
+    private func mine(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     // MARK: Steps
 
@@ -239,17 +314,86 @@ struct ChapterCheckStep: View {
         }
     }
 
-    /// Later puts the check off and goes on to the day's cards; Esc still gives the page back from anywhere.
+    private var connect: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("End of \(check.title)")
+                .font(.system(size: 12)).foregroundStyle(.tertiary)
+            Text("Put two ideas together")
+                .font(.system(size: 30, design: .serif)).tracking(-0.4)
+                .padding(.top, 10)
+            Text("A case the chapter doesn\u{2019}t give, where two of its ideas are at work. Say what happens, and why.")
+                .font(.system(size: 13)).foregroundStyle(.secondary)
+                .padding(.top, 10)
+            if let c = connection {
+                Text(c.question)
+                    .font(.system(size: 20, design: .serif)).lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 28)
+                // Once the ideas are up, an empty field has nothing left to say.
+                if !shown || !mine(reply).isEmpty {
+                    HStack(alignment: .top, spacing: 12) {
+                        RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
+                        if !shown && !reading {
+                            TextField("Your answer, and why", text: $reply, axis: .vertical)
+                                .textFieldStyle(.plain).font(.system(size: 15)).lineLimit(3...10)
+                                .focused($typing)
+                        } else {
+                            Text(mine(reply)).font(.system(size: 14)).foregroundStyle(.secondary).lineSpacing(2)
+                                .textSelection(.enabled)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 20)
+                }
+                if reading {
+                    Text("Reading your answer\u{2026}")
+                        .font(.system(size: 12)).foregroundStyle(.tertiary).modifier(Shimmer())
+                        .padding(.leading, 15).padding(.top, 10)
+                } else if shown {
+                    if let graded { verdict(graded).padding(.leading, 15).padding(.top, 10) }
+                    // The two ideas it took, in the author's words: what to check his answer against.
+                    VStack(alignment: .leading, spacing: 20) { ForEach(c.ideas) { BookWords(idea: $0) } }
+                        .padding(.top, 24)
+                        .transition(.opacity.combined(with: .offset(y: 6)))
+                }
+            } else {
+                Text("Finding two ideas to put together\u{2026}")
+                    .font(.system(size: 12)).foregroundStyle(.tertiary).modifier(Shimmer())
+                    .padding(.top, 28)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: shown)
+        .task(id: connection?.question) { if connection != nil { typing = true } }
+    }
+
+    /// What the grader read, as a card's verdict says it: only what isn't there yet, else how far he got.
+    @ViewBuilder private func verdict(_ g: Graded) -> some View {
+        if case .model(let v, _, _) = g {
+            let gap = v.missing.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            Text(gap.isEmpty ? v.showed.rating.name : "Missing: \(gap)")
+                .font(.system(size: 12)).foregroundStyle(.secondary)
+                .help(v.missing)
+        }
+    }
+
+    /// Later puts the check off and goes on to the day's cards; Esc still gives the page back from anywhere. At the
+    /// case, Skip ends the check without it, and Check has his answer read. Never greyed: a disabled tinted capsule
+    /// all but vanishes, so Check waits on its own.
     private var controls: some View {
-        GlassEffectContainer(spacing: 10) {
+        let asking = step == .connect && !shown
+        return GlassEffectContainer(spacing: 10) {
         HStack(spacing: 10) {
-            Button { typing = false; done(nil, []) } label: { Text("Later").frame(minWidth: 72) }
-                .buttonStyle(.glass)
-            Button {
-                if step == .recall { step = .compare; typing = false }
-                else { done(words.trimmingCharacters(in: .whitespacesAndNewlines), got) }
-            } label: {
-                Text(step == .recall ? "Compare with the Book" : "Continue").frame(minWidth: 72).foregroundStyle(.white)
+            if step != .connect {
+                Button { typing = false; done(nil, [], nil) } label: { Text("Later").frame(minWidth: 72) }
+                    .buttonStyle(.glass)
+            } else if asking {
+                Button { typing = false; finish() } label: { Text("Skip").frame(minWidth: 72) }
+                    .buttonStyle(.glass)
+            }
+            Button { if asking { checkCase() } else { next() } } label: {
+                Text(step == .recall && !check.ideas.isEmpty ? "Compare with the Book"
+                     : asking ? (mine(reply).isEmpty ? "Show Answer" : "Check") : "Continue")
+                    .frame(minWidth: 72).foregroundStyle(.white)
             }
             .keyboardShortcut(.return, modifiers: .command)
             .buttonStyle(.glassProminent).tint(.coralFill)
@@ -257,6 +401,30 @@ struct ChapterCheckStep: View {
         }
         .controlSize(.large)
         .buttonBorderShape(.capsule)
+    }
+}
+
+/// One idea's words as the book has them, under the section they're from.
+private struct BookWords: View {
+    let idea: Card
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            RoundedRectangle(cornerRadius: 1.5).fill(Meaning.key.color).frame(width: 3)
+            VStack(alignment: .leading, spacing: 6) {
+                Text([chapterLabel(idea.section), idea.page.map { "page \($0)" }].compactMap { $0 }.joined(separator: " \u{00B7} "))
+                    .font(.system(size: 12)).foregroundStyle(.tertiary).lineLimit(1)
+                words.lineSpacing(3).textSelection(.enabled)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var words: Text {
+        let book = Font.system(size: 16, design: .serif).italic()
+        guard let lead = idea.lead, idea.answer.hasPrefix(lead) else { return Text(idea.answer).font(book) }
+        return Text(lead).font(.system(size: 16, weight: .semibold, design: .serif).italic())
+            + Text(idea.answer.dropFirst(lead.count)).font(book)
     }
 }
 

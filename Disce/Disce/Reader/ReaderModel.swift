@@ -1429,11 +1429,16 @@ final class ReaderModel {
         return (s, contents[(s + 1)...].firstIndex { !$0.detected && $0.depth <= d } ?? contents.count)
     }
 
-    /// The chapter's own key ideas: the author's boxed principles and the words marked Key Idea in it.
-    private func ideas(_ r: (start: Int, end: Int)) -> [Card] {
+    /// Whether a spine falls in the chapter running from contents row `r.start` to `r.end`.
+    private func inside(_ r: (start: Int, end: Int)) -> (Int) -> Bool {
         let a = contents[r.start].spine
         let b = r.end < contents.count ? contents[r.end].spine : Int.max
-        let inside = { (s: Int) in s >= a && (b > a ? s < b : s == a) }
+        return { s in s >= a && (b > a ? s < b : s == a) }
+    }
+
+    /// The chapter's own key ideas: the author's boxed principles and the words marked Key Idea in it.
+    private func ideas(_ r: (start: Int, end: Int)) -> [Card] {
+        let inside = inside(r)
         return Deck.cards(book: record.id, boxes: boxes.filter { inside($0.spine) },
                           highlights: marks.filter { inside($0.spine) && $0.meaning == .key }) { _ in "" }
     }
@@ -1443,8 +1448,10 @@ final class ReaderModel {
     static let checkRead = 0.75
 
     /// The chapter he most recently read to its end and hasn't checked yet, if it has ideas and he really read most
-    /// of them: practice opens on it.
+    /// of them: practice opens on it. It has something to check when it has key ideas to tick off, or two ideas
+    /// he read to put together.
     func dueCheck() -> ChapterCheck? {
+        let concepts = ConceptWriter.concepts(ConceptWriter.shared.folder, book: record.id)
         let read = Reading(log.reads(book: record.id), pdf: pdf != nil)
         let events = log.events(book: record.id)
         func entry(_ e: EventLog.Event) -> Int? {
@@ -1455,8 +1462,13 @@ final class ReaderModel {
         for e in events.reversed() where e.kind == EventLog.Kind.finishedSection.rawValue {
             guard let id = entry(e), let i = contents.firstIndex(where: { $0.id == id }), let r = chapter(at: i), r.end == i + 1,
                   !checked.contains(contents[r.start].id) else { continue }
-            let ideas = ideas(r)
-            if !ideas.isEmpty, Double(ideas.filter { read.has($0.position) }.count) >= Self.checkRead * Double(ideas.count) { return ChapterCheck(entry: contents[r.start].id, title: contents[r.start].title, ideas: ideas) }
+            let ideas = ideas(r), inside = inside(r)
+            // What practice asks about in the chapter: its concepts, its Key Ideas, and the boxes no concept states.
+            let all = Deck.concepts(book: record.id, concepts.filter { inside($0.spine) }, besides: ideas)
+            let had = all.filter { read.has($0.position) }
+            if !all.isEmpty, Double(had.count) >= Self.checkRead * Double(all.count), !ideas.isEmpty || had.count >= 2 {
+                return ChapterCheck(entry: contents[r.start].id, title: contents[r.start].title, ideas: ideas, read: had)
+            }
         }
         return nil
     }
@@ -1487,9 +1499,21 @@ final class ReaderModel {
             ?? contents.last { !$0.detected && $0.spine <= p.spine }?.title ?? record.title
     }
 
-    /// A chapter's check, finished: the recall is logged, and each idea is rated by whether his words had it.
-    func recordCheck(_ c: ChapterCheck, words: String, got: Set<String>) {
-        logEvent(.recalled, ["entry": c.entry, "title": c.title, "text": words, "ideas": c.ideas.count, "got": got.count])
+    /// A chapter's check, finished: the recall is logged, with the connecting case he answered, and each idea is
+    /// rated by whether his words had it. The case moves no idea: it is about the two together.
+    func recordCheck(_ c: ChapterCheck, words: String, got: Set<String>, connected: Connected? = nil) {
+        var data: [String: Any] = ["entry": c.entry, "title": c.title, "text": words, "ideas": c.ideas.count, "got": got.count]
+        if let k = connected {
+            var d: [String: Any] = ["ideas": k.connection.ideas.map(\.id), "case": k.connection.question, "answer": k.answer]
+            if case .model(let v, let model, let retention) = k.graded {
+                d["label"] = v.showed.rawValue
+                d["missing"] = v.missing
+                d["model"] = model
+                d["retention"] = retention
+            }
+            data["connect"] = d
+        }
+        logEvent(.recalled, data)
         // He ticks whether his own words had each idea, not whether he had the book's terms.
         for card in c.ideas { Practice.shared.record(card, got.contains(card.id) ? .partly : .missed) }
     }

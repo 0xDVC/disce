@@ -40,6 +40,14 @@ A **New case** for a **Mechanism** on the third **Rung** and above that tells wh
 still have happened had one thing been different. The change alternates between something the **Concept** depends on
 and something it seems to but doesn't.
 
+**Chapter check**:
+What practice opens on after he reads to a chapter's end: what he understood, in his own words; the chapter's key
+ideas to tick off when it has any; then a **Connecting case**.
+
+**Connecting case**:
+A **New case** at the end of a **Chapter check** where two of the chapter's **Concepts** are at work together, so it is
+answered rightly only with both and how one bears on the other. It gets no tutor and moves no **Rung**.
+
 ### Tutoring
 
 **Tutor session**:

@@ -404,15 +404,39 @@ nonisolated extension Grounding {
         struct Filled: Decodable { let say: String }
         guard let f = try? JSONDecoder().decode(Filled.self, from: data) else { return nil }
         let say = f.say.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard say.hasSuffix("?"), say.filter({ $0 == "?" }).count == 1,
-              (10...(whatIf ? 60 : 45)).contains(say.split(separator: " ").count),
+        guard asks(say, most: whatIf ? 60 : 45, naming: [concept] + among, from: [passage]),
               !whatIf || (say.firstMatch(of: /(?i)\bwould\b/) != nil && say.firstMatch(of: /(?i)\b(if|had|without|instead)\b/) != nil),
-              say.firstMatch(of: /(?i)\band (what|how|why|which|where|who|when|does|do|is|are)\b/) == nil,
-              !([concept] + among).contains(where: { Gloss.has(say, $0) || Gloss.has(say, $0 + "s") }),
-              !echoes(say, passage), !before.contains(say)
+              !before.contains(say)
         else { return nil }
         return say
     }
+
+    /// The two ideas a chapter's connecting case took, by their numbers in `ideas`, and the case: held to a new case's
+    /// checks against both, so it names neither and borrows neither's words.
+    static func connect(_ data: Data, ideas: [Card]) -> Connection? {
+        struct Filled: Decodable { let first: Int; let second: Int; let say: String }
+        guard let f = try? JSONDecoder().decode(Filled.self, from: data), f.first != f.second,
+              ideas.indices.contains(f.first - 1), ideas.indices.contains(f.second - 1) else { return nil }
+        let pair = [ideas[f.first - 1], ideas[f.second - 1]]
+        let say = f.say.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard asks(say, most: 45, naming: pair.compactMap(\.concept), from: pair.map(\.answer)) else { return nil }
+        return Connection(ideas: pair, question: say)
+    }
+
+    /// A case's question: one question of 10 to `most` words asking one thing, that names none of the ideas and
+    /// repeats no run of the book's words.
+    static func asks(_ say: String, most: Int, naming names: [String], from passages: [String]) -> Bool {
+        say.hasSuffix("?") && say.filter({ $0 == "?" }).count == 1 && (10...most).contains(say.split(separator: " ").count)
+            && say.firstMatch(of: /(?i)\band (what|how|why|which|where|who|when|does|do|is|are)\b/) == nil
+            && !names.contains(where: { Gloss.has(say, $0) || Gloss.has(say, $0 + "s") })
+            && !passages.contains(where: { echoes(say, $0) })
+    }
+}
+
+/// Two of a chapter's ideas, and a case the book doesn't give that takes both.
+nonisolated struct Connection: Sendable, Equatable {
+    let ideas: [Card]
+    let question: String
 }
 
 extension Gateway {
@@ -477,6 +501,39 @@ extension Gateway {
                                          whatIf: whatIf != nil) {
                 return q
             }
+        }
+        return nil
+    }
+
+    nonisolated static let connectForm = Form(name: "connecting_case", description: "Two ideas and a case that takes both.",
+                                              schema: Data("""
+        {"type": "object", "required": ["first", "second", "say"], "additionalProperties": false,
+         "properties": {
+           "first": {"type": "integer", "description": "The number of one of the two ideas."},
+           "second": {"type": "integer", "description": "The number of the other."},
+           "say": {"type": "string", "description": "The situation and the question, plain text."}}}
+        """.utf8))
+
+    /// The socratic-tutor skill's final mixed check ends on one integrative problem. Retrieving single facts didn't
+    /// help on higher-order questions in Agarwal (2019); practising higher-order questions did.
+    nonisolated static let connectRules = """
+        A learner has just read to the end of a chapter. From its numbered IDEAS, pick the two that do the most \
+        together: one drives, limits, feeds or trades off against the other, so that a situation with both at work \
+        can be explained only with both. Prefer two from different sections. Write ONE question: a concrete \
+        situation the book does not describe, in everyday terms, where both ideas are at work, ending with one \
+        question asking what happens or why. Never name either idea or the book's terms for them, and never quote \
+        or paraphrase the IDEAS. At most 40 words in all. Ask one thing: never join two asks with "and".
+        """
+
+    /// A case at a chapter's end that takes two of the ideas he read in it, or nil when the model can't be used or
+    /// its reply fails the checks.
+    func connect(_ ideas: [Card], chapter: String) async -> Connection? {
+        guard ideas.count >= 2 else { return nil }
+        let list = ideas.enumerated().map { i, c in "\(i + 1). \(c.concept.map { "\($0): " } ?? "")\(c.answer) (\(c.section))" }
+        let text = "Chapter: \(chapter)\n\nIDEAS, each in the book's words, with its section:\n" + list.joined(separator: "\n")
+        for _ in 0..<2 {
+            guard let data = try? await fill(Self.connectForm, tier: .live, system: Self.connectRules, text: text) else { return nil }
+            if let c = Grounding.connect(data, ideas: ideas) { return c }
         }
         return nil
     }
