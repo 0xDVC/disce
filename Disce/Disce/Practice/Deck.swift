@@ -26,6 +26,8 @@ nonisolated struct Card: Identifiable, Hashable, Sendable {
     let offset: Int
     /// The idea's name, for a concept card: what his answer is read for.
     var concept: String? = nil
+    /// A concept card about cause and effect: only these climb to what-ifs.
+    var mechanism = true
 
     var position: Position { Position(spine: spine, offset: offset) }
 
