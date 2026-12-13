@@ -343,6 +343,28 @@ struct PracticeLogTests {
         }
     }
 
+    @Test func `what another connection writes to the log marks what was read about practice out of date too`() {
+        let url = FileManager.default.temporaryDirectory.appending(path: "events-\(UUID()).sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let log = EventLog(at: url), other = EventLog(at: url)
+        #expect(log.answers().isEmpty)
+        let before = log.practiced
+        answer(other, "q1", at: t0)
+        #expect(log.practiced != before)
+        #expect(log.answers().map(\.card) == ["q1"])
+        // Its own writes don't count twice, and nothing written leaves it as it was.
+        let now = log.practiced
+        #expect(log.practiced == now)
+        read(log, from: Position(spine: 0, offset: 0), to: Position(spine: 0, offset: 0), seconds: 60, at: t0 + 1)
+        #expect(log.practiced == now)
+    }
+
+    @Test func `an event the log couldn't take is reported lost`() {
+        let log = EventLog(at: FileManager.default.temporaryDirectory.appending(path: "missing-\(UUID())/events.sqlite"))
+        #expect(!log.add(.read, book: "b", at: nil, seconds: 60))
+        withLog { log in #expect(log.add(.read, book: "b", at: nil, seconds: 60)) }
+    }
+
     @Test func `a chapter set aside is kept only while it has questions not asked again, with the reading since it`() {
         withLog { log in
             let p = { (s: Int, o: Int) in Position(spine: s, offset: o) }
