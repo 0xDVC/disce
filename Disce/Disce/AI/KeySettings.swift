@@ -100,8 +100,14 @@ struct KeySettings: View {
                     // Open books start writing from where they are, or stop.
                     .onChange(of: showMe) { NotificationCenter.default.post(name: .disceFigures, object: nil) }
             } footer: {
-                Text("For the idea a section is about, Disce writes a figure you can work, a section ahead of your reading and pitched at your level. A coral mark beside the passage opens it. Each figure is one long request to the careful model, so it costs more than Ask.")
-                    .font(.callout).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    if showMe, let stop = ShowMeStatus.shared.stop {
+                        Text("Stopped at \(stop.at.formatted(date: .omitted, time: .shortened)): \(stop.why)").foregroundStyle(.red)
+                    }
+                    Text("For the idea a section is about, Disce writes a figure you can work, about a quarter of an hour of reading ahead of you and pitched at your level. A coral mark beside the passage opens it. Each figure is one long request to the careful model, so it costs more than Ask.")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.callout)
             }
         }
         .formStyle(.grouped)
@@ -198,6 +204,13 @@ struct KeySettings: View {
         if p == provider { verify(.key) }
     }
 
+    /// A careful model that answers again picks Show Me up where it stopped, in the books open now, without waiting
+    /// for him to turn to another section.
+    private func resumeShowMe() {
+        guard showMe, ShowMeStatus.shared.stop != nil else { return }
+        NotificationCenter.default.post(name: .disceFigures, object: nil)
+    }
+
     /// Hands the gateway what's saved now, then checks it: a key with both models, so a spent or mistyped key shows
     /// here and not as a question the book couldn't answer; a model on its own, once he picks it.
     private func verify(_ row: Row) {
@@ -228,10 +241,12 @@ struct KeySettings: View {
                 checks[.key] = q == nil || c == nil ? .works : nil
                 if runs[.quick, default: 0] == since.quick { checks[.quick] = q.map(Check.failed) }
                 if runs[.careful, default: 0] == since.careful { checks[.careful] = c.map(Check.failed) }
+                if c == nil { resumeShowMe() }
             case .quick, .careful:
                 let why = await gateway.check(row == .quick ? .live : .ahead)
                 guard runs[row] == n else { return }
                 checks[row] = why.map(Check.failed) ?? .works
+                if row == .careful, why == nil { resumeShowMe() }
             }
         }
     }

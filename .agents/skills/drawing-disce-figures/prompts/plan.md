@@ -7,6 +7,7 @@ A section that goes through several devices, facts or demonstrations in turn has
 For each pick:
 
 - "mechanism": what the figure shows, in at most eight words.
-- "opens": the first sentence of the paragraph where the text starts describing the mechanism, copied character for character from the text, including any hyphen where a word breaks across lines. Disce puts the figure's mark beside this sentence.
+- "opens": the first sentence of the paragraph where the text starts describing the mechanism, copied character for character from the text, including any hyphen where a word breaks across lines.
+- "after": the sentence the text's explanation of the mechanism ends on, copied the same way: the last one a reader needs before the figure's question makes sense, at or after "opens". Disce puts the figure's mark after this sentence, so the figure is offered once the learner has read what it shows; a mark beside the opening sentence reads as being about what came before it. When the explanation runs to the end of the section, give the section's last sentence about the mechanism, not a closing aside.
 - "shape": "timed" when the idea is continuous change over time, such as cars on a road or a queue filling, or "stepped" when it is a sequence of discrete moves, such as a key exchange, a handshake, or a packet gaining headers.
 - "changes": one sentence that names the value the learner will change and what it changes.

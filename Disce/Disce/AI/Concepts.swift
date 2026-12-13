@@ -33,6 +33,11 @@ nonisolated struct Chunk: Sendable {
 
     var text: String { passages.map { squash($0.text) }.joined(separator: "\n\n") }
 
+    /// Whether a place in the book falls inside this chunk's text.
+    func holds(spine: Int, offset: Int) -> Bool {
+        passages.contains { $0.spine == spine && offset >= $0.start && offset < $0.start + ($0.text as NSString).length }
+    }
+
     /// A chapter's passages cut into chunks: one per section, a long section split between paragraphs.
     /// Lists that only point into the book (contents, index, notes) have no ideas to ask about.
     static func cut(_ passages: [Passage], most: Int = 11_000) -> [Chunk] {
@@ -100,7 +105,10 @@ actor ConceptWriter {
         guard !running.contains(book) else { return }
         running.insert(book)
         defer { running.remove(book) }
-        let todo = chunks().filter { Self.load(folder, book: book)[$0.key] == nil }
+        // Text another cut of the book already has concepts in (PDF sections were cut at page breaks until 12
+        // December) isn't written again, so no idea is asked about twice.
+        let saved = Self.load(folder, book: book), have = saved.values.flatMap(\.concepts)
+        let todo = chunks().filter { c in saved[c.key] == nil && !have.contains { c.holds(spine: $0.spine, offset: $0.offset) } }
         for chunk in todo {
             // Ideas already found earlier in the same section, so a long section isn't asked about the same idea twice.
             let known = Self.load(folder, book: book).filter { $0.value.concepts.first?.section == chunk.section }
@@ -201,26 +209,25 @@ nonisolated extension Grounding {
     }
 
     /// Where `quote` is in `text`, word for word under the same normalising as `quoted`, in `text`'s UTF-16 units.
+    /// Spaces and hyphens don't count, since a PDF's text has its own: it breaks ligatures apart (\u{201C}fi rst\u{201D},
+    /// \u{201C}specifi c\u{201D}) and keeps the hyphen of a word broken at a line's end, which a model copying the sentence
+    /// writes as one word.
     static func locate(_ quote: String, in text: String) -> NSRange? {
-        let q = normalize(quote).trimmingCharacters(in: CharacterSet(charactersIn: "\"'.,;: "))
-        guard q.split(separator: " ").count >= fewestWords else { return nil }
-        // The text normalised character by character, remembering where each normalised character came from.
+        func letters(_ s: String) -> String {
+            normalize(s.decomposedStringWithCompatibilityMapping).filter { !$0.isWhitespace && $0 != "-" && $0 != "\u{00AD}" }
+        }
+        let trimmed = normalize(quote).trimmingCharacters(in: CharacterSet(charactersIn: "\"'.,;: "))
+        guard trimmed.split(separator: " ").count >= fewestWords else { return nil }
+        let q = letters(trimmed)
+        // The text's letters, remembering where each came from.
         var flat = ""
         var from: [Int] = []
         var at = 0
-        var space = true
         for ch in text {
-            let n = ch.utf16.count
-            defer { at += n }
-            if ch.isWhitespace || ch == "\u{00A0}" {
-                if !space { flat.append(" "); from.append(at); space = true }
-                continue
-            }
-            if ch == "\u{00AD}" { continue }
-            for c in normalize(String(ch)) { flat.append(c); from.append(at) }
-            space = false
+            for c in letters(String(ch)) { flat.append(c); from.append(at) }
+            at += ch.utf16.count
         }
-        guard let r = flat.range(of: q) else { return nil }
+        guard !q.isEmpty, let r = flat.range(of: q) else { return nil }
         let a = flat.distance(from: flat.startIndex, to: r.lowerBound)
         let b = flat.distance(from: flat.startIndex, to: r.upperBound) - 1
         let end = from[b] + (text as NSString).rangeOfComposedCharacterSequence(at: from[b]).length

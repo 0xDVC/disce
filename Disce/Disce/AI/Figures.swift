@@ -3,19 +3,30 @@ import Foundation
 import Synchronization
 import WebKit
 
-/// A Show Me figure: a small working model of the mechanism a section is about, written by the model a section ahead
-/// of his reading, at his level, and run by code before it was saved. Its mark sits beside the sentence where the
-/// book starts on the mechanism.
+/// A Show Me figure: a small working model of the mechanism a section is about, written by the model ahead of his
+/// reading, at his level, and run by code before it was saved. Its mark sits after the sentence where the book
+/// has finished explaining the mechanism, so the figure is offered once he has read what it asks about.
 nonisolated struct ShowMe: Codable, Hashable, Sendable, Identifiable {
+    /// A sentence of the book and where it is, counted the way the reader script counts (a PDF: in its page's text).
+    nonisolated struct Spot: Codable, Hashable, Sendable {
+        let text: String
+        let spine: Int
+        let offset: Int
+        let length: Int
+    }
+
     let id: String
     let title: String
     let mechanism: String
-    /// The sentence the mark sits after: the first of the paragraph where the mechanism starts.
+    /// The first sentence of the paragraph where the mechanism starts.
     let opens: String
     let spine: Int
-    /// Where `opens` starts and how long it is, counted the way the reader script counts (a PDF: in its page's text).
+    /// Where `opens` starts and how long it is.
     let offset: Int
     let length: Int
+    /// The sentence the book's account of the mechanism ends on, which the mark sits after. Figures written before
+    /// 12 December have none, and keep their mark after `opens`.
+    var after: Spot? = nil
     /// The book's sentence the figure shows at work, where it is, and its printed page.
     let quote: String
     let quoteSpine: Int
@@ -26,6 +37,9 @@ nonisolated struct ShowMe: Codable, Hashable, Sendable, Identifiable {
     let level: Int
     /// The body of a function of the parts library that returns the figure object `DisceFigure.mount` runs.
     var script: String
+
+    /// The sentence the mark sits after.
+    var mark: Spot { after ?? Spot(text: opens, spine: spine, offset: offset, length: length) }
 }
 
 /// The figure kit, the figure skill and its hand-made figures, bundled from `.agents/skills/drawing-disce-figures`:
@@ -97,8 +111,9 @@ nonisolated enum FigureKit {
 
     /// The page the pane shows: the kit, and the figure's script run and mounted in the reader's theme. It has no
     /// source line, since the book's page is right beside it. Continue, each answer and the page link go to Disce as
-    /// `showMe` messages.
-    static func page(_ s: ShowMe, theme: String) -> String {
+    /// `showMe` messages. The panel eases in with `enter`, when it replaces another in the open pane; a pane that is
+    /// opening brings it in with its own slide.
+    static func page(_ s: ShowMe, theme: String, enter: Bool = true) -> String {
         let book: [String: Any] = ["source": "", "quote": s.quote, "page": s.page ?? NSNull()]
         return """
             <!doctype html><html lang="en" data-theme="\(theme)"><head><meta charset="utf-8">\(sealed)
@@ -108,7 +123,8 @@ nonisolated enum FigureKit {
             /* The pane runs up under the title bar: the panel starts below its buttons, and what scrolls into view
                stops below the fade beneath them. */
             body { padding-top: \(Int(PageArea.bar))px; }
-            .fig-stage { scroll-margin-top: \(Int(PageArea.bar) + 32)px; }</style>
+            .fig-stage { scroll-margin-top: \(Int(PageArea.bar) + 32)px; }
+            \(enter ? "" : "#figure.fig-enter { animation: none; }")</style>
             <script>\(parts)</script><script>\(runtime)</script></head>
             <body><article id="figure"></article><script>
             {
@@ -258,17 +274,54 @@ extension Notification.Name {
     static let disceFigures = Notification.Name("disceFigures")
 }
 
-/// Writes Show Me figures as he reads, when he has turned them on: for the section he's in and the next, the model
-/// picks the mechanism each section is about, writes its figure at his level, and code runs the figure before it's
-/// kept. A section is planned once and each figure written once, so reading back and forth costs nothing more.
+/// Why Show Me stopped writing, until a request goes through: Settings says it under its switch, and the reader of
+/// that book says it at the page's foot. A refused request otherwise left Show Me looking like it was doing nothing.
+@MainActor @Observable final class ShowMeStatus {
+    static let shared = ShowMeStatus()
+
+    struct Stop: Equatable {
+        let book: String
+        /// In a sentence, for Settings.
+        let why: String
+        /// In a few words, for the reader.
+        let brief: String
+        let at: Date
+    }
+
+    var stop: Stop?
+}
+
+/// Writes Show Me figures as he reads, when he has turned them on: for the sections within reach of his place, the
+/// model picks the mechanism each section is about, writes its figure at his level, and code runs the figure before
+/// it's kept. A section is planned once and each figure written once, so reading back and forth costs nothing more.
 actor FigureWriter {
     @MainActor static let shared = FigureWriter(gateway: .shared, folder: Library.shared.root.appending(path: "Figures"))
 
     /// Off until he turns it on in Settings: each figure is one long request to the careful model.
     nonisolated static let key = "showMeFigures"
     nonisolated static var on: Bool { UserDefaults.standard.bool(forKey: key) }
-    /// How many sections are written: the one he's in and the next, so a figure is ready by the time he gets there.
-    nonisolated static let ahead = 2
+    /// How far past the start of his section figures are written, in characters: about a quarter of an hour of
+    /// reading at the 240 words a minute adults read non-fiction (Brysbaert, 2019), longer for a dense book. A figure
+    /// takes two to four minutes to write, so two sections ahead (Inference Engineering's are a page each) was often
+    /// passed before its figure was ready. Each figure costs about 45 cents, so the reach is also what's paid for ahead
+    /// of him, and lost if he stops reading the book.
+    nonisolated static let reach = 20_000
+    /// Sections planned at once. A plan takes about four seconds, so a reach of a dozen sections is planned in about
+    /// fifteen, before the first figure is written.
+    nonisolated static let planning = 4
+
+    /// The sections from the one he's in (`k`) that start within `reach` characters of its start: at least that one
+    /// and the next.
+    nonisolated static func within(_ all: [Chunk], from k: Int, reach: Int = reach) -> ArraySlice<Chunk> {
+        guard all.indices.contains(k) else { return [] }
+        var end = k, before = 0
+        while end < all.count, end < k + 2 || before < reach {
+            before += all[end].text.count
+            end += 1
+        }
+        return all[k..<end]
+    }
+
     /// A figure is about 4,000 tokens of script after about 15,000 of thinking (Kurose 1.4.1, 11 Dec: 12,000 ran out
     /// before the script began), and the thinking counts towards the limit.
     nonisolated static let tokens = 32_000
@@ -314,12 +367,25 @@ actor FigureWriter {
         let spine: Int
         let offset: Int
         let length: Int
+        /// Where the section has finished explaining it, which the mark sits after (none in plans before 12 December).
+        var after: ShowMe.Spot? = nil
         var id: String { "show:\(spine):\(offset)" }
     }
 
+    /// What the planner made of a section: the picks code can stand behind, the model's reason for its call, and
+    /// each pick dropped with why.
+    nonisolated struct Plan: Sendable {
+        let picks: [Pick]
+        let why: String
+        let dropped: [String]
+    }
+
     /// A section's plan and what came of it: each pick written and passed, or failed with what the check found.
+    /// `why` and `dropped` say why a section has no figure (none before 12 December).
     nonisolated struct Saved: Codable, Sendable {
         var picks: [Pick]
+        var why: String?
+        var dropped: [String]?
         var figures: [ShowMe] = []
         var failed: [String: [String]] = [:]
         let model: String
@@ -363,29 +429,95 @@ actor FigureWriter {
         while let r = latest.removeValue(forKey: r.book) { await write(r) }
     }
 
-    /// Plans each section not planned yet, then writes the picks left, saving after each so its mark appears at once.
-    /// Stops at the first refusal or failed request, since the next would fail the same way, when he turns it off,
-    /// and when the reader's window closes. A request already sent when it closes is kept.
+    /// Plans every section in reach not planned yet, a few at once, then writes the picks left nearest his place first,
+    /// saving after each so its mark appears at once. A plan takes seconds and a figure minutes, so no plan waits
+    /// behind a figure. Stops at the first refusal or failed request, since the next would fail the same way, when he
+    /// turns it off, and when the reader's window closes. A request already sent when it closes is kept. A refusal is
+    /// said in Settings and at the reader's foot until a request goes through.
     private func write(_ r: Request) async {
         // Cutting the book into sections can mean reading a whole PDF: not for a window that has closed.
         guard !r.reader.isClosed else { return }
-        for chunk in r.chunks() {
-            var saved = Self.load(folder, book: r.book)
-            if saved[chunk.key] == nil {
-                guard isOn(), !r.reader.isClosed, let picks = try? await plan(chunk, for: r.reader) else { return }
-                saved[chunk.key] = Saved(picks: picks, model: await gateway.config.careful, retention: await gateway.config.retention)
-                store(saved, book: r.book)
+        let chunks = r.chunks()
+        var saved = Self.load(folder, book: r.book)
+        // A figure written before 12 December has its mark after the sentence its mechanism opens on, before what it
+        // asks about. It moves to the end of its section, which costs nothing.
+        var moved = false
+        for chunk in chunks {
+            for (key, s) in saved {
+                for i in s.figures.indices where s.figures[i].after == nil && chunk.holds(spine: s.figures[i].spine, offset: s.figures[i].offset) {
+                    saved[key]?.figures[i].after = Self.end(of: chunk)
+                    moved = true
+                }
             }
-            for pick in saved[chunk.key]?.left ?? [] {
-                // A figure the window closed on before its rewrite throws, so it is saved neither written nor
-                // failed, and is written when the book is open again.
-                guard isOn(), !r.reader.isClosed, let written = try? await write(pick, in: chunk, level: r.level, for: r.reader) else { return }
-                let (figure, problems) = written
-                saved = Self.load(folder, book: r.book)
-                if let figure { saved[chunk.key]?.figures.append(figure) } else { saved[chunk.key]?.failed[pick.id] = problems }
-                store(saved, book: r.book)
-                if figure != nil { await MainActor.run { NotificationCenter.default.post(name: .disceFigures, object: r.book) } }
+        }
+        if moved {
+            store(saved, book: r.book)
+            await MainActor.run { NotificationCenter.default.post(name: .disceFigures, object: r.book) }
+        }
+        let todo = chunks.filter { saved[$0.key] == nil && Self.earlier($0, in: saved).isEmpty }
+        for start in stride(from: 0, to: todo.count, by: Self.planning) {
+            guard isOn(), !r.reader.isClosed else { return }
+            let plans = await withTaskGroup(of: (String, Plan?).self) { group in
+                for chunk in todo[start..<min(todo.count, start + Self.planning)] {
+                    group.addTask { (chunk.key, await self.planned(chunk, for: r)) }
+                }
+                var out: [(String, Plan?)] = []
+                for await plan in group { out.append(plan) }
+                return out
             }
+            let model = await gateway.config.careful, retention = await gateway.config.retention
+            for case let (key, plan?) in plans {
+                saved[key] = Saved(picks: plan.picks, why: plan.why, dropped: plan.dropped, model: model, retention: retention)
+            }
+            store(saved, book: r.book)
+            guard !plans.contains(where: { $0.1 == nil }) else { return }
+        }
+        for chunk in chunks {
+            saved = Self.load(folder, book: r.book)
+            for key in Self.earlier(chunk, in: saved) + [chunk.key] {
+                for pick in saved[key]?.left ?? [] where chunk.holds(spine: pick.spine, offset: pick.offset) {
+                    // A figure the window closed on before its rewrite throws, so it is saved neither written nor
+                    // failed, and is written when the book is open again. Once he has moved on, the request from his
+                    // new place takes over, so no figure is paid for at a place he has left.
+                    guard isOn(), !r.reader.isClosed, latest[r.book] == nil,
+                          let written = await attempt(r, { try await self.write(pick, in: chunk, level: r.level, for: r.reader) }) else { return }
+                    let (figure, problems) = written
+                    saved = Self.load(folder, book: r.book)
+                    if let figure { saved[key]?.figures.append(figure) } else { saved[key]?.failed[pick.id] = problems }
+                    store(saved, book: r.book)
+                    if figure != nil { await MainActor.run { NotificationCenter.default.post(name: .disceFigures, object: r.book) } }
+                }
+            }
+        }
+    }
+
+    /// The plans another cut of the book made for this section's text (PDF sections were cut at page breaks until
+    /// 12 December). They stand, so nothing is planned, or paid for, twice, and their picks still to write are written
+    /// with this section's.
+    nonisolated static func earlier(_ chunk: Chunk, in saved: [String: Saved]) -> [String] {
+        saved.compactMap { key, s in key != chunk.key && s.picks.contains { chunk.holds(spine: $0.spine, offset: $0.offset) } ? key : nil }
+    }
+
+    /// One section's plan, or nil when Show Me is off, the window has closed, or the request failed.
+    private func planned(_ chunk: Chunk, for r: Request) async -> Plan? {
+        guard isOn(), !r.reader.isClosed else { return nil }
+        return await attempt(r) { try await self.plan(chunk, for: r.reader) }
+    }
+
+    /// Why the last request was refused, until one goes through. A window closing isn't a refusal.
+    private(set) var stopped: String?
+
+    private func attempt<T: Sendable>(_ r: Request, _ request: () async throws -> T) async -> T? {
+        do {
+            let result = try await request()
+            if stopped != nil { stopped = nil; await MainActor.run { ShowMeStatus.shared.stop = nil } }
+            return result
+        } catch {
+            guard !r.reader.isClosed, !(error is CancellationError) else { return nil }
+            let stop = ShowMeStatus.Stop(book: r.book, why: Gateway.reason(error), brief: Gateway.brief(error), at: .now)
+            stopped = stop.why
+            await MainActor.run { ShowMeStatus.shared.stop = stop }
+            return nil
         }
     }
 
@@ -394,10 +526,13 @@ actor FigureWriter {
         try? JSONEncoder().encode(saved).write(to: Self.file(folder, book: book), options: .atomic)
     }
 
-    func plan(_ chunk: Chunk, for reader: Closing = Closing()) async throws -> [Pick] {
+    /// A section's picks, what the model gave for its call, and each pick dropped with why. A reply that doesn't fill
+    /// in the form throws, so the section is planned again rather than saved as having nothing to show.
+    func plan(_ chunk: Chunk, for reader: Closing = Closing()) async throws -> Plan {
         let data = try await gateway.fill(Gateway.planForm, tier: .ahead, system: FigureKit.planRules, text: "Section: \(chunk.section)\n\n\(chunk.text)",
                                           cancelled: { reader.isClosed })
-        return Self.picks(data, in: chunk)
+        guard let plan = Self.picks(data, in: chunk) else { throw Gateway.Refusal.badReply }
+        return plan
     }
 
     /// A planned figure written, quoted and run: the figure when the check passed, or what the check found. A figure
@@ -435,7 +570,7 @@ actor FigureWriter {
             problems = await FigureCheck.problems(f.script)
         }
         guard problems.isEmpty else { return (nil, problems) }
-        // The book's sentence as the book has it, found in the section; failing that, the sentence the mark sits on.
+        // The book's sentence as the book has it, found in the section; failing that, the one the mechanism opens on.
         let words = Grounding.vocabulary(chunk.passages.map(\.text).joined(separator: "\n"))
         var quote = Grounding.mend(p.opens, words: words), at = (p.spine, p.offset)
         var page = chunk.passages.first { $0.spine == p.spine }?.page
@@ -448,7 +583,8 @@ actor FigureWriter {
         }
         let title = squash(f.title)
         return (ShowMe(id: p.id, title: title.isEmpty ? p.mechanism : title, mechanism: p.mechanism, opens: p.opens, spine: p.spine,
-                       offset: p.offset, length: p.length, quote: quote, quoteSpine: at.0, quoteOffset: at.1, page: page,
+                       offset: p.offset, length: p.length, after: p.after ?? Self.end(of: chunk),
+                       quote: quote, quoteSpine: at.0, quoteOffset: at.1, page: page,
                        section: chunk.section, level: level, script: f.script), [])
     }
 
@@ -502,40 +638,72 @@ actor FigureWriter {
     }
 
     /// The model's picks that code can stand behind: at most two, each with a shape and an opening sentence found in
-    /// one passage of the section, which gives the figure its place.
-    nonisolated static func picks(_ data: Data, in chunk: Chunk) -> [Pick] {
+    /// one passage of the section, which names the figure. Its mark goes after the sentence the model says the
+    /// explanation ends on, found at or after the opening one; failing that, after the section's last sentence, since
+    /// a mark too late costs a moment and one too early asks about what he hasn't read yet. Each one left out is noted
+    /// with why. Nil when the reply doesn't fill in the form.
+    nonisolated static func picks(_ data: Data, in chunk: Chunk) -> Plan? {
         struct Filled: Decodable {
-            struct Item: Decodable { let mechanism: String; let opens: String; let shape: String; let changes: String }
+            struct Item: Decodable { let mechanism: String; let opens: String; let after: String?; let shape: String; let changes: String }
             let figures: [Item]
+            let why: String?
         }
-        guard let filled = try? JSONDecoder().decode(Filled.self, from: data) else { return [] }
-        var out: [Pick] = []
-        for f in filled.figures.prefix(2) {
+        guard let filled = try? JSONDecoder().decode(Filled.self, from: data) else { return nil }
+        var out: [Pick] = [], dropped: [String] = []
+        for (i, f) in filled.figures.enumerated() {
             let mechanism = squash(f.mechanism)
-            guard !mechanism.isEmpty, ["timed", "stepped"].contains(f.shape) else { continue }
-            for p in chunk.passages {
-                guard let r = Grounding.locate(f.opens, in: p.text) else { continue }
-                let pick = Pick(mechanism: mechanism, shape: f.shape, changes: squash(f.changes),
-                                opens: squash((p.text as NSString).substring(with: r)), spine: p.spine, offset: p.start + r.location, length: r.length)
-                if !out.contains(where: { $0.id == pick.id }) { out.append(pick) }
-                break
+            guard i < 2 else { dropped.append("\(mechanism): a third pick, and a section gets two at most"); continue }
+            guard !mechanism.isEmpty, ["timed", "stepped"].contains(f.shape) else {
+                dropped.append("\(mechanism.isEmpty ? "(no mechanism)" : mechanism): no mechanism, or a shape that\u{2019}s neither timed nor stepped")
+                continue
             }
+            guard let (p, r) = chunk.passages.lazy.compactMap({ p in Grounding.locate(f.opens, in: p.text).map { (p, $0) } }).first else {
+                dropped.append("\(mechanism): its opening sentence isn\u{2019}t in the section: \u{201C}\(squash(f.opens))\u{201D}")
+                continue
+            }
+            let start = (p.spine, p.start + r.location)
+            let after = f.after.flatMap { a in
+                chunk.passages.lazy.compactMap { q -> ShowMe.Spot? in
+                    guard let s = Grounding.locate(a, in: q.text), (q.spine, q.start + s.location) >= start else { return nil }
+                    return ShowMe.Spot(text: (q.text as NSString).substring(with: s), spine: q.spine, offset: q.start + s.location, length: s.length)
+                }.first
+            }
+            let pick = Pick(mechanism: mechanism, shape: f.shape, changes: squash(f.changes),
+                            opens: squash((p.text as NSString).substring(with: r)), spine: p.spine, offset: start.1, length: r.length,
+                            after: after ?? end(of: chunk))
+            if !out.contains(where: { $0.id == pick.id }) { out.append(pick) }
         }
-        return out
+        return Plan(picks: out, why: squash(filled.why ?? ""), dropped: dropped)
+    }
+
+    /// The section's last sentence, where a mark goes when the model's own end isn't found.
+    nonisolated static func end(of chunk: Chunk) -> ShowMe.Spot? {
+        guard let p = chunk.passages.last else { return nil }
+        let text = p.text as NSString
+        var last: NSRange?
+        text.enumerateSubstrings(in: NSRange(location: 0, length: text.length), options: [.bySentences, .reverse]) { s, r, _, stop in
+            if s?.contains(where: { !$0.isWhitespace }) == true { last = r; stop.pointee = true }
+        }
+        guard let last else { return nil }
+        let sentence = text.substring(with: last), trimmed = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lead = (sentence as NSString).range(of: trimmed).location
+        return ShowMe.Spot(text: trimmed, spine: p.spine, offset: p.start + last.location + lead, length: (trimmed as NSString).length)
     }
 }
 
 extension Gateway {
     nonisolated static let planForm = Form(name: "figures", description: "The mechanism the section is about, if it has one to run.",
                                            schema: Data("""
-        {"type": "object", "required": ["figures"], "additionalProperties": false,
+        {"type": "object", "required": ["figures", "why"], "additionalProperties": false,
          "properties": {"figures": {"type": "array", "items": {
-           "type": "object", "required": ["mechanism", "opens", "shape", "changes"], "additionalProperties": false,
+           "type": "object", "required": ["mechanism", "opens", "after", "shape", "changes"], "additionalProperties": false,
            "properties": {
              "mechanism": {"type": "string", "description": "What the figure shows, in at most eight words."},
              "opens": {"type": "string", "description": "The first sentence of the paragraph where the mechanism starts, copied exactly."},
+             "after": {"type": "string", "description": "The sentence the explanation of the mechanism ends on, copied exactly: the mark goes after it."},
              "shape": {"type": "string", "enum": ["timed", "stepped"]},
-             "changes": {"type": "string", "description": "The value the learner changes, and what it changes."}}}}}}
+             "changes": {"type": "string", "description": "The value the learner changes, and what it changes."}}}},
+           "why": {"type": "string", "description": "One sentence: what the section is built around, and why that gets a figure or none."}}}
         """.utf8))
 
     nonisolated static let figureForm = Form(name: "figure", description: "One Show Me figure.", schema: Data("""

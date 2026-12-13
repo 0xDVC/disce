@@ -1,62 +1,101 @@
 import SwiftUI
 import WebKit
 
-/// The pane beside the page that holds an open Show Me figure: a web view with no network, running the figure's
-/// script with the kit, in the page's theme. Continue or Esc puts it away; the figure's page link lights the book's
-/// sentence; each answer goes in the log.
+/// The pane beside the page that holds an open Show Me figure: the window's figure view, which already has the figure
+/// on it when the pane slides in.
 struct ShowMePane: NSViewRepresentable {
     let model: ReaderModel
 
-    func makeCoordinator() -> Coordinator { Coordinator(model: model) }
-
-    func makeNSView(context: Context) -> FigureWeb {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        config.userContentController.add(context.coordinator, name: "showMe")
-        let web = FigureWeb(frame: .zero, configuration: config)
-        web.navigationDelegate = context.coordinator
-        web.isInspectable = true
-        web.underPageBackgroundColor = .clear
-        return web
-    }
+    func makeNSView(context: Context) -> FigureWeb { model.stage.web }
 
     func updateNSView(_ web: FigureWeb, context: Context) {
-        guard let s = model.showing else { return }
-        let c = context.coordinator, theme = model.figureTheme
-        if c.shown != s.id {
-            c.shown = s.id
-            c.theme = theme
-            web.loadHTMLString(FigureKit.page(s, theme: theme), baseURL: nil)
-        } else if c.theme != theme {
-            c.theme = theme
-            web.evaluateJavaScript("document.documentElement.dataset.theme = \(FigureKit.js(theme))")
+        model.stage.theme(model.figureTheme)
+    }
+}
+
+/// A book window's web view for its Show Me figures, with no network, running a figure's script with the kit in the
+/// page's theme. It is made when the book has a figure and kept while the window is open, so its process is already
+/// running and a figure loads on it before the pane opens: the pane slides in with the figure on it, as a sidebar
+/// comes with its list, instead of sliding in blank and filling a second later. Continue or Esc puts the figure away;
+/// its page link lights the book's sentence; each answer goes in the log.
+final class FigureStage: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+    let web: FigureWeb
+    private weak var model: ReaderModel?
+    private var shown: String?
+    private var shownTheme = ""
+    /// The figure's page being loaded, and what to do once it's on the view.
+    private var waiting: (load: WKNavigation?, then: () -> Void)?
+    /// The pane's size when it was last open, so a figure is laid out at it before the pane opens again.
+    private var size = CGSize(width: 460, height: 760)
+
+    init(model: ReaderModel) {
+        self.model = model
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        web = FigureWeb(frame: CGRect(origin: .zero, size: size), configuration: config)
+        super.init()
+        config.userContentController.add(self, name: "showMe")
+        web.navigationDelegate = self
+        web.isInspectable = true
+        web.underPageBackgroundColor = .clear
+        // An empty page starts the view's process now, while he reads, instead of when he first opens a figure.
+        web.loadHTMLString("", baseURL: nil)
+    }
+
+    /// Puts a figure on the view, laid out at the pane's size, and calls `then` once it's there (or after half a
+    /// second, so a slow load never leaves the click unanswered). Only the latest figure asked for calls back.
+    func load(_ s: ShowMe, theme: String, then: @escaping () -> Void) {
+        shown = s.id
+        shownTheme = theme
+        // The figure eases in only when it replaces another in the open pane; opening, the pane's slide is its entrance.
+        let swap = model?.showing != nil
+        web.setFrameSize(size)
+        let load = web.loadHTMLString(FigureKit.page(s, theme: theme, enter: swap), baseURL: nil)
+        waiting = (load, then)
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            self?.ready(load)
         }
     }
 
-    static func dismantleNSView(_ web: FigureWeb, coordinator: Coordinator) {
+    func theme(_ theme: String) {
+        guard shown != nil, theme != shownTheme else { return }
+        shownTheme = theme
+        web.evaluateJavaScript("document.documentElement.dataset.theme = \(FigureKit.js(theme))")
+    }
+
+    /// The pane's size as it opens or is dragged, for the next figure to be laid out at.
+    func fit(_ size: CGSize) {
+        if size.width > 0, size.height > 0 { self.size = size }
+    }
+
+    /// The window is closing: the view's controller holds this stage, so it lets go here.
+    func end() {
+        waiting = nil
         web.configuration.userContentController.removeScriptMessageHandler(forName: "showMe")
     }
 
-    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
-        let model: ReaderModel
-        var shown: String?
-        var theme = ""
-        init(model: ReaderModel) { self.model = model }
+    private func ready(_ load: WKNavigation?) {
+        guard let w = waiting, w.load === load else { return }
+        waiting = nil
+        w.then()
+    }
 
-        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard let m = message.body as? [String: Any] else { return }
-            switch m["type"] as? String {
-            case "continue": model.closeShowMe()
-            case "answered": model.figureAnswered(first: m["first"] as? Bool ?? false, right: m["right"] as? Bool ?? false)
-            case "page": model.goToShowMeQuote()
-            default: break
-            }
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let model, let m = message.body as? [String: Any] else { return }
+        switch m["type"] as? String {
+        case "continue": model.closeShowMe()
+        case "answered": model.figureAnswered(first: m["first"] as? Bool ?? false, right: m["right"] as? Bool ?? false)
+        case "page": model.goToShowMeQuote()
+        default: break
         }
+    }
 
-        /// Only the figure's own page loads here.
-        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-            action.request.url?.scheme == "about" ? .allow : .cancel
-        }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { ready(navigation) }
+
+    /// Only the figure's own page loads here.
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        action.request.url?.scheme == "about" ? .allow : .cancel
     }
 }
 

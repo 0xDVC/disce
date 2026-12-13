@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Disce
 
@@ -37,6 +38,55 @@ import Testing
         #expect(!shots.ask.contains(end))
         #expect(shots.run.count >= 3)
         #expect(shots.pictures.count == 2 && shots.pictures[0] != shots.pictures[1])
+    }
+
+    /// A mark beside the sentence a mechanism opens on reads as being about what came before it, and asks about what
+    /// he hasn't read yet: it goes after the sentence the explanation ends on, and never before the opening one.
+    @Test func `a figure's mark goes where its explanation ends, or at the section's end, never before it opens`() throws {
+        let opens = "When a loss is detected, the sender halves its congestion window."
+        let ends = "The rate traces a saw: a slow climb, then a sudden drop."
+        let first = "TCP\u{2019}s sender watches for loss. " + opens + " It then grows the window again, one segment per round trip. " + ends
+        let turn = "Nothing else about the connection changes.", last = "Only the sender keeps the window."
+        let second = turn + " " + last
+        let chunk = try #require(Chunk.cut([
+            Passage(spine: 4, start: 0, text: first, chapter: "3.7 TCP Congestion Control", chapterKey: 9, page: "264"),
+            Passage(spine: 5, start: 0, text: second, chapter: "3.7 TCP Congestion Control", chapterKey: 9, page: "265"),
+        ]).first)
+        func mark(_ after: String?) throws -> ShowMe.Spot? {
+            var item: [String: Any] = ["mechanism": "Halving on loss", "opens": opens, "shape": "stepped", "changes": "When a loss happens"]
+            item["after"] = after
+            let data = try JSONSerialization.data(withJSONObject: ["figures": [item], "why": "It runs."])
+            return try #require(FigureWriter.picks(data, in: chunk)?.picks.first).after
+        }
+        /// The mark lands after the sentence's last word, before or after its full stop: the page steps over the stop.
+        func lands(_ s: ShowMe.Spot?, after sentence: String, in text: String, spine: Int) -> Bool {
+            guard let s else { return false }
+            let r = (text as NSString).range(of: sentence)
+            return s.spine == spine && s.offset == r.location && (r.upperBound - 1...r.upperBound).contains(s.offset + s.length)
+        }
+        #expect(try lands(mark(ends), after: ends, in: first, spine: 4))
+        #expect(try lands(mark(turn), after: turn, in: second, spine: 5))
+        // Before the opening sentence, not in the section, or not given: after the section's last sentence.
+        #expect(try lands(mark("TCP\u{2019}s sender watches for loss."), after: last, in: second, spine: 5))
+        #expect(try lands(mark("A sentence the book doesn\u{2019}t have."), after: last, in: second, spine: 5))
+        #expect(try lands(mark(nil), after: last, in: second, spine: 5))
+    }
+
+    /// Figures are written for the sections that start within reach of his section's start, not those that end within
+    /// it, and always for the next section, however long his is.
+    @Test func `figures are written for the sections that start within reach, and the next one at least`() {
+        func chunks(_ sizes: [Int]) -> [Chunk] {
+            sizes.enumerated().map { i, n in
+                Chunk(key: "\(i):0", section: "\(i)", passages: [Passage(spine: i, start: 0, text: String(repeating: "x", count: n),
+                                                                         chapter: "\(i)", chapterKey: i, page: nil)])
+            }
+        }
+        func keys(_ s: ArraySlice<Chunk>) -> [String] { s.map(\.section) }
+        // The fourth starts 19,500 characters on, inside the reach, though it ends past it; the fifth starts past it.
+        #expect(keys(FigureWriter.within(chunks([9_000, 9_000, 1_500, 5_000, 100]), from: 0, reach: 20_000)) == ["0", "1", "2", "3"])
+        #expect(keys(FigureWriter.within(chunks([30_000, 30_000, 30_000]), from: 0, reach: 20_000)) == ["0", "1"])
+        #expect(keys(FigureWriter.within(chunks([30_000, 30_000, 30_000]), from: 2, reach: 20_000)) == ["2"])
+        #expect(FigureWriter.within(chunks([100]), from: 1).isEmpty)
     }
 
     @Test func `figures ask easier after three first picks miss, and harder after three right`() {

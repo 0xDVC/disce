@@ -34,6 +34,43 @@ private actor Scripted: Transport {
     }
 }
 
+/// Stands in for the network by what each request asks: a plan picks the mechanism at the first of `opens` its section
+/// holds, and nothing in a section that holds none; a figure comes back as `figure`. Keeps the order the plans and
+/// figures were asked for in, and tells `onFigure` each time a figure is asked for.
+private actor Routed: Transport {
+    private let opens: [String]
+    private let figure: Data
+    private var onFigure: @Sendable (Int) async -> Void = { _ in }
+    private(set) var asked: [String] = []
+
+    init(opens: [String], figure: Data) {
+        self.opens = opens
+        self.figure = figure
+    }
+
+    func whenFigure(_ hook: @escaping @Sendable (Int) async -> Void) { onFigure = hook }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                       headerFields: ["anthropic-organization-id": "org-zdr"])!
+        guard request.url!.path != "/v1/models" else { return (try JSONSerialization.data(withJSONObject: ["data": []]), response) }
+        let body = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+        let text: Data
+        if body.contains(FigureKit.planRules.prefix(60)) {
+            asked.append("plan")
+            let picks: [[String: Any]] = opens.first(where: body.contains).map {
+                [["mechanism": "The mechanism", "opens": $0, "after": $0, "shape": "stepped", "changes": "When it happens"]]
+            } ?? []
+            text = try JSONSerialization.data(withJSONObject: ["figures": picks, "why": "seen"])
+        } else {
+            asked.append("figure")
+            await onFigure(asked.count { $0 == "figure" })
+            text = figure
+        }
+        return (try JSONSerialization.data(withJSONObject: ["content": [["type": "text", "text": String(decoding: text, as: UTF8.self)]]]), response)
+    }
+}
+
 /// Closing a reader window stops Show Me asking for more figures for it, whatever the writer is doing at the time.
 @MainActor struct FigureWriterTests {
     private nonisolated static let opens = "When a loss is detected, the sender halves its congestion window."
@@ -45,6 +82,15 @@ private actor Scripted: Transport {
                 + "never learns the window's size: only the sender keeps it.",
                 chapter: "3.7 TCP Congestion Control", chapterKey: 9, page: "265"),
     ]
+
+    /// The section after, and the sentence its mechanism opens on.
+    private nonisolated static let next: (Passage, String) = {
+        let opens = "Newer ones fold the handshake into the first round trip."
+        return (Passage(spine: 5, start: 0, text: "Transport protocols keep changing. " + opens + " They carry several streams over "
+                        + "one connection, so one lost packet no longer holds up every stream behind it, and the sender can still "
+                        + "pace itself to the path.",
+                        chapter: "3.8 Evolution of Transport-Layer Functionality", chapterKey: 10, page: "270"), opens)
+    }()
 
     /// One pick planned, then a figure the check fails (its title is too long), so the writer would ask for a rewrite.
     private static func replies() -> [Data] {
@@ -129,6 +175,75 @@ private actor Scripted: Transport {
         #expect(await transport.messages == 2)
         let saved = try #require(FigureWriter.load(folder, book: "b").values.first)
         #expect(saved.figures.isEmpty && saved.failed.isEmpty && saved.left.count == 1)
+    }
+
+    /// A plan takes seconds and a figure minutes: every section in reach is planned before any figure is written, so
+    /// the next section's plan never waits behind this one's figure.
+    @Test func `every section is planned before a figure is written`() async throws {
+        let transport = Routed(opens: [Self.opens], figure: try #require(Self.replies().dropFirst().first))
+        let gateway = Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: transport)
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        await FigureWriter(gateway: gateway, folder: folder, isOn: { true })
+            .prepare(.init(book: "b", level: 1, reader: FigureWriter.Closing()) { Chunk.cut(Self.section + [Self.next.0]) })
+
+        // The figure fails the check and is rewritten once.
+        #expect(await transport.asked == ["plan", "plan", "figure", "figure"])
+        #expect(FigureWriter.load(folder, book: "b").count == 2)
+    }
+
+    /// Once he has moved on, the figure being written is kept, and the rest are written from his new place: none is
+    /// paid for at a place he has left.
+    @Test func `a reader who moves on gets figures from his new place, not the rest of the old one`() async throws {
+        let far = Passage(spine: 20, start: 0, text: "Routers forward on the longest matching prefix. " + Self.next.1 + " A packet "
+                          + "whose address matches several entries in the table goes out the interface of the most specific one, "
+                          + "so a small block carved out of a larger one can be sent somewhere else.",
+                          chapter: "4.3 The Internet Protocol", chapterKey: 20, page: "330")
+        let figure = try JSONSerialization.data(withJSONObject: ["title": "The mechanism", "quote": Self.opens, "script": FigureKit.example("caravan")])
+        let transport = Routed(opens: [Self.opens, Self.next.1], figure: figure)
+        let gateway = Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: transport)
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let writer = FigureWriter(gateway: gateway, folder: folder, isOn: { true }), reader = FigureWriter.Closing()
+        // While the first figure is written, he jumps ahead to section 4.3.
+        await transport.whenFigure { n in
+            guard n == 1 else { return }
+            await writer.prepare(.init(book: "b", level: 1, reader: reader) { Chunk.cut([far]) })
+        }
+        await writer.prepare(.init(book: "b", level: 1, reader: reader) { Chunk.cut(Self.section + [Self.next.0]) })
+
+        #expect(await transport.asked == ["plan", "plan", "figure", "plan", "figure"])
+        let saved = FigureWriter.load(folder, book: "b")
+        #expect(saved.values.map(\.figures.count).reduce(0, +) == 2)
+        #expect(saved["5:0"]?.left.count == 1)
+    }
+
+    /// A plan made when PDF sections were cut at page breaks stands, so nothing is paid for twice: its written figure's
+    /// mark moves to the section's end, and its pick still to write is written.
+    @Test func `a plan from the old page cut is kept, its figure moves to the section's end, and its last pick is written`() async throws {
+        let text = Self.section[0].text as NSString
+        func pick(_ sentence: String) -> FigureWriter.Pick {
+            let r = text.range(of: sentence)
+            return FigureWriter.Pick(mechanism: sentence, shape: "stepped", changes: "x", opens: sentence, spine: 4, offset: r.location, length: r.length)
+        }
+        let written = pick(Self.opens), left = pick("It then grows the window again, one segment per round trip, until the next loss.")
+        let figure = ShowMe(id: written.id, title: "Halving on loss", mechanism: written.mechanism, opens: written.opens, spine: 4,
+                            offset: written.offset, length: written.length, quote: written.opens, quoteSpine: 4,
+                            quoteOffset: written.offset, page: "264", section: "3.7", level: 1, script: FigureKit.example("caravan"))
+        let broken = try #require(Self.replies().dropFirst().first)
+        let transport = Scripted([broken, broken])
+        let (writer, folder) = Self.writer(transport)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONEncoder().encode(["old": FigureWriter.Saved(picks: [written, left], figures: [figure], model: "m", retention: "zdr")])
+            .write(to: FigureWriter.file(folder, book: "b"))
+        await writer.prepare(.init(book: "b", level: 1, reader: FigureWriter.Closing()) { Chunk.cut(Self.section) })
+
+        // The pick written and rewritten, with no new plan.
+        #expect(await transport.messages == 2)
+        let saved = FigureWriter.load(folder, book: "b")
+        #expect(saved.keys.sorted() == ["old"])
+        let kept = try #require(saved["old"])
+        #expect(kept.failed.keys.sorted() == [left.id])
+        let mark = try #require(kept.figures.first?.mark)
+        #expect(mark.spine == 4 && mark.offset == Self.section[1].start)
     }
 
     @Test func `a request waiting behind one the window closed on never cuts the book`() async {

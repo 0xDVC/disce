@@ -275,6 +275,8 @@ final class ReaderModel {
             MainActor.assumeIsolated { self?.startPractice() }
         }
         showMes = FigureWriter.figures(FigureWriter.shared.folder, book: record.id)
+        // A book with a figure gets the view it opens in now, so the first figure opened needn't wait for it.
+        if !showMes.isEmpty { _ = stage }
         // A figure saved for this book shows its mark; Show Me turned on starts writing from here.
         NotificationCenter.default.addObserver(forName: .disceFigures, object: nil, queue: .main) { [weak self] n in
             let book = n.object as? String
@@ -282,6 +284,9 @@ final class ReaderModel {
                 // A book whose window has closed writes no more figures.
                 guard let self, !self.closed, book == nil || book == self.record.id else { return }
                 self.showMes = FigureWriter.figures(FigureWriter.shared.folder, book: self.record.id)
+                if !self.showMes.isEmpty { _ = self.stage }
+                // A figure moved to its section's end is found on its page again.
+                self.showLines = [:]
                 self.placeShowMarks()
                 self.call("showMe", self.showMeJSON)
                 if book == nil { self.figureEntry = nil; self.writeFiguresAhead() }
@@ -396,10 +401,24 @@ final class ReaderModel {
 
     // MARK: - Show Me
 
-    /// The figures on this EPUB file, for the page to draw their marks after the sentences where they start.
+    /// The figures on this EPUB file, for the page to draw their marks after the sentences their explanations end on.
     private var showMeJSON: [[String: Any]] {
-        pdf != nil ? [] : showMes.filter { $0.spine == spine }.map { ["id": $0.id, "at": $0.offset + $0.length, "title": $0.title] }
+        pdf != nil ? [] : showMes.filter { $0.mark.spine == spine }.map { ["id": $0.id, "at": $0.mark.offset + $0.mark.length, "title": $0.title] }
     }
+
+    /// The window's view for Show Me figures, made with the book's first figure and kept while the window is open.
+    var stage: FigureStage {
+        if let s = madeStage { return s }
+        let s = FigureStage(model: self)
+        madeStage = s
+        return s
+    }
+    @ObservationIgnored private var madeStage: FigureStage?
+
+    /// How the Show Me pane comes and goes, with the sidebar folding away or back in the same motion. It is the
+    /// system's critically damped spring, at about the speed AppKit opens a sidebar, and a little quicker away.
+    static let paneIn = Animation.smooth(duration: 0.34)
+    static let paneOut = Animation.smooth(duration: 0.28)
 
     /// Opens a figure in the pane; its mark clicked again puts it away.
     func openShowMe(_ id: String) {
@@ -408,12 +427,19 @@ final class ReaderModel {
         selection = nil
         openMark = nil
         footnote = nil
-        // The pane narrows the page; when the words reflow, the page they land on is the one with this sentence.
-        if pdf == nil, s.spine == spine { call("hold", s.offset) }
-        showing = s
+        // The pane narrows the page; when the words reflow, the page they land on is the one with the mark's sentence.
+        if pdf == nil, s.mark.spine == spine { call("hold", s.mark.offset) }
+        // The figure goes on the view first, and the pane slides in with it already there.
+        stage.load(s, theme: figureTheme) { [weak self] in
+            guard let self, !self.closed, !self.practicing else { return }
+            withAnimation(Self.paneIn) { self.showing = s }
+        }
     }
 
-    func closeShowMe() { showing = nil }
+    func closeShowMe() {
+        guard showing != nil else { return }
+        withAnimation(Self.paneOut) { showing = nil }
+    }
 
     /// Each answer to a figure's question goes in the log, where the next figure's level is read from.
     func figureAnswered(first: Bool, right: Bool) {
@@ -440,18 +466,19 @@ final class ReaderModel {
     @ObservationIgnored private var showLines: [String: PDFSelection] = [:]
 
     /// Puts each mark on the PDF pages in view in the page's own margin, halfway between its edge and the text,
-    /// level with the first line of the sentence where the figure's mechanism starts. A line in a two-column page's
-    /// right column gets its mark in the right margin, so the mark never sits on the left column's words.
+    /// level with the last line of the sentence the figure's explanation ends on, where he has just read it. A line in
+    /// a two-column page's right column gets its mark in the right margin, so the mark never sits on the left column's
+    /// words.
     private func placeShowMarks() {
         guard let pdfView, let pdf, !showMes.isEmpty || !showMarks.isEmpty else { return }
         var out: [ShowMark] = []
         for pg in pdfView.visiblePages {
             let i = pdf.index(for: pg)
-            for s in showMes where s.spine == i {
-                if showLines[s.id] == nil, let first = Self.selection(s.opens, near: s.offset, on: pg)?.selectionsByLine().first {
-                    // The whole line the sentence starts on, edge to edge of its column, even when it starts mid-line.
-                    let b = first.bounds(for: pg)
-                    showLines[s.id] = pg.selectionForLine(at: CGPoint(x: b.midX, y: b.midY)) ?? first
+            for s in showMes where s.mark.spine == i {
+                if showLines[s.id] == nil, let last = Self.selection(s.mark.text, near: s.mark.offset, on: pg)?.selectionsByLine().last {
+                    // The whole line the sentence ends on, edge to edge of its column, even when it ends mid-line.
+                    let b = last.bounds(for: pg)
+                    showLines[s.id] = pg.selectionForLine(at: CGPoint(x: b.midX, y: b.midY)) ?? last
                 }
                 guard let line = showLines[s.id] else { continue }
                 let r = pdfRect(line), edge = pdfRect(pg.bounds(for: pdfView.displayBox), on: pg)
@@ -714,7 +741,7 @@ final class ReaderModel {
     /// Goes with this reader's figure requests, so closing the window stops them.
     @ObservationIgnored private let figureReader = FigureWriter.Closing()
 
-    /// Show Me figures for the section he's in and the next, once he has turned them on, pitched at his level now.
+    /// Show Me figures for the sections within reach of his place, once he has turned them on, pitched at his level now.
     private func writeFiguresAhead() {
         guard FigureWriter.on, currentEntry != figureEntry, let files = aheadFiles() else { return }
         figureEntry = currentEntry
@@ -728,7 +755,7 @@ final class ReaderModel {
             let all = make()
             // A PDF place is a page: the section he's in is the last to start on or before it.
             let k = all.lastIndex { c in c.passages.first.map { pdf ? $0.spine <= place.0 : ($0.spine, $0.start) <= place } ?? false } ?? 0
-            return all.isEmpty ? [] : Array(all[k..<min(all.count, k + FigureWriter.ahead)])
+            return Array(FigureWriter.within(all, from: k))
         }
         Task(priority: .utility) { await FigureWriter.shared.prepare(request) }
     }
@@ -1265,6 +1292,7 @@ final class ReaderModel {
         guard !closed else { return }
         // At once, not through the writer, which may be busy with this book's work.
         figureReader.close()
+        madeStage?.end()
         setActive(false)
         if opened { logEvent(.closed) }
         closed = true

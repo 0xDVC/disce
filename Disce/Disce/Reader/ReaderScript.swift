@@ -352,7 +352,7 @@ T.spot = (o, text) => {
     }
   });
 };
-/* Show Me: a coral mark after the sentence where a figure's mechanism starts. It holds no text, so offsets and
+/* Show Me: a coral mark after the sentence a figure's explanation ends on. It holds no text, so offsets and
    highlights don't move; it eases in, with one ring, the first time it comes into view. */
 let showList = [];
 const seen = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { e.target.classList.add('in'); seen.unobserve(e.target); } });
