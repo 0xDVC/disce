@@ -91,15 +91,18 @@ extension Gateway {
         - "idea": it contains the idea in his own words, without the book's terms, or with them used loosely. The idea \
         means its point as the passage gives it, including why or how where the passage says, and it answers the \
         QUESTION he was asked: explaining the cause without the answer the passage gives to that question is not the \
-        idea yet. Nothing in the answer contradicts the passage's point. A vague gist that leaves out the why, or any claim the passage contradicts (the wrong \
-        thing named, the wrong direction, a wrong consequence), is "missing", however much else is right.
+        idea yet. What the QUESTION itself states he need not say again: to "why does X help?" the reason is the \
+        answer, and that X helps is given. Nothing in the answer contradicts the passage's point. A vague gist that \
+        leaves out the why, or any claim the passage contradicts (the wrong thing named, the wrong direction, a wrong \
+        consequence), is "missing", however much else is right.
         - "terms": it uses the book's own terms for this idea, correctly.
         When a NEW CASE is given, he was asked to apply the idea to a situation the book doesn't describe, and the \
-        label is about that case: "idea" if he applied the idea to it rightly in his own words, "terms" if he did \
-        using the book's terms for it correctly. Restating the idea without applying it to the case, or applying it \
-        wrongly, is "missing". When OTHER IDEAS are listed, the case was set among them and seeing which idea is at \
-        work is part of the answer: explaining the case with one of them instead is "missing", and "wrong" names the \
-        idea he reached for.
+        label is about that case: "idea" if he applied the idea to it rightly in his own words, saying what happens \
+        there or what to do and why, in the case's own terms (he need not tie it to the book or name the book's \
+        idea), "terms" if he did using the book's terms for it correctly. Restating the idea without applying it to \
+        the case, or applying it wrongly, is "missing". When OTHER IDEAS are listed, the case was set among them and \
+        seeing which idea is at work is part of the answer: explaining the case with one of them instead is \
+        "missing", and "wrong" names the idea he reached for.
         Count only what he wrote. A related word is not the term, and a term named without its meaning is not "terms".
         "quote" is copied exactly from the PASSAGE, never from his answer: the passage's words that state the idea \
         your label is about. "missing" names the one part of the idea, as the PASSAGE states it, that the answer \
@@ -108,13 +111,14 @@ extension Gateway {
         this idea, in a few of his own words (the wrong thing named, the wrong direction, a wrong cause or \
         consequence), or is empty. Leaving something out is "missing", never "wrong", and so is a claim that is \
         true as far as it goes but vague (it keeps things steady, it helps you remember). A side detail the passage \
-        doesn't settle (how fast, how exactly, an example of his own) is not "wrong" and doesn't stop an answer \
-        being "idea".
-        The label is for all he has written; "wrong" and "closer" are about his LATEST REPLY alone. "wrong" is a \
-        claim he makes there, never one only in what he wrote earlier, which he may have dropped since. "closer" is \
-        true if his latest reply adds a right piece \
-        of the idea he hadn't given before, or drops or corrects a wrong claim; false if it only repeats, guesses \
-        without reasoning, asks, or wanders. False when there is nothing earlier.
+        doesn't settle (how fast, how far off before it acts, how exactly, an example of his own) is not "wrong" and \
+        doesn't stop an answer being "idea", even when he floats it as a question.
+        The label is for all he has written, read together as one answer: a right piece he gave earlier and hasn't \
+        taken back counts as much as one in his latest reply. "wrong" and "closer" are about his LATEST REPLY alone. \
+        "wrong" is a claim he makes there, never one only in what he wrote earlier, which he may have dropped since. \
+        "closer" is true if his latest reply adds a right piece of the idea he hadn't given before, or drops or \
+        corrects a wrong claim; false if it only repeats, guesses without reasoning, asks, or wanders. False when \
+        there is nothing earlier.
         """
 
     /// Reads one answer against its passage. Any refusal, failure or unchecked reply becomes self-rating.

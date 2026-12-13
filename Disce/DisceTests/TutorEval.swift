@@ -510,13 +510,37 @@ struct TutorEval {
             (Self.delays, "she should wait longer before changing her orders, because reacting so fast makes her overreact and overshoot", .idea),
             (Self.delays, "there's a delay in the balancing loop and she was overreacting, so lengthening her response delay damps the oscillations", .terms),
         ]
+        // Read as the tutor reads them: a reply after an earlier one, and an answer to a familiar case, read against
+        // that case alone. The eval's misses, 13 Dec: Neil's reply was held to say again that writing helps, and a
+        // right answer to the chat case to tie it to the dealer.
+        let chat = "A friend's replies reach your phone a few minutes late, so every message you answer is already out of date. What happens to the chat when you answer each one the instant it arrives?"
+        let badge = "Your unread badge sits at 5, then a group chat explodes overnight and it jumps to 80. What do you do when you pick up your phone in the morning?"
+        let inContext: [(Passage, earlier: String, familiar: String?, String, Showed)] = [
+            (Self.paper, "it helps with offloading your thinking down", nil,
+             "your mind has a relatively limited memory of things, and cramming too much doesnt hold too long and essentially miss out on the order of thoughts", .idea),
+            (Self.paper, "it helps with offloading your thinking down", nil, "writing it down means you remember it better later, like notes for a test", .missing),
+            (Self.delays, "", chat, "oh so the chat gets all jumbled cause i'm replying to old stuff and then they reply to that and it keeps going back and forth wrong? so like reacting fast makes it messier", .idea),
+            (Self.delays, "", chat, "i'd just answer each one right away so the chat keeps moving and nobody has to wait", .missing),
+            (Self.balancing, "", badge, "i'd read through them till it's back down near 5", .idea),
+            (Self.balancing, "", badge, "i'd probably just keep it around where it was, like not let it get all crazy, keep it steady i guess.", .missing),
+        ]
         var wrong: [String] = []
         for (p, answer, want) in labelled {
             let g = await Self.gateway.label(answer, concept: p.concept, passage: p.text, question: p.question)
             guard case .model(let v, _, _) = g else { wrong.append("grader failed (\(g)): \(answer)"); continue }
             if v.showed != want { wrong.append("\(answer): said \(v.showed.rawValue), hand label \(want.rawValue)") }
         }
-        let agree = Double(labelled.count - wrong.count) / Double(labelled.count)
+        for (p, earlier, familiar, answer, want) in inContext {
+            let g = if let familiar {
+                await Self.gateway.label(answer, concept: p.concept, passage: p.text, asked: familiar)
+            } else {
+                await Self.gateway.label(answer, earlier: earlier, concept: p.concept, passage: p.text, question: p.question)
+            }
+            guard case .model(let v, _, _) = g else { wrong.append("grader failed (\(g)): \(answer)"); continue }
+            if v.showed != want { wrong.append("\(answer): said \(v.showed.rawValue), hand label \(want.rawValue)") }
+        }
+        let total = labelled.count + inContext.count
+        let agree = Double(total - wrong.count) / Double(total)
         #expect(agree >= 0.9, "agreement \(agree): \(wrong)")
     }
 
