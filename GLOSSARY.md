@@ -20,13 +20,19 @@ moves it.
 _Avoid_: first try, attempt
 
 **Rung**:
-How far he has a **Concept**: new, the idea in his own words, the book's terms, or using it rightly in a **New case**.
-Earned by two **Cold answers** in a row, on different days, that both show it.
+How far he has a **Concept**: new, the idea in his own words, the book's terms, using it rightly in a **New case**, or
+could teach it, shown by answering **What-ifs** with their why. Earned by two **Cold answers** in a row, on different
+days, that both show it.
 _Avoid_: level, mastery
 
 **New case**:
 A situation the book doesn't give, in which a **Card** on the second **Rung** or above asks him to use its
 **Concept**. A mixed case sets it among nearby **Concepts** without saying which one is at work.
+
+**What-if**:
+A **New case** on the third **Rung** and above that tells what happened and asks whether it would still have happened
+had one thing been different. The change alternates between something the **Concept** depends on and something it
+seems to but doesn't.
 
 ### Tutoring
 

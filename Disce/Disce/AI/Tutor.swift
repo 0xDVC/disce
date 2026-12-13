@@ -397,12 +397,16 @@ extension Gateway {
 nonisolated extension Grounding {
     /// A new case, kept only when it is one question about one thing that neither names the idea nor borrows the
     /// book's words, and isn't one he has had before. Seeing which idea applies is his part, so a case set among
-    /// other ideas names none of them either.
-    static func newCase(_ data: Data, concept: String, passage: String, before: [String], among: [String] = []) -> String? {
+    /// other ideas names none of them either. A what-if tells what happened, so it may run longer, and it has to ask
+    /// whether that would still happen with something changed.
+    static func newCase(_ data: Data, concept: String, passage: String, before: [String], among: [String] = [],
+                        whatIf: Bool = false) -> String? {
         struct Filled: Decodable { let say: String }
         guard let f = try? JSONDecoder().decode(Filled.self, from: data) else { return nil }
         let say = f.say.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard say.hasSuffix("?"), say.filter({ $0 == "?" }).count == 1, (10...45).contains(say.split(separator: " ").count),
+        guard say.hasSuffix("?"), say.filter({ $0 == "?" }).count == 1,
+              (10...(whatIf ? 60 : 45)).contains(say.split(separator: " ").count),
+              !whatIf || (say.firstMatch(of: /(?i)\bwould\b/) != nil && say.firstMatch(of: /(?i)\b(if|had|without|instead)\b/) != nil),
               say.firstMatch(of: /(?i)\band (what|how|why|which|where|who|when|does|do|is|are)\b/) == nil,
               !([concept] + among).contains(where: { Gloss.has(say, $0) || Gloss.has(say, $0 + "s") }),
               !echoes(say, passage), !before.contains(say)
@@ -432,9 +436,31 @@ extension Gateway {
         explains what happens. Never name any of them either.
         """
 
+    /// The rung above transfer: the socratic-tutor skill's \u{201C}can teach it / handle edge cases\u{201D}, asked as the
+    /// top of Pearl's ladder of causation, imagining. Whether the outcome would still happen had one thing been
+    /// different takes knowing what the idea depends on and what it doesn't, which is what teaching it needs.
+    nonisolated static func whatIfRules(_ change: WhatIf) -> String {
+        let which = switch change {
+        case .undoes: "Change something this idea depends on, so that what happened would not have happened."
+        case .keeps: "Change something a learner who half understands this idea would expect to change what happened, but that this idea says doesn't, so that it would still have happened."
+        }
+        return """
+            He already applies this idea to new cases, so make it a WHAT-IF: tell the situation and what happened in \
+            it, which this idea explains, then end instead with one question asking whether that would still have \
+            happened had ONE thing in the situation been different. \(which) Word it so nothing hints which way it \
+            goes. Ask only whether; the why is his to give. It may run to 50 words.
+            """
+    }
+
+    /// Which way a what-if's change goes. Left to choose, the model changed what the idea depends on every time, so
+    /// the answer was always no and knowing what doesn't matter, the edge of the idea, was never asked.
+    nonisolated enum WhatIf: Sendable { case undoes, keeps }
+
     /// A case the book doesn't give, or nil when the model can't be used or its reply fails the checks. `among` are
-    /// the other ideas it is set among, for a mixed case.
-    func newCase(concept: String, passage: String, world: String, before: [String], among: [String] = []) async -> String? {
+    /// the other ideas it is set among, for a mixed case; `whatIf` asks whether what happened would still happen had
+    /// one thing been different.
+    func newCase(concept: String, passage: String, world: String, before: [String], among: [String] = [],
+                 whatIf: WhatIf? = nil) async -> String? {
         let had = before.isEmpty ? "" : "\n\nCases he has had already; write a different one:\n" + before.map { "- \($0)" }.joined(separator: "\n")
         let others = among.isEmpty ? "" : "\n\nOTHER IDEAS he has learned:\n" + among.map { "- \($0)" }.joined(separator: "\n")
         let text = """
@@ -444,10 +470,13 @@ extension Gateway {
             Passage from the book:
             \(passage)\(others)\(had)
             """
-        let rules = among.isEmpty ? Self.caseRules : Self.caseRules + "\n" + Self.mixedRules
+        let rules = Self.caseRules + (among.isEmpty ? "" : "\n" + Self.mixedRules) + (whatIf.map { "\n" + Self.whatIfRules($0) } ?? "")
         for _ in 0..<2 {
             guard let data = try? await fill(Self.turnForm, tier: .live, system: rules, text: text) else { return nil }
-            if let q = Grounding.newCase(data, concept: concept, passage: passage, before: before, among: among) { return q }
+            if let q = Grounding.newCase(data, concept: concept, passage: passage, before: before, among: among,
+                                         whatIf: whatIf != nil) {
+                return q
+            }
         }
         return nil
     }

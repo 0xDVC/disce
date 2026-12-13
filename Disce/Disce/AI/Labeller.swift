@@ -100,7 +100,10 @@ extension Gateway {
         label is about that case: "idea" if he applied the idea to it rightly in his own words, saying what happens \
         there or what to do and why, in the case's own terms (he need not tie it to the book or name the book's \
         idea), "terms" if he did using the book's terms for it correctly. Restating the idea without applying it to \
-        the case, or applying it wrongly, is "missing". When OTHER IDEAS are listed, the case was set among them and \
+        the case, or applying it wrongly, is "missing". A NEW CASE that asks whether something would still have \
+        happened had one thing been different is applied rightly only by saying whether it would AND why, through \
+        this idea: a right yes or no without the why, or with a why this idea doesn't give, is "missing". When OTHER \
+        IDEAS are listed, the case was set among them and \
         seeing which idea is at work is part of the answer: explaining the case with one of them instead is \
         "missing", and "wrong" names the idea he reached for.
         Count only what he wrote. A related word is not the term, and a term named without its meaning is not "terms".

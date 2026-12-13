@@ -147,6 +147,27 @@ struct GatewayTests {
         }
     }
 
+    @Test func `a what-if tells what happened and asks whether it would still happen with one thing changed`() async throws {
+        // 50 words: over a plain case's limit, inside a what-if's, since it tells what happened as well.
+        let whatIf = "Your team's deploy script retried every failed upload at full speed while the shared CDN was overloaded, and after a while each client started sending half as much after every failure, so uploads went through again. Would they have gone through if only one client had slowed down after failures?"
+        let ok = Fake(org: "org-zdr", reply: ["say": whatIf, "quote": ""])
+        #expect(await Gateway(config: confirmed, transport: ok).newCase(concept: "congestion window", passage: passage,
+                                                                        world: "building software", before: [], whatIf: .undoes) == whatIf)
+        let sent = String(decoding: try #require(await ok.lastBody), as: UTF8.self)
+        #expect(sent.contains("make it a WHAT-IF") && sent.contains("would not have happened"))
+        let keeps = Fake(org: "org-zdr", reply: ["say": whatIf, "quote": ""])
+        _ = await Gateway(config: confirmed, transport: keeps).newCase(concept: "congestion window", passage: passage,
+                                                                       world: "building software", before: [], whatIf: .keeps)
+        let kept = String(decoding: try #require(await keeps.lastBody), as: UTF8.self)
+        #expect(kept.contains("would still have happened") && !kept.contains("would not have happened"))
+        // A plain case asked for a what-if is no what-if; the same what-if asked as a plain case runs too long.
+        let plain = "Your deploy pipeline retries failed uploads at full speed while the shared CDN is overloaded. What should each retrying client do?"
+        #expect(await Gateway(config: confirmed, transport: Fake(org: "org-zdr", reply: ["say": plain, "quote": ""]))
+            .newCase(concept: "congestion window", passage: passage, world: "building software", before: [], whatIf: .keeps) == nil)
+        #expect(await Gateway(config: confirmed, transport: Fake(org: "org-zdr", reply: ["say": whatIf, "quote": ""]))
+            .newCase(concept: "congestion window", passage: passage, world: "building software", before: []) == nil)
+    }
+
     @Test func `a mixed case is set among the other ideas and names none of them`() async throws {
         let among = ["flow control", "slow start"]
         let good = "Your deploy pipeline retries failed uploads at full speed while the shared CDN is overloaded. What should each retrying client do?"
