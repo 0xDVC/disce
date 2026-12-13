@@ -207,10 +207,10 @@ final class Practice {
         let counts = missedCold && retests.remove(c.id) == nil
         missesInRow = counts ? missesInRow + 1 : 0
         missedRow = counts ? missedRow + [c] : []
-        // Two cold misses in a row from one chapter: he doesn't have it yet, and more questions there would only ask
-        // him to guess. The rest of that chapter waits until he has read it again, and the questions he missed go
-        // back with him, to read for.
-        if missesInRow >= 2, let chapter = Self.chapter(c) {
+        // Two cold misses from one chapter in a run of misses: he doesn't have it yet, and more questions there would
+        // only ask him to guess. The rest of that chapter waits until he has read it again, and the questions he
+        // missed go back with him, to read for.
+        if let chapter = Self.setAside(missedRow) {
             let before = queue.count
             queue.removeAll { Self.chapter($0) == chapter }
             total -= before - queue.count
@@ -245,6 +245,13 @@ final class Practice {
     /// The chapter a card is from, as its context names it (\u{201C}Bathtubs 101 \u{00B7} page 17\u{201D}).
     static func chapter(_ c: Card) -> String? {
         c.context.components(separatedBy: " \u{00B7} ").first.map { "\(c.book)/\($0)" }
+    }
+
+    /// The chapter a run of cold misses sends him back to: the last miss's, once the run holds two from it. One miss
+    /// in one chapter and one in another are two ideas he lacks, not a chapter.
+    static func setAside(_ run: [Card]) -> String? {
+        guard let last = run.last, let chapter = chapter(last) else { return nil }
+        return run.filter { Self.chapter($0) == chapter }.count >= 2 ? chapter : nil
     }
 
     /// Logs one rating for a card and updates its memory: from a session, or from a chapter's check.

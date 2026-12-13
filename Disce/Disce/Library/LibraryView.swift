@@ -18,6 +18,9 @@ struct LibraryView: View {
     private var reading: [BookRecord] {
         library.books.filter { $0.opened != nil && $0.finished == nil }.sorted { $0.opened! > $1.opened! }
     }
+    /// The turning shelf holds the ten he read last: past that, turning through every paper he has open to find one
+    /// is a chore. The rest stand on a shelf below, and come round to the front once he opens one.
+    private static let turning = 10
     /// Last finished first.
     private var done: [BookRecord] {
         library.books.compactMap { b in b.finished.map { (b, $0) } }.sorted { $0.1 > $1.1 }.map(\.0)
@@ -34,10 +37,11 @@ struct LibraryView: View {
             } else {
                 ScrollView {
                     if !reading.isEmpty {
-                        OrbitShelf(books: reading, cover: library.coverURL) { openWindow(value: $0) }
+                        OrbitShelf(books: Array(reading.prefix(Self.turning)), cover: library.coverURL) { openWindow(value: $0) }
                             .padding(.top, 24)
                     }
                     VStack(alignment: .leading, spacing: 44) {
+                        shelf("Still Reading", Array(reading.dropFirst(Self.turning)))
                         shelf("Not Started", unopened)
                         shelf("Finished", done)
                     }
@@ -178,7 +182,7 @@ struct BookTile: View {
             .frame(height: coverOnly ? nil : 200, alignment: .bottom)
             if !coverOnly {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(book.title).font(.system(size: 12, weight: .medium)).lineLimit(2)
+                    Text(book.title).font(.system(size: 12, weight: .medium)).lineLimit(2).help(book.title)
                     // Under the name, as Books sets it: how far he got, then the ⋯ at the line's end.
                     // A long name gives way before the status does.
                     HStack(spacing: 0) {
@@ -369,6 +373,7 @@ struct OrbitShelf: View {
             // it, after how far he's read, as Books sets it.
             VStack(spacing: 3) {
                 Text(shown.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    .help(shown.title)
                     .accessibilityHidden(true)
                 HStack(spacing: 4) {
                     Text([shown.author, shown.opened.map(Self.when), Self.read(shown)].compactMap { $0 }.filter { !$0.isEmpty }
@@ -419,7 +424,9 @@ struct OrbitShelf: View {
                     let d = Double(i) - p
                     let a = (wraps ? remainder(d, Double(books.count)) : d) * per
                     let r = a * .pi / 180
-                    let facing = cos(r)
+                    // A part-full band has two ends: a book more than half a turn away is round the back, not beside
+                    // the front one (ten books on eleven places would put the last at the first one's left).
+                    let facing = wraps || abs(a) < 180 ? cos(r) : -1
                     let z = radius * facing - radius * 0.35
                     let k = Self.depth / (Self.depth - z)
                     // Full until a book is a third of the way round, gone once it's edge-on.

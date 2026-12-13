@@ -4,12 +4,16 @@
     python3 -I Fixtures/make.py OUT_DIR
 
 Writes EPUBs into OUT_DIR/books/<set>/ for the sets `worst`, `one` and `huge`, plus OUT_DIR/marks/<set>/<book id>.json
-(highlights) and .bookmarks.json, and OUT_DIR/reads-<set>.sql (spells of reading for the event log). Every value is
-something a real book or reader produces: a long academic subtitle, three authors with diacritics, a one-letter
-title, Arabic, a 400-entry table of contents, roman and four-digit page labels, a long note.
+(highlights) and .bookmarks.json, OUT_DIR/figures/<set>/<book id>.json (Show Me figures), OUT_DIR/concepts/<set>/<book
+id>.json (practice cards), OUT_DIR/reads-<set>.sql (spells of reading and answers for the event log) and
+OUT_DIR/aside-<set>.sql (a card set aside, for Read It Again). Every value is something a real book or reader
+produces: a long academic subtitle, three authors with diacritics, a one-letter title, Arabic, a 400-entry table of
+contents, roman and four-digit page labels, a long note, a figure whose prompt runs to a paragraph, half a year of
+daily answers.
 
-Load a set: launch the debug app with `-DisceFixture <set>`, open the set's books with `open -a`, then copy the marks
-into the fixture library's Marks folder and run the .sql against its events.sqlite.
+Load a set: launch the debug app with `-DisceFixture <set>`, open the set's books with `open -a`, then copy the marks,
+figures and concepts into the fixture library's Marks, Figures and Concepts folders and run the .sql files against
+its events.sqlite.
 """
 import hashlib, json, os, struct, sys, uuid, zipfile, zlib
 from xml.sax.saxutils import escape
@@ -161,6 +165,96 @@ def marks(texts, book_spine, chapters_title):
         for i, o in enumerate((0, 260, 610))]
 
 
+EXAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.agents/skills/drawing-disce-figures/examples/caravan.html")
+
+
+def caravan(title, prompt, choices):
+    """The caravan example's script, as FigureKit.example cuts it out, with its words swapped for the given ones."""
+    html = open(EXAMPLE).read()
+    s = html[html.index("((P) => {\n") + len("((P) => {\n"):html.index("\n\t})(DisceParts))")]
+    s = "\n".join(l[1:] if l.startswith("\t") else l for l in s.split("\n"))
+    s = s.replace("title: 'The caravan'", "title: " + json.dumps(title))
+    s = s.replace("prompt: 'Now the booth takes a minute a car, and the drive six minutes. When the first car arrives, where\u2019s the last?'",
+                  "prompt: " + json.dumps(prompt))
+    s = s.replace("choices: ['Right behind it, the caravan moves together', 'Still waiting at the first booth', 'Halfway down the road']",
+                  "choices: " + json.dumps(choices))
+    return s
+
+
+def spot(t, phrase, nth=0):
+    """Where the nth occurrence of a phrase starts in a file's text."""
+    at = -1
+    for _ in range(nth + 1):
+        at = t.index(phrase, at + 1)
+    return at
+
+
+def figures(texts, spine, section, page):
+    """Show Me figures at the limits the figure check allows: a five-word title of long words, a 22-word question,
+    seven-word answers and a long quote; then a one-word figure whose mark lands in the same paragraph, so two
+    marks sit side by side."""
+    t = texts[spine]
+    first = PARA.split(". ")[0] + "."
+    a, b = spot(t, first, 1), spot(t, "Neither choice is free", 1)
+    quote = ("When a consensus protocol loses a quorum, it must choose between answering with what it has and waiting "
+             "until the partition heals, and neither choice is free: one risks a stale read, the other an outage that "
+             "users experience as the service being down.")
+    def fig(fid, title, prompt, choices, at, length, text):
+        mark = {"text": text, "spine": spine, "offset": at, "length": length}
+        return {"id": fid, "title": title, "mechanism": title, "opens": first, "spine": spine, "offset": a,
+                "length": len(first), "after": mark, "quote": quote, "quoteSpine": spine, "quoteOffset": a,
+                "page": page, "section": section, "level": 1, "script": caravan(title, prompt, choices)}
+    long = fig(f"show:{spine}:{a}", "Quorums Overlapping Under Network Partitions",
+               "Now the partition splits the cluster three to two and lasts six minutes. When it heals, which side "
+               "has committed writes?",
+               ["Both sides, since each kept a leader", "Only the side holding the quorum", "Neither, every write waits"],
+               a, len(first), first)
+    short = fig(f"show:{spine}:{b}", "Leases", "When the lease runs out, who may write?",
+                ["The old leader", "The new one", "Nobody"], b, len("Neither choice is free"), "Neither choice is free")
+    return {f"{spine}:0": {"picks": [], "why": "fixture", "dropped": [], "figures": [long, short], "failed": {},
+                           "model": "fixture", "retention": "none"}}
+
+
+def concepts(texts, spine, section, page):
+    """Practice cards: a long concept name with a long question and passage, and a one-word one."""
+    t = texts[spine]
+    q1 = "Under a partition, a system chooses consistency or availability, never both, for as long as the partition lasts."
+    q2 = "Neither choice is free"
+    # The passage is the whole sentence round the quote, as ConceptWriter cuts it (`sentence(around:)`).
+    def c(name, quote, question, passage):
+        return {"name": name, "quote": quote, "question": question, "spine": spine, "offset": spot(t, quote),
+                "passage": passage, "section": section, "page": page}
+    cs = [c("Consistency versus availability during a network partition (CAP under partition, not CAP in general)", q1,
+            "Your team's payments service sits in two regions and the link between them drops for twenty minutes "
+            "during the evening rush. What does the service have to give up while the link is down, and why can't "
+            "it keep both?", q1),
+          c("Trade-off", q2, "Why?", PARA.split(". ")[1] + ".")]
+    return {f"{spine}:0": {"concepts": cs, "model": "fixture", "retention": "none"}}, cs
+
+
+def history(bid, cards, section):
+    """Half a year of practice: most days a few answers, one day of 14 hours' reading, a day with 1,284 answers. The
+    last line sets the cards' chapter aside after two misses, so Read It Again has something to offer; it goes in a
+    file of its own, since a chapter set aside hides its cards from practice."""
+    out = []
+    for d in range(1, 183):
+        n = 1284 if d == 3 else (0 if d % 6 == 0 else 1 + d % 4)
+        for k in range(min(n, 1284)):
+            card = cards[k % len(cards)]
+            cid = f"concept:{card['spine']}:{card['offset']}"
+            out.append(f"INSERT INTO event (at, book, kind, spine, place, ref, seconds, data) VALUES "
+                       f"(strftime('%s','now') - {d * 86_400 + k}, '{bid}', 'answered', {card['spine']}, {card['offset']}, "
+                       f"'{cid}', 40, '{{\"rating\":{1 + (d + k) % 3},\"help\":\"none\"}}');")
+        if d == 9:
+            out.append(f"INSERT INTO event (at, book, kind, spine, place, seconds, data) VALUES "
+                       f"(strftime('%s','now') - {d * 86_400}, '{bid}', 'read', 2, 0, {14 * 3600}, '{{\"to\":[2,400]}}');")
+    missed = {f"concept:{c['spine']}:{c['offset']}": [c["spine"], c["offset"]] for c in cards}
+    out.append(f"INSERT INTO event (at, book, kind, spine, place, ref, data) VALUES (strftime('%s','now') - 3600, '{bid}', "
+               f"'setAside', {cards[0]['spine']}, {cards[0]['offset']}, '{bid}/{section}', "
+               f"'{json.dumps({'title': section, 'missed': missed}, ensure_ascii=False)}');")
+    return out
+
+
 def write_set(name, books, extra=None):
     reads = []
     for fname, args, mark_spine in books:
@@ -170,6 +264,15 @@ def write_set(name, books, extra=None):
             os.makedirs(os.path.join(OUT, "marks", name), exist_ok=True)
             json.dump(h, open(os.path.join(OUT, "marks", name, bid + ".json"), "w"))
             json.dump(b, open(os.path.join(OUT, "marks", name, bid + ".bookmarks.json"), "w"))
+            # Show Me figures and practice cards on the same chapter as the highlights.
+            section = args[2][mark_spine][0]
+            for kind, data in (("Figures", figures(texts, mark_spine, section, "1284")),
+                               ("Concepts", concepts(texts, mark_spine, section, "1284")[0])):
+                os.makedirs(os.path.join(OUT, kind.lower(), name), exist_ok=True)
+                json.dump(data, open(os.path.join(OUT, kind.lower(), name, bid + ".json"), "w"), ensure_ascii=False)
+            *answers, aside = history(bid, concepts(texts, mark_spine, section, "1284")[1], section)
+            reads += answers
+            open(os.path.join(OUT, f"aside-{name}.sql"), "w").write(aside)
         # Read the whole book, slowly enough to count, a day ago and a week ago.
         for s, text in enumerate(texts):
             for ago in (86_400, 7 * 86_400):
