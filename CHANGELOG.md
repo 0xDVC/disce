@@ -18,6 +18,7 @@ Unreleased to the version and date, and copy that section into the update's note
   ("Comes back in…") without saying what it says.
 - Read It Again: missing two questions in a row in a chapter sends you back to the book with the questions you
   missed. Once you've reread their passages, the page's foot offers them again, and the rest of the chapter opens.
+  Answer them in another window first and the offer goes away when you come back to the book.
 - Show Me, in any book: turn it on in Settings (⌘,), and as you read, Disce writes a figure you can
   work for the mechanism each section is about, about a quarter of an hour of reading ahead of you and pitched at
   how your answers have gone.

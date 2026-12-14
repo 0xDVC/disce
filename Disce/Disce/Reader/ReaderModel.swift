@@ -1314,6 +1314,8 @@ final class ReaderModel {
             if !opened { opened = true; lookBack(); logEvent(.opened) }
             windowActive = true
             moved()
+            // Back from another window, where he may have answered what the page's foot offers.
+            if invite?.again == true { offerAgain() }
             presence = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
                     let idle = Self.sinceInput
@@ -1383,19 +1385,28 @@ final class ReaderModel {
     }
 
     /// A chapter here was set aside, and real reading since has passed over passages he missed there: the page's foot
-    /// offers to ask those questions again. Put off, they come first in his next practice.
+    /// offers to ask those questions again. Put off, they come first in his next practice. An offer showing stays
+    /// until he takes it or puts it off, unless he answers some of its questions elsewhere first: then it narrows to
+    /// those left, or goes once none are.
     private func offerAgain() {
-        guard !practicing, invite?.again != true, Date.now.timeIntervalSince(lastCheck) >= Self.checkGap else { return }
+        guard !practicing else { return }
+        let showing = invite?.again == true
+        guard showing || Date.now.timeIntervalSince(lastCheck) >= Self.checkGap else { return }
         // Read again only when an answer or a chapter set aside has been logged since, here or in another window.
         // A read the log couldn't finish, or that it changed during, leaves it nil, and the next turn tries again.
-        if rereads?.practiced != log.practiced { rereads = EventLog.Rereads(log, book: record.id, pdf: pdf != nil) }
-        guard let rereads, !rereads.asides.isEmpty else { return }
+        let stale = rereads?.practiced != log.practiced
+        guard stale || !showing else { return }
+        if stale { rereads = EventLog.Rereads(log, book: record.id, pdf: pdf != nil) }
+        // Not known until a load works: an offer showing stays as it is, and none is made.
+        guard let rereads else { return }
         // The spell under way counts too: the questions come once he has read past the passage, not when he stops.
         var current: Reading.Spell?
         if let s = clock.spell, let from = spellFrom, let to = spellTo { current = spell(from, to, s) }
-        let due = rereads.due(current)
-        guard let from = due.first, let to = due.last else { return }
-        withAnimation(.smooth(duration: 0.3)) { invite = Practice.Stretch(from: from, to: to, pdf: pdf != nil, again: true) }
+        let due = rereads.asides.isEmpty ? [] : rereads.due(current)
+        let offer = due.first.flatMap { from in due.last.map { Practice.Stretch(from: from, to: $0, pdf: pdf != nil, again: true) } }
+        // Nothing due leaves a section's check that is showing alone; it takes away only an offer of this kind.
+        guard offer != invite, offer != nil || showing else { return }
+        withAnimation(.smooth(duration: offer == nil ? 0.25 : 0.3)) { invite = offer }
     }
 
     /// Back after a day away, partway through a section: one question on what he read last, before reading on.
