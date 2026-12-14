@@ -287,3 +287,187 @@ struct AfterHelpTests {
         #expect(a.misses.map(\.way) == [.explained, .reasoned, .read, .read, .skipped])
     }
 }
+
+/// The event log, read for practice.
+struct PracticeLogTests {
+    /// A log in a file of its own, removed after the test.
+    private func withLog(_ body: (EventLog) throws -> Void) rethrows {
+        let url = FileManager.default.temporaryDirectory.appending(path: "events-\(UUID()).sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try body(EventLog(at: url))
+    }
+
+    private func aside(_ log: EventLog, _ book: String = "b", at: Date, missed: [String: [Int]]) {
+        log.add(.setAside, book: book, at: nil, ref: "\(book)/Stocks", data: ["title": "Stocks", "missed": missed], time: at)
+    }
+
+    private func answer(_ log: EventLog, _ card: String, _ book: String = "b", at: Date, _ r: Rating = .partly) {
+        log.add(.answered, book: book, at: nil, ref: card, seconds: 20, data: ["rating": r.rawValue], time: at)
+    }
+
+    private func read(_ log: EventLog, _ book: String = "b", from: Position, to: Position, seconds: Double, at: Date) {
+        log.add(.read, book: book, at: from, seconds: seconds, data: ["to": [to.spine, to.offset]], time: at)
+    }
+
+    @Test func `the log gives back only the kinds asked for, in the order they came, and a book's asides alone`() {
+        withLog { log in
+            let p = Position(spine: 2, offset: 0)
+            read(log, from: p, to: p, seconds: 60, at: t0)
+            log.add(.highlighted, book: "b", at: p, ref: "H1", time: t0 + 1)
+            log.add(.finishedSection, book: "b", at: p, data: ["entry": 3], time: t0 + 2)
+            log.add(.recalled, book: "b", at: p, data: ["entry": 1], time: t0 + 3)
+            read(log, "c", from: p, to: p, seconds: 60, at: t0 + 4)
+            aside(log, at: t0 + 5, missed: ["q1": [2, 0]])
+            aside(log, "c", at: t0 + 6, missed: ["q2": [2, 0]])
+            #expect(log.events(book: "b").map(\.kind) == ["read", "highlighted", "finishedSection", "recalled", "setAside"])
+            #expect(log.events(book: "b", kinds: [.recalled, .finishedSection]).map(\.kind) == ["finishedSection", "recalled"])
+            #expect(log.reads(book: "b").count == 1)
+            #expect(log.asides(book: "b").map(\.missed.keys.first) == ["q1"])
+            #expect(log.asides().map(\.book) == ["b", "c"])
+        }
+    }
+
+    @Test func `logging an answer or a chapter set aside marks what was read about practice out of date, and reading doesn't`() {
+        withLog { log in
+            let p = Position(spine: 0, offset: 0)
+            #expect(log.answers().isEmpty)
+            read(log, from: p, to: p, seconds: 60, at: t0)
+            #expect(log.practiced == 0)
+            answer(log, "q1", at: t0 + 1)
+            #expect(log.practiced == 1)
+            #expect(log.answers().map(\.card) == ["q1"])
+            aside(log, at: t0 + 2, missed: ["q1": [0, 0]])
+            #expect(log.practiced == 2)
+            answer(log, "q2", at: t0 + 3)
+            #expect(log.answers().map(\.card) == ["q1", "q2"])
+        }
+    }
+
+    @Test func `what another connection writes to the log marks what was read about practice out of date too`() {
+        let url = FileManager.default.temporaryDirectory.appending(path: "events-\(UUID()).sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let log = EventLog(at: url), other = EventLog(at: url)
+        #expect(log.answers().isEmpty)
+        let before = log.practiced
+        answer(other, "q1", at: t0)
+        #expect(log.practiced != before)
+        #expect(log.answers().map(\.card) == ["q1"])
+        // Its own writes don't count twice, and nothing written leaves it as it was.
+        let now = log.practiced
+        #expect(log.practiced == now)
+        read(log, from: Position(spine: 0, offset: 0), to: Position(spine: 0, offset: 0), seconds: 60, at: t0 + 1)
+        #expect(log.practiced == now)
+    }
+
+    @Test func `an event the log couldn't take is reported lost`() {
+        let log = EventLog(at: FileManager.default.temporaryDirectory.appending(path: "missing-\(UUID())/events.sqlite"))
+        #expect(!log.add(.read, book: "b", at: nil, seconds: 60))
+        withLog { log in #expect(log.add(.read, book: "b", at: nil, seconds: 60)) }
+    }
+
+    @Test func `a chapter set aside is kept only while it has questions not asked again, with the passages reread`() throws {
+        try withLog { log in
+            let p = { (s: Int, o: Int) in Position(spine: s, offset: o) }
+            read(log, from: p(2, 0), to: p(2, 10_000), seconds: 600, at: t0 - 600)
+            answer(log, "q1", at: t0 - 1, .missed)
+            aside(log, at: t0, missed: ["q1": [2, 1_000], "q2": [2, 9_000]])
+            read(log, from: p(2, 500), to: p(2, 2_000), seconds: 120, at: t0 + 60)
+            var r = try #require(EventLog.Rereads(log, book: "b", pdf: false))
+            // The miss that set it aside isn't asking again; the reading before it doesn't count.
+            #expect(r.asides.map { Set($0.missed.keys) } == [["q1", "q2"]])
+            #expect(r.reread == [["q1"]])
+            #expect(r.due(nil) == [p(2, 1_000)])
+            // Pages turned faster than anyone reads, or read before the chapter was set aside, pass over nothing.
+            r.read(Reading.Spell(from: p(2, 8_000), to: p(2, 9_500), seconds: 5, at: t0 + 200))
+            r.read(Reading.Spell(from: p(2, 8_000), to: p(2, 9_500), seconds: 120, at: t0 - 100))
+            #expect(r.due(nil) == [p(2, 1_000)])
+            // Reading on, logged or still under way, passes over the second passage.
+            let on = Reading.Spell(from: p(2, 8_000), to: p(2, 9_500), seconds: 120, at: t0 + 300)
+            #expect(r.due(on) == [p(2, 1_000), p(2, 9_000)])
+            r.read(on)
+            #expect(r.due(nil) == [p(2, 1_000), p(2, 9_000)])
+            // Asked again: the first is done with, and once both are, so is the chapter.
+            answer(log, "q1", at: t0 + 400)
+            #expect(r.practiced != log.practiced)
+            r = try #require(EventLog.Rereads(log, book: "b", pdf: false))
+            #expect(r.asides.map { Set($0.missed.keys) } == [["q2"]])
+            #expect(r.due(on) == [p(2, 9_000)])
+            answer(log, "q2", at: t0 + 500)
+            r = try #require(EventLog.Rereads(log, book: "b", pdf: false))
+            #expect(r.asides.isEmpty && r.reread.isEmpty)
+            r.read(on)
+            #expect(r.due(on).isEmpty)
+        }
+    }
+
+    @Test func `what is kept in memory finds the same passages due as reading the whole log does`() throws {
+        try withLog { log in
+            let p = { (s: Int, o: Int) in Position(spine: s, offset: o) }
+            aside(log, at: t0, missed: ["q1": [2, 1_000], "q2": [3, 0]])
+            aside(log, at: t0 + day, missed: ["q3": [5, 4_000]])
+            answer(log, "q2", at: t0 + 10)
+            var r = try #require(EventLog.Rereads(log, book: "b", pdf: false))
+            for (i, s) in [(p(2, 0), p(2, 3_000)), (p(3, 0), p(3, 500)), (p(5, 3_000), p(5, 5_000))].enumerated() {
+                let at = t0 + day * Double(i) + 60
+                read(log, from: s.0, to: s.1, seconds: 120, at: at)
+                r.read(Reading.Spell(from: s.0, to: s.1, seconds: 120, at: at))
+            }
+            let spells = log.reads(book: "b"), answers = log.answers()
+            let whole = log.asides(book: "b").flatMap { $0.again($0.since(spells, pdf: false), answers: answers).values }
+                .sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+            #expect(whole == [p(2, 1_000), p(5, 4_000)])
+            #expect(r.due(nil) == whole)
+            try #expect(#require(EventLog.Rereads(log, book: "b", pdf: false)).due(nil) == whole)
+        }
+    }
+
+    @Test func `answers from before another connection's write are never set beside reading from after it`() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "events-\(UUID()).sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let log = EventLog(at: url), other = EventLog(at: url)
+        let p = Position(spine: 2, offset: 1_000)
+        aside(log, at: t0, missed: ["q1": [2, 1_000]])
+        // The reread and its answer arrive together while the chapter is being read back.
+        let loaded = EventLog.Rereads(log, book: "b", pdf: false) {
+            read(other, from: Position(spine: 2, offset: 500), to: Position(spine: 2, offset: 2_000), seconds: 120, at: t0 + 60)
+            answer(other, "q1", at: t0 + 120)
+        }
+        #expect(loaded == nil)
+        let r = try #require(EventLog.Rereads(log, book: "b", pdf: false))
+        #expect(r.asides.isEmpty && r.due(Reading.Spell(from: p, to: p, seconds: 120, at: t0 + 200)).isEmpty)
+    }
+
+    @Test func `when the log can't say whether another connection wrote, nothing kept is trusted`() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "events-\(UUID()).sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let log = EventLog(at: url), other = EventLog(at: url)
+        aside(log, at: t0, missed: ["q1": [2, 1_000]])
+        read(log, from: Position(spine: 2, offset: 500), to: Position(spine: 2, offset: 2_000), seconds: 120, at: t0 + 60)
+        for i in 0..<40 { answer(log, "a\(i)", at: t0 + 100 + Double(i)) }
+        let r = try #require(EventLog.Rereads(log, book: "b", pdf: false))
+        #expect(r.due(nil) == [Position(spine: 2, offset: 1_000)])
+        #expect(log.answers().count == 40)
+        answer(other, "q1", at: t0 + 200)
+        log.interrupt(true)
+        #expect(log.practiced != r.practiced)
+        #expect(EventLog.Rereads(log, book: "b", pdf: false) == nil)
+        #expect(log.answers().isEmpty)
+        log.interrupt(false)
+        #expect(log.answers().count == 41)
+        #expect(try #require(EventLog.Rereads(log, book: "b", pdf: false)).asides.isEmpty)
+    }
+
+    @Test func `a read the log couldn't finish is never kept as the whole of it`() throws {
+        try withLog { log in
+            for c in 0..<10 { aside(log, at: t0 + Double(c), missed: ["q\(c)": [c, 0]]) }
+            for i in 0..<40 { answer(log, "a\(i)", at: t0 + 100 + Double(i)) }
+            log.interrupt(true)
+            #expect(log.answers().isEmpty)
+            #expect(EventLog.Rereads(log, book: "b", pdf: false) == nil)
+            log.interrupt(false)
+            // Nothing new was logged, yet the next reads give everything.
+            #expect(log.answers().count == 40)
+            try #expect(#require(EventLog.Rereads(log, book: "b", pdf: false)).asides.count == 10)
+        }
+    }
+}

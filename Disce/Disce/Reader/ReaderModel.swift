@@ -773,7 +773,7 @@ final class ReaderModel {
         guard FigureWriter.on, currentEntry != figureEntry, let files = aheadFiles() else { return }
         figureEntry = currentEntry
         let pdf = self.pdf != nil, place = (spine, pdf ? 0 : offset), make = chunks(files)
-        let picks = log.events(book: record.id).filter { $0.kind == EventLog.Kind.figured.rawValue }.compactMap { e -> Bool? in
+        let picks = log.events(book: record.id, kinds: [.figured]).compactMap { e -> Bool? in
             let d = e.data.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
             return d?["first"] as? Bool == true ? d?["right"] as? Bool : nil
         }
@@ -1292,7 +1292,10 @@ final class ReaderModel {
         if Reading.read(spell, pdf: pdf != nil) { stretchSeconds += s.seconds }
         var data: [String: Any] = ["to": [to.spine, to.offset]]
         if let chars = spell.chars { data["chars"] = chars }
-        log.add(.read, book: record.id, at: from, seconds: s.seconds.rounded(), data: data, time: s.start)
+        // Kept only once it's in the log, and as the log now gives it back, so what's kept and what's reloaded agree.
+        if log.add(.read, book: record.id, at: from, seconds: s.seconds.rounded(), data: data, time: s.start) {
+            rereads?.read(Reading.Spell(from: from, to: to, seconds: s.seconds.rounded(), at: s.start, chars: spell.chars))
+        }
         offerAgain()
     }
 
@@ -1311,6 +1314,8 @@ final class ReaderModel {
             if !opened { opened = true; lookBack(); logEvent(.opened) }
             windowActive = true
             moved()
+            // Back from another window, where he may have answered what the page's foot offers.
+            if invite?.again == true { offerAgain() }
             presence = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
                     let idle = Self.sinceInput
@@ -1364,6 +1369,9 @@ final class ReaderModel {
     @ObservationIgnored private var stretchFrom: Position?
     @ObservationIgnored private var stretchSeconds: TimeInterval = 0
     @ObservationIgnored private var lastCheck = Date.distantPast
+    /// The chapters set aside here with questions still to ask again, and which he has reread: read from the log
+    /// once, then kept up as he reads, so turning a page reads no events.
+    @ObservationIgnored private var rereads: EventLog.Rereads?
     /// A stretch just read that has ideas to ask about: a quiet invitation at the page's foot.
     private(set) var invite: Practice.Stretch?
     /// The stretch practice is open on; nil for the day's practice.
@@ -1377,26 +1385,33 @@ final class ReaderModel {
     }
 
     /// A chapter here was set aside, and real reading since has passed over passages he missed there: the page's foot
-    /// offers to ask those questions again. Put off, they come first in his next practice.
+    /// offers to ask those questions again. Put off, they come first in his next practice. An offer showing stays
+    /// until he takes it or puts it off, unless he answers some of its questions elsewhere first: then it narrows to
+    /// those left, or goes once none are.
     private func offerAgain() {
-        guard !practicing, invite?.again != true, Date.now.timeIntervalSince(lastCheck) >= Self.checkGap else { return }
-        let asides = log.asides(book: record.id)
-        guard !asides.isEmpty else { return }
+        guard !practicing else { return }
+        let showing = invite?.again == true
+        guard showing || Date.now.timeIntervalSince(lastCheck) >= Self.checkGap else { return }
+        // Read again only when an answer or a chapter set aside has been logged since, here or in another window.
+        // A read the log couldn't finish, or that it changed during, leaves it nil, and the next turn tries again.
+        let stale = rereads?.practiced != log.practiced
+        guard stale || !showing else { return }
+        if stale { rereads = EventLog.Rereads(log, book: record.id, pdf: pdf != nil) }
+        // Not known until a load works: an offer showing stays as it is, and none is made.
+        guard let rereads else { return }
         // The spell under way counts too: the questions come once he has read past the passage, not when he stops.
-        var spells = log.reads(book: record.id)
-        if let s = clock.spell, let from = spellFrom, let to = spellTo { spells.append(spell(from, to, s)) }
-        let answers = log.answers()
-        let due = asides.flatMap { $0.again($0.since(spells, pdf: pdf != nil), answers: answers).values }
-            .sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
-        guard let from = due.first, let to = due.last else { return }
-        withAnimation(.smooth(duration: 0.3)) { invite = Practice.Stretch(from: from, to: to, pdf: pdf != nil, again: true) }
+        var current: Reading.Spell?
+        if let s = clock.spell, let from = spellFrom, let to = spellTo { current = spell(from, to, s) }
+        let due = rereads.asides.isEmpty ? [] : rereads.due(current)
+        let offer = due.first.flatMap { from in due.last.map { Practice.Stretch(from: from, to: $0, pdf: pdf != nil, again: true) } }
+        // Nothing due leaves a section's check that is showing alone; it takes away only an offer of this kind.
+        guard offer != invite, offer != nil || showing else { return }
+        withAnimation(.smooth(duration: offer == nil ? 0.25 : 0.3)) { invite = offer }
     }
 
     /// Back after a day away, partway through a section: one question on what he read last, before reading on.
     private func lookBack() {
-        guard let last = log.reads(book: record.id).last,
-              let at = log.events(book: record.id).last(where: { $0.kind == EventLog.Kind.read.rawValue })?.at,
-              Date.now.timeIntervalSince(at) >= 86_400 else { return }
+        guard let last = log.reads(book: record.id).last, Date.now.timeIntervalSince(last.at) >= 86_400 else { return }
         offer(Practice.Stretch(from: last.from, to: last.to, pdf: pdf != nil, latest: true))
     }
 
@@ -1453,7 +1468,7 @@ final class ReaderModel {
     func dueCheck() -> ChapterCheck? {
         let concepts = ConceptWriter.concepts(ConceptWriter.shared.folder, book: record.id)
         let read = Reading(log.reads(book: record.id), pdf: pdf != nil)
-        let events = log.events(book: record.id)
+        let events = log.events(book: record.id, kinds: [.recalled, .finishedSection])
         func entry(_ e: EventLog.Event) -> Int? {
             guard let d = e.data?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
             return o["entry"] as? Int
