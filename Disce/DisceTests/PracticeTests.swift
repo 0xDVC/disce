@@ -365,6 +365,33 @@ struct PracticeLogTests {
         withLog { log in #expect(log.add(.read, book: "b", at: nil, seconds: 60)) }
     }
 
+    @Test func `a log from before card ids carried their book is renamed to match the cards, once`() {
+        let url = FileManager.default.temporaryDirectory.appending(path: "events-\(UUID()).sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let highlight = UUID().uuidString
+        let old = EventLog(at: url)
+        answer(old, "concept:2:100", at: t0)
+        answer(old, "box:3:0", "c", at: t0 + 1)
+        answer(old, highlight, at: t0 + 2)
+        old.add(.tutored, book: "b", at: nil, ref: "concept:2:100", time: t0 + 3)
+        aside(old, at: t0 + 4, missed: ["concept:2:100": [2, 100], highlight: [2, 400]])
+        // The ids the cards carry now: two books with an idea at the same place no longer share one.
+        let concept = Concept(name: "n", quote: "q", question: "?", spine: 2, offset: 100, passage: "p", section: "s", page: nil)
+        let box = BoxedIdea(spine: 3, offset: 0, text: "t", lead: nil, section: "s", page: nil)
+        let boxes = ["b", "c"].map { Deck.cards(book: $0, boxes: [box], highlights: [], chapter: { _ in "" })[0].id }
+        #expect(boxes[0] != boxes[1])
+        // Opened again, and again: the second finds nothing left to rename.
+        for _ in 0..<2 {
+            let log = EventLog(at: url)
+            #expect(log.answers().map(\.card) == [concept.card(book: "b").id, boxes[1], highlight])
+            #expect(log.tutored(book: "b").map(\.card) == [concept.card(book: "b").id])
+            let a = log.asides(book: "b")
+            #expect(a.map(\.title) == ["Stocks"])
+            #expect(a.first?.missed == [concept.card(book: "b").id: Position(spine: 2, offset: 100),
+                                        highlight: Position(spine: 2, offset: 400)])
+        }
+    }
+
     @Test func `a chapter set aside is kept only while it has questions not asked again, with the passages reread`() throws {
         try withLog { log in
             let p = { (s: Int, o: Int) in Position(spine: s, offset: o) }

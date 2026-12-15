@@ -76,6 +76,18 @@ final class EventLog {
             CREATE INDEX IF NOT EXISTS event_book_kind ON event (book, kind, at);
             CREATE INDEX IF NOT EXISTS event_kind ON event (kind, at);
             """, nil, nil, nil)
+        // A concept or boxed idea is named by its place, which two books can share, so its card's id has carried its
+        // book since 15 December. A log from before has its answers, tutoring and chapters set aside renamed to match;
+        // run again, this finds nothing left to rename.
+        sqlite3_exec(db, """
+            UPDATE event SET ref = book || '/' || ref
+                WHERE kind IN ('answered', 'tutored') AND (ref LIKE 'concept:%' OR ref LIKE 'box:%');
+            UPDATE event SET data = json_set(data, '$.missed', json((SELECT json_group_object(
+                    CASE WHEN key LIKE 'concept:%' OR key LIKE 'box:%' THEN event.book || '/' || key ELSE key END, json(value))
+                    FROM json_each(event.data, '$.missed'))))
+                WHERE kind = 'setAside'
+                  AND EXISTS (SELECT 1 FROM json_each(event.data, '$.missed') WHERE key LIKE 'concept:%' OR key LIKE 'box:%');
+            """, nil, nil, nil)
         seen = dataVersion
     }
 

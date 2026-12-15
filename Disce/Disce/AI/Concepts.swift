@@ -20,7 +20,7 @@ nonisolated struct Concept: Codable, Hashable, Sendable {
     var mechanism: Bool? = nil
 
     func card(book: String) -> Card {
-        Card(id: "concept:\(spine):\(offset)", book: book, source: .concept,
+        Card(id: "\(book)/concept:\(spine):\(offset)", book: book, source: .concept,
              context: [section, page.map { "page \($0)" }].compactMap { $0 }.joined(separator: " \u{00B7} "),
              cue: question, prompt: "In your own words",
              answer: passage, lead: nil, note: nil, spine: spine, offset: offset, concept: name, mechanism: mechanism ?? true)

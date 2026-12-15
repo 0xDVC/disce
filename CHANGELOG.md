@@ -106,6 +106,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - Turning a page no longer slows down the longer you use Disce. Once a chapter in a book had been set aside for
   Read It Again, every page turn there read back all your reading of the book and every practice answer you'd
   given, from then on. Disce now keeps what Read It Again needs as you read, and checks it without going back.
+- Two books with a question at the same place no longer share how well you know it. Answering one counted for the
+  other, and could take a question you'd missed off the list to ask again.
 - Picking a quick model on OpenRouter that thinks at length, such as Gemini 4 Neon, no longer leaves practice
   without a tutor. Its thinking used up the room for each reply, so grades came back cut off and you only got the
   book's words. Disce now asks such a model to think briefly while you wait. A model picked earlier is set right

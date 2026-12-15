@@ -7,7 +7,8 @@ nonisolated struct Card: Identifiable, Hashable, Sendable {
     /// A concept is an idea a model found in the book a chapter ahead, asked as a cold question.
     enum Source: Hashable, Sendable { case box, highlight(Meaning), concept }
 
-    /// Stable across launches: \u{201C}box:spine:offset\u{201D}, \u{201C}concept:spine:offset\u{201D}, or the highlight's id.
+    /// Stable across launches, and unique in the library: \u{201C}book/box:spine:offset\u{201D},
+    /// \u{201C}book/concept:spine:offset\u{201D}, or the highlight's id. A place alone can be in two books.
     let id: String
     let book: String
     let source: Source
@@ -53,7 +54,7 @@ nonisolated enum Deck {
     /// The cards in one book, in reading order.
     static func cards(book: String, boxes: [BoxedIdea], highlights: [Highlight], chapter: (Highlight) -> String) -> [Card] {
         let fromBoxes = boxes.map { b in
-            Card(id: "box:\(b.spine):\(b.offset)", book: book, source: .box,
+            Card(id: "\(book)/box:\(b.spine):\(b.offset)", book: book, source: .box,
                  context: [b.section, b.page.map { "page \($0)" }].compactMap { $0 }.joined(separator: " \u{00B7} "),
                  cue: "\u{201C}\(b.text)\u{201D}", prompt: Self.why,
                  answer: b.text, lead: b.lead, note: nil, spine: b.spine, offset: b.offset)
