@@ -109,6 +109,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - The end of practice gives a best day of two hours or more in hours, such as "14 h", not "840 min".
 
 ### Fixed
+- A note opens ready to type: the cursor waits at the end of what you've written, as in Books. Typing used to
+  reach the page instead, where it could turn to another chapter.
 - Turning a page no longer slows down the longer you use Disce. Once a chapter in a book had been set aside for
   Read It Again, every page turn there read back all your reading of the book and every practice answer you'd
   given, from then on. Disce now keeps what Read It Again needs as you read, and checks it without going back.

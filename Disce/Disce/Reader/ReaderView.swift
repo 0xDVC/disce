@@ -1036,6 +1036,7 @@ struct NoteCard: View {
     let room: CGFloat
     @State private var note = ""
     @FocusState private var editing: Bool
+    @State private var placed = false
     @Namespace private var swatches
 
     /// Note lines that fit beside the passage: the rest of the card (four lines of passage at most, the colours, the
@@ -1056,6 +1057,13 @@ struct NoteCard: View {
                 TextField(mark.meaning.prompt, text: $note, axis: .vertical)
                     .textFieldStyle(.plain).font(.system(size: 13)).lineLimit(1...lines)
                     .focused($editing)
+                    // Given focus, a field selects all it holds, and typing would replace the note: the first time,
+                    // the cursor goes to its end instead. Later a click puts it where he clicks.
+                    .onChange(of: editing) {
+                        guard editing, !placed else { return }
+                        placed = true
+                        DispatchQueue.main.async { (NSApp.keyWindow?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil) }
+                    }
                     .onChange(of: note) { model.setNote(mark.id, note) }
                     .onSubmit { model.openMark = nil }
             }
@@ -1100,7 +1108,11 @@ struct NoteCard: View {
         .background(model.paper.opacity(0.9), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: .black.opacity(0.12), radius: 20, y: 10)
-        .onAppear { note = mark.note }
+        .onAppear {
+            note = mark.note
+            // The cursor waits in the note, as in Books, so typing adds to it instead of reaching the page.
+            DispatchQueue.main.async { editing = true }
+        }
         .onExitCommand { model.openMark = nil }
     }
 }
