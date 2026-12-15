@@ -107,6 +107,8 @@ Unreleased to the version and date, and copy that section into the update's note
   given, from then on. Disce now keeps what Read It Again needs as you read, and checks it without going back.
 - "Answer what you missed" at the page's foot always opens on the questions it offers. Reread a passage, page on
   quickly, then take the offer, and practice used to count the whole stretch as skimmed and send you back again.
+- A question asked again after rereading no longer sends you back to the book a second time when Disce can't read
+  your answers, with no key, offline, or with a key out of credit, and you miss it twice in one practice.
 - Two books with a question at the same place no longer share how well you know it. Answering one counted for the
   other, and could take a question you'd missed off the list to ask again.
 - Picking a quick model on OpenRouter that thinks at length, such as Gemini 4 Neon, no longer leaves practice

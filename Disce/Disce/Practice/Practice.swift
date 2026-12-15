@@ -207,8 +207,9 @@ final class Practice {
         done += 1
         if case .model(let v, _, _)? = graded, v.showed == .terms { rightCold += 1 }
         let missedCold: Bool = if case .model(let v, _, _)? = graded { v.showed == .missing } else { r == .missed }
-        // A question asked again after rereading never sends him back a second time.
-        let counts = missedCold && retests.remove(c.id) == nil
+        // A question asked again after rereading never sends him back a second time, nor when a miss without the tutor
+        // brings it back later in the session. Modeled in tla/Retests.tla.
+        let counts = missedCold && !retests.contains(c.id)
         missesInRow = counts ? missesInRow + 1 : 0
         missedRow = counts ? missedRow + [c] : []
         // Two cold misses from one chapter in a run of misses: he doesn't have it yet, and more questions there would

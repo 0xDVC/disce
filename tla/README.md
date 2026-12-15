@@ -7,6 +7,7 @@ the code they describe, and change the model with it.
 | Model | Code | What must hold |
 | --- | --- | --- |
 | `ReadAgainOffer` | `ReaderModel.offerAgain()` and the steps that call it | An offer at the page's foot rests on reading already in the log, taking it opens practice on its question, and it stays until he takes it, puts it off, or opens practice. |
+| `Retests` | `Practice.reload` and `Practice.answer` | Questions asked again after rereading never send him back to the book a second time, with or without a model to grade them. |
 
 ## Running them
 
@@ -15,6 +16,7 @@ TLC needs Java 11 or newer and `tla2tools.jar` from
 
 ```sh
 java -cp tla2tools.jar tlc2.TLC -metadir /tmp/tlc -config ReadAgainOffer.cfg ReadAgainOffer.tla
+java -cp tla2tools.jar tlc2.TLC -metadir /tmp/tlc -config Retests.cfg Retests.tla
 ```
 
 Each should end with "Model checking completed. No error has been found." A broken rule prints its name and the
