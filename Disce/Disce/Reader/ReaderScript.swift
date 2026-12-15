@@ -1,6 +1,6 @@
 /// Injected into every book page. It lays the chapter out (pages with CSS columns, or one long scroll), keeps the
-/// reader's place as a character offset across font, size, layout and window changes, draws highlights with the
-/// CSS Custom Highlight API (never touching the book's own markup), and reports to Swift through `disce` messages.
+/// reader's place as a character offset across font, size, layout and window changes, draws highlights in a layer of
+/// its own over the page (never touching the book's own markup), and reports to Swift through `disce` messages.
 nonisolated let readerScript = #"""
 (() => {
 if (window.disce) return;
@@ -11,7 +11,8 @@ const css = document.createElementNS('http://www.w3.org/1999/xhtml', 'style');
 (document.head || root).appendChild(css);
 const GAP = 64;
 let S = {layout: 'two', size: 17, serif: true, lh: 1.45, bg: '#fff', fg: '#111', link: '#c64f3c', sel: 'rgba(10,132,255,.26)',
-  marks: {key: '#ffdc00', question: '#8db9ff', example: '#83df76', disagree: '#ff94b4'}};
+  marks: {key: '#ffdc00', question: '#8db9ff', example: '#83df76', disagree: '#ff94b4'},
+  dots: {key: '#efd039', question: '#95b9ff', example: '#99dc82', disagree: '#ff9bb4'}};
 let page = 0, pages = 1, started = false, lastOffset = 0, pin = null;
 let anchorOffs = [], breaks = [], hlRanges = [];
 let anim = 0, sx = 0, raw = 0, vel = 0, told = -1;
@@ -46,10 +47,16 @@ function sheet() {
   img,svg,video{max-width:100%!important;height:auto;max-height:${paged() ? 'calc(100vh - 2em)' : '80vh'}!important;object-fit:contain;break-inside:avoid}
   figure,table{break-inside:avoid}
   ::selection{background:${S.sel}}
+  .disce-bands,.disce-notes{position:absolute!important;left:0;top:0;width:0;height:0;margin:0;padding:0;pointer-events:none}
+  .disce-bands{z-index:-1}
+  .disce-bands>div{position:absolute!important;margin:0;padding:0;border-radius:3px}
   ::highlight(hl-key){background-color:${S.marks.key}}
   ::highlight(hl-question){background-color:${S.marks.question}}
   ::highlight(hl-example){background-color:${S.marks.example}}
   ::highlight(hl-disagree){background-color:${S.marks.disagree}}
+  .disce-note{all:unset;position:absolute!important;box-sizing:border-box;display:grid;place-items:center;width:15px;height:15px;
+    border-radius:50%;pointer-events:auto;cursor:default;box-shadow:0 0 0 1.5px ${S.bg},0 1px 3px rgba(0,0,0,.25)}
+  .disce-note::after{content:'';width:5px;height:5px;border-radius:1.5px;background:#fff}
   ::highlight(hl-find){background-color:rgba(255,149,0,.38)}
   html.paged{height:100vh!important;overflow:hidden!important}
   html.paged body{height:100vh!important;overflow:visible!important;box-sizing:border-box;padding:0!important;
@@ -133,9 +140,13 @@ function firstHidden(from) {
   return t;
 }
 
+/* The page and its highlights move as one. */
+function place(transform, transition) {
+  for (const e of [document.body, bands, notes]) { e.style.transition = transition; e.style.transform = transform; }
+}
 function measure() {
-  if (!paged()) { pages = 1; document.body.style.transform = ''; return; }
-  const b = document.body; b.style.transition = 'none'; b.style.transform = 'none';
+  if (!paged()) { pages = 1; place('', ''); return; }
+  place('none', 'none'); const b = document.body;
   const r = document.createRange(); r.selectNodeContents(b);
   let right = b.scrollWidth;
   for (const q of r.getClientRects()) right = Math.max(right, q.right);
@@ -145,13 +156,11 @@ function show(animate) {
   if (!paged()) return;
   page = Math.max(0, Math.min(pages - 1, page));
   cancelAnimationFrame(anim); anim = 0; sx = 0; told = -1;
-  const b = document.body;
-  b.style.transition = animate ? 'transform 200ms cubic-bezier(.23,1,.32,1)' : 'none';
-  b.style.transform = `translateX(${-page * step()}px)`;
+  place(`translateX(${-page * step()}px)`, animate ? 'transform 200ms cubic-bezier(.23,1,.32,1)' : 'none');
 }
 function apply() {
   root.classList.toggle('paged', paged()); root.classList.toggle('scroll', !paged());
-  sheet(); measure(); show(false);
+  sheet(); measure(); show(false); drawBands();
 }
 function scrollPage(y) { window.scrollTo(0, y); still = window.scrollY; }
 function goRect(r) {
@@ -191,13 +200,13 @@ function report() {
   let entry = -1, best = -1;
   for (const [id, o] of anchorOffs) if (o <= off && o >= best) { entry = id; best = o; }
   if (pin !== null) entry = pin;
-  let label = null;
-  for (const [o, l] of breaks) { if (o <= off) label = l; else break; }
   const full = fullText();
-  post({type: 'place', offset: off, end: firstHidden(off), page, pages, entry, label,
+  post({type: 'place', offset: off, end: firstHidden(off), page, pages, entry, label: labelAt(off),
         quote: full.slice(off, off + QUOTE), prefix: full.slice(Math.max(0, off - CTX), off)});
 }
 function keep(fn) { const o = lastOffset; fn(); apply(); goOffset(o); report(); }
+/* The printed page a character is on, from the book's own page breaks. */
+function labelAt(o) { let label = null; for (const [b, l] of breaks) { if (b <= o) label = l; else break; } return label; }
 
 /* Reflow: the text fades out, lays out again keeping the first word, and fades back in, so lines never visibly
    reshuffle. A resize waits until the window or sidebar stops moving; quick changes in a row reflow once. */
@@ -269,19 +278,102 @@ function anchor(list, full) {
   if (fixes.length || lost.length) post({type: 'anchors', fixes, lost});
 }
 
-/* Highlights: drawn over the text with named highlight registries, one per meaning. */
+/* Highlights, as Books draws them: each line a band of its meaning's ink with rounded ends and a hairline of paper
+   between lines, and a note's marker at the start of a highlight that has one. The bands lie under the words, in a
+   layer of their own beside the book that moves with the page; laid over the words and blended, they hid them while
+   WebKit slid the page on a layer of its own. Words on a fill the book paints itself (a shaded box, a code listing)
+   would hide a band under them, so there the engine paints the ink with the words, square-cornered, as it did
+   everywhere before. */
+const bands = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
+bands.className = 'disce-bands';
+const notes = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
+notes.className = 'disce-notes';
+root.append(bands, notes);
+let marked = [];
 const reg = {};
 if (window.Highlight && CSS.highlights) for (const c of ['key', 'question', 'example', 'disagree']) { reg[c] = new Highlight(); CSS.highlights.set('hl-' + c, reg[c]); }
+/* Whether words in this element sit on a fill the book paints, which would cover a band under them. */
+function onFill(el, seen) {
+  if (seen.has(el)) return seen.get(el);
+  let fill = false;
+  for (let e = el; e && e !== document.body && !fill; e = e.parentElement) {
+    const s = getComputedStyle(e);
+    fill = !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(s.backgroundColor) || s.backgroundImage !== 'none';
+  }
+  seen.set(el, fill);
+  return fill;
+}
 function rangeFor(a, b) { const p = nodeAt(a), q = nodeEnd(b); if (!p || !q) return null; const r = document.createRange(); r.setStart(p[0], p[1]); r.setEnd(q[0], q[1]); return r; }
 function setHighlights(list) {
-  hlRanges = []; Object.values(reg).forEach(h => h.clear());
+  hlRanges = []; marked = [];
   anchor(list, fullText());
+  const pages = [];
   for (const h of list) {
     if (!spots.has(h.id)) continue;
     const [a, b] = spots.get(h.id), r = rangeFor(a, b); if (!r) continue;
-    reg[h.color] && reg[h.color].add(r); hlRanges.push([h.id, r]);
+    hlRanges.push([h.id, r]); marked.push({id: h.id, r, color: h.color, note: h.note});
+    // A highlight made before the list showed pages learns its own, from where its words start.
+    const label = h.page == null && labelAt(a);
+    if (label) pages.push([h.id, label]);
+  }
+  if (pages.length) post({type: 'pages', pages});
+  drawBands();
+}
+/* A highlight's lines: the boxes of its words, text by text (so a picture inside it gets no band), joined into one
+   per line. A line takes the height of its widest piece, so a superscript doesn't raise it, and grows into the line
+   spacing to a hairline short of the next. */
+function linesOf(m, all, spacing, fills) {
+  const r = m.r, lines = [], i = all.indexOf(r.startContainer), j = all.indexOf(r.endContainer);
+  let head = null;
+  if (i < 0 || j < 0) return {lines, head};
+  for (let k = i; k <= j; k++) {
+    const n = all[k], a = n === r.startContainer ? r.startOffset : 0, b = n === r.endContainer ? r.endOffset : n.length;
+    const el = n.parentElement;
+    if (a >= b || !el || !/\S/.test(n.data.slice(a, b))) continue;
+    const s = document.createRange(); s.setStart(n, a); s.setEnd(n, b);
+    head = head || [...s.getClientRects()].find(q => q.width >= 1);
+    if (onFill(el, fills)) { if (reg[m.color]) reg[m.color].add(s); continue; }
+    if (!spacing.has(el)) spacing.set(el, parseFloat(getComputedStyle(el).lineHeight) || 0);
+    for (const q of s.getClientRects()) {
+      if (q.width < 1 || q.height < 1) continue;
+      const pad = Math.max(0, ((spacing.get(el) || q.height) - q.height) / 2 - 0.5), last = lines[lines.length - 1];
+      if (last && Math.min(last.b, q.bottom) - Math.max(last.t, q.top) > Math.min(last.b - last.t, q.height) / 2
+          && q.left <= last.r + S.size && q.right >= last.l - S.size) {
+        last.l = Math.min(last.l, q.left); last.r = Math.max(last.r, q.right);
+        if (q.width > last.w) Object.assign(last, {t: q.top, b: q.bottom, w: q.width, pad});
+      } else lines.push({l: q.left, r: q.right, t: q.top, b: q.bottom, w: q.width, pad});
+    }
+  }
+  return {lines, head};
+}
+function drawBands() {
+  bands.textContent = ''; notes.textContent = ''; Object.values(reg).forEach(h => h.clear());
+  if (!marked.length) return;
+  const o = bands.getBoundingClientRect(), all = texts(), spacing = new Map(), fills = new Map();
+  const x = 'http://www.w3.org/1999/xhtml';
+  for (const m of marked) {
+    const {lines, head} = linesOf(m, all, spacing, fills);
+    for (const ln of lines) {
+      const d = document.createElementNS(x, 'div');
+      d.style.cssText = `left:${ln.l - o.left - 1.5}px;top:${ln.t - ln.pad - o.top}px;width:${ln.r - ln.l + 3}px;`
+        + `height:${ln.b - ln.t + 2 * ln.pad}px;background:${S.marks[m.color]}`;
+      bands.appendChild(d);
+    }
+    if (!m.note || !head) continue;
+    // Over the first line's start, a little outside it; inside it where a page's edge would cut it off.
+    const left = head.left - o.left, top = head.top - o.top;
+    const edge = paged() && ((left % step()) + step()) % step() < 12, high = paged() && head.top < 9;
+    const b = document.createElementNS(x, 'button');
+    b.className = 'disce-note'; b.dataset.id = m.id; b.title = 'Open Note'; b.setAttribute('aria-label', 'Open Note');
+    b.style.cssText = `left:${edge ? left : left - 10}px;top:${high ? top : top - 9}px;background:${S.dots[m.color]}`;
+    notes.appendChild(b);
   }
 }
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('.disce-note'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  T.reveal(b.dataset.id);
+}, true);
 /* A range's or an element's box, in the page's coordinates. */
 /* Where words sit on this page: the union of their line boxes, leaving out empty boxes and any on the pages either
    side (a triple-click's range runs on into the next page's first paragraph, laid out off screen). */
@@ -427,8 +519,7 @@ document.addEventListener('keydown', e => {
    heading for (critically damped, response 0.3 s). A swipe can catch the page mid-spring. */
 const rubber = (x, d) => (x * d * 0.55) / (d + 0.55 * Math.abs(x));
 function slide(x) {
-  sx = x; const b = document.body;
-  b.style.transition = 'none'; b.style.transform = `translateX(${-page * step() + x}px)`;
+  sx = x; place(`translateX(${-page * step() + x}px)`, 'none');
 }
 function limit(x) {
   const w = step();
@@ -535,7 +626,7 @@ function sel(fromMouse) {
   const r = s.getRangeAt(0);
   if (fromMouse) wholeWords(s, r);
   const start = offsetOf(r.startContainer, r.startOffset), end = offsetOf(r.endContainer, r.endOffset), full = fullText();
-  post({type: 'select', text: s.toString().trim(), start, end, rect: box(r),
+  post({type: 'select', text: s.toString().trim(), start, end, rect: box(r), page: labelAt(start),
         prefix: full.slice(Math.max(0, start - CTX), start), suffix: full.slice(end, end + CTX)});
 }
 /* A right click opens Disce's menu for the highlight or selection under it, and no menu anywhere else. */
@@ -573,7 +664,7 @@ document.addEventListener('mousedown', e => { dx = e.clientX; dy = e.clientY; })
 document.addEventListener('mouseup', e => {
   still = window.scrollY;
   if (e.button !== 0 || e.ctrlKey || noteLink(e.target) || (figureAt(e.target) && getSelection().isCollapsed)
-      || (e.target.closest && e.target.closest('.disce-show'))) return;
+      || (e.target.closest && e.target.closest('.disce-show, .disce-note'))) return;
   mx = e.clientX; my = e.clientY;
   const tap = e.detail === 1 && !e.shiftKey && Math.hypot(mx - dx, my - dy) < 4;
   setTimeout(() => { if (tap) getSelection().removeAllRanges(); sel(true); }, 0);

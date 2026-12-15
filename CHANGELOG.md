@@ -56,6 +56,13 @@ Unreleased to the version and date, and copy that section into the update's note
   worked through with you come back more often than ideas you only read.
 
 ### Changed
+- Highlighting looks and works more like Books. Each meaning has one soft colour in menus, notes and practice,
+  and highlights on the page have rounded lines. A highlight with a note gets a small round
+  mark where it starts, and clicking the mark opens the note. The list shows each passage as it looks on the page,
+  with its page number, its note and its meaning. The right-click menu starts with the four colours: the current one
+  is checked, and pointing at one shows its name. Edit › Highlight names each meaning, and ⌃⌘H repeats the last one
+  you used. The bar over selected words is smaller, with plain colour dots, and it no longer covers the title bar
+  above a PDF page's first line. Esc closes an open note.
 - An idea fills its chapter's bar only once you've shown it on your own on two different days, one answer after
   the other. A single right answer, often minutes after reading the passage, no longer counts. Two answers in the
   book's terms bring the new cases, and two new cases worked rightly count the idea as applied. An answer that falls

@@ -14,13 +14,15 @@ nonisolated enum Meaning: String, Codable, CaseIterable, Identifiable {
     var name: String {
         switch self { case .key: "Key Idea"; case .question: "Question"; case .example: "Example"; case .disagree: "Disagree" }
     }
-    var color: Color {
-        switch self {
-        case .key: Color(red: 1, green: 0.8, blue: 0)
-        case .question: Color(red: 0.04, green: 0.52, blue: 1)
-        case .example: Color(red: 0.2, green: 0.78, blue: 0.35)
-        case .disagree: Color(red: 1, green: 0.22, blue: 0.37)
-        }
+    /// The meaning beside the words: its dot, its bar and a note's marker. One soft ink in light and dark, Books' own
+    /// menu dots, of a family with the page's ink below; not the system's bright yellow and blue, which are for
+    /// buttons and made the list shout beside the page.
+    var hex: UInt32 {
+        switch self { case .key: 0xEFD039; case .question: 0x95B9FF; case .example: 0x99DC82; case .disagree: 0xFF9BB4 }
+    }
+    var color: Color { Color(hex: hex) }
+    var nsColor: NSColor {
+        NSColor(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
     /// The meaning on the page, after Books: a colour of its own for each page, not one colour made fainter. Light
     /// pages get the bright one and dark pages a deep one, so the words read through it on either; Books' yellow,
@@ -39,10 +41,6 @@ nonisolated enum Meaning: String, Codable, CaseIterable, Identifiable {
         let (hex, a) = ink(theme, dark: dark)
         return NSColor(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,
                        blue: CGFloat(hex & 0xFF) / 255, alpha: a)
-    }
-    /// Drawn inside its colour, so the four tell themselves apart without colour alone.
-    var symbol: String {
-        switch self { case .key: "key.fill"; case .question: "questionmark"; case .example: "list.bullet"; case .disagree: "xmark" }
     }
     /// Turns the note into a self-explanation question.
     var prompt: String {
@@ -97,6 +95,8 @@ nonisolated struct Highlight: Codable, Identifiable, Hashable {
     /// The figure a highlight of its caption stands for: in a book, the picture's path in it; in a PDF, "pdf" and the
     /// figure's area on its page. Ask shows the model the figure itself.
     var figure: String?
+    /// A book's printed page the words were on when highlighted, for the list; a PDF's comes from its page.
+    var page: String?
 
     /// Reading order: where the highlight starts in the book.
     static func inBook(_ a: Highlight, _ b: Highlight) -> Bool { (a.spine, a.start) < (b.spine, b.start) }
@@ -114,6 +114,8 @@ nonisolated struct PageSelection: Equatable {
     var suffix: String?
     /// The figure whose caption these words are, when they came from a figure's menu.
     var figure: String?
+    /// The printed page a book's words start on.
+    var page: String?
 }
 
 struct MarkRef: Identifiable, Hashable { let id: UUID }
@@ -650,7 +652,18 @@ final class ReaderModel {
             openMark = nil
             moved()
             selection = PageSelection(text: text, start: start, end: end, rect: rect(m["rect"]),
-                                      prefix: m["prefix"] as? String, suffix: m["suffix"] as? String)
+                                      prefix: m["prefix"] as? String, suffix: m["suffix"] as? String, page: m["page"] as? String)
+        case "pages":
+            // Highlights from before the list showed pages, given theirs by the page they are on.
+            guard let pairs = m["pages"] as? [[Any]] else { return }
+            var changed = false
+            for p in pairs {
+                guard let s = p.first as? String, let id = UUID(uuidString: s), let label = p.last as? String,
+                      let i = marks.firstIndex(where: { $0.id == id }), marks[i].page == nil else { continue }
+                marks[i].page = label
+                changed = true
+            }
+            if changed { saveMarks(redraw: false) }
         case "tapHighlight":
             guard let s = m["id"] as? String, let id = UUID(uuidString: s) else { return }
             selection = nil
@@ -793,9 +806,9 @@ final class ReaderModel {
     private(set) var justMarked: Meaning?
 
     /// The meaning last given, which Highlight (⌃⌘H) gives next, as Books' Highlight uses the last colour.
-    var lastMeaning: Meaning {
-        get { UserDefaults.standard.string(forKey: "lastMeaning").flatMap(Meaning.init(rawValue:)) ?? .key }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: "lastMeaning") }
+    /// Watched, so the selection bar names it and the Edit menu moves ⌃⌘H to it as soon as it changes.
+    var lastMeaning: Meaning = UserDefaults.standard.string(forKey: "lastMeaning").flatMap(Meaning.init(rawValue:)) ?? .key {
+        didSet { UserDefaults.standard.set(lastMeaning.rawValue, forKey: "lastMeaning") }
     }
 
     func mark(_ meaning: Meaning, openNote: Bool = false, ask: Bool = false) {
@@ -803,7 +816,8 @@ final class ReaderModel {
         lastMeaning = meaning
         let first = s.spine ?? spine
         var h = Highlight(spine: first, start: s.start, end: s.end, endSpine: s.endSpine == first ? nil : s.endSpine,
-                          text: s.text, meaning: meaning, prefix: s.prefix, suffix: s.suffix, figure: s.figure)
+                          text: s.text, meaning: meaning, prefix: s.prefix, suffix: s.suffix, figure: s.figure,
+                          page: pdf == nil ? s.page ?? pageLabel : nil)
         // Words that run into a highlight join it, as in Books: one highlight over both, in the meaning just
         // picked. It keeps the earliest one's identity, so its Ask conversation and practice stay with it, and
         // every note.
@@ -814,7 +828,7 @@ final class ReaderModel {
             let to = all.max { ($0.endSpine ?? $0.spine, $0.end) < ($1.endSpine ?? $1.spine, $1.end) }!
             h.id = keep.id
             h.created = keep.created
-            (h.spine, h.start, h.prefix) = (from.spine, from.start, from.prefix)
+            (h.spine, h.start, h.prefix, h.page) = (from.spine, from.start, from.prefix, from.page ?? h.page)
             (h.end, h.suffix) = (to.end, to.suffix)
             let last = to.endSpine ?? to.spine
             h.endSpine = last == h.spine ? nil : last
@@ -980,8 +994,18 @@ final class ReaderModel {
 
     func setNote(_ id: UUID, _ note: String) {
         guard let i = marks.firstIndex(where: { $0.id == id }), marks[i].note != note else { return }
+        // The page marks a highlight with a note, so it is drawn again only when the first word arrives or the last goes.
+        let marker = marks[i].note.isEmpty != note.isEmpty
         marks[i].note = note
         saveMarks(redraw: false)
+        if marker { call("highlights", marksJSON); drawPDFMarks() }
+    }
+
+    /// The page a highlight is on, as the list shows it: a PDF page's own label, or the printed page a book's words
+    /// were on, as the page's foot shows them.
+    func page(of h: Highlight) -> String? {
+        guard pdf != nil else { return h.page }
+        return pageLabels.indices.contains(h.spine) ? pageLabels[h.spine] : nil
     }
 
     func remove(_ id: UUID) {
@@ -1620,11 +1644,18 @@ final class ReaderModel {
             var drawn: [PDFAnnotation] = []
             for line in sel.selectionsByLine() {
                 for page in line.pages {
-                    let a = MarkAnnotation(bounds: line.bounds(for: page), forType: .highlight, withProperties: nil)
-                    a.color = h.meaning.inkColor(settings.theme, dark: dark)
+                    let a = MarkAnnotation(line.bounds(for: page), color: h.meaning.inkColor(settings.theme, dark: dark))
                     page.addAnnotation(a)
                     drawn.append(a)
                 }
+            }
+            // A highlight with a note is marked where it starts, over its first line's corner.
+            if !h.note.isEmpty, let first = drawn.first, let page = first.page {
+                let d: CGFloat = 11, b = first.bounds
+                let a = MarkAnnotation(CGRect(x: b.minX - d * 0.65, y: b.maxY - d * 0.4, width: d, height: d),
+                                       color: h.meaning.nsColor, marker: true)
+                page.addAnnotation(a)
+                drawn.append(a)
             }
             pdfMarks[h.id] = drawn
         }
@@ -1698,9 +1729,13 @@ final class ReaderModel {
 
     /// The highlight under a point in the PDF view, and the line of it there.
     func pdfMark(at p: NSPoint) -> (UUID, CGRect)? {
-        guard let v = pdfView, let page = v.page(for: p, nearest: false), let hit = page.annotation(at: v.convert(p, to: page)),
-              let id = pdfMarks.first(where: { $0.value.contains { $0 === hit } })?.key else { return nil }
-        return (id, pdfRect(hit))
+        guard let v = pdfView, let page = v.page(for: p, nearest: false) else { return nil }
+        // Looked up here: PDFKit doesn't find annotations it doesn't show, and it shows none of these.
+        let q = v.convert(p, to: page)
+        for (id, drawn) in pdfMarks {
+            if let hit = drawn.first(where: { $0.page === page && $0.bounds.contains(q) }) { return (id, pdfRect(hit)) }
+        }
+        return nil
     }
 
     /// The right-click menu: a highlight's (its meaning, note, Ask, Look Up, Copy, Remove) or the selected words'
@@ -1712,11 +1747,7 @@ final class ReaderModel {
             menu.addItem(MenuAction(title, symbol: symbol, on: on, run))
         }
         func meanings(_ pick: @escaping @MainActor (Meaning) -> Void, current: Meaning?) {
-            for m in Meaning.allCases {
-                let i = MenuAction(m.name, on: m == current) { pick(m) }
-                i.image = .dot(m.inkColor(settings.theme, dark: dark).withAlphaComponent(0.92))
-                menu.addItem(i)
-            }
+            menu.addItem(MeaningPalette.item(current: current, pick))
         }
         let text: String
         if let id, let h = mark(id) {
@@ -1758,11 +1789,7 @@ final class ReaderModel {
                 menu = contextMenu(mark: marks[i].id, at: c.rect) ?? menu
             } else {
                 menu.autoenablesItems = false
-                for m in Meaning.allCases {
-                    let i = MenuAction(m.name) { [self] in selection = c; mark(m) }
-                    i.image = .dot(m.inkColor(settings.theme, dark: dark).withAlphaComponent(0.92))
-                    menu.addItem(i)
-                }
+                menu.addItem(MeaningPalette.item(current: nil) { [self] m in selection = c; mark(m) })
                 menu.addItem(.separator())
                 menu.addItem(MenuAction("Add Note", symbol: "note.text") { [self] in selection = c; mark(lastMeaning, openNote: true) })
                 menu.addItem(MenuAction("Ask About Figure", symbol: "text.bubble") { [self] in selection = c; mark(.question, ask: true) })
@@ -1911,7 +1938,8 @@ final class ReaderModel {
     private var marksJSON: [[String: Any]] {
         marks.filter { $0.spine == spine }.map {
             ["id": $0.id.uuidString, "start": $0.start, "end": $0.end, "color": $0.meaning.rawValue, "text": $0.text,
-             "prefix": $0.prefix ?? NSNull(), "suffix": $0.suffix ?? NSNull()]
+             "prefix": $0.prefix ?? NSNull(), "suffix": $0.suffix ?? NSNull(), "note": !$0.note.isEmpty,
+             "page": $0.page ?? NSNull()]
         }
     }
 
@@ -1929,6 +1957,7 @@ final class ReaderModel {
                     let (hex, a) = m.ink(settings.theme, dark: dark)
                     return (m.rawValue, "rgba(\(hex >> 16 & 0xFF),\(hex >> 8 & 0xFF),\(hex & 0xFF),\(a))")
                 }),
+                "dots": Dictionary(uniqueKeysWithValues: Meaning.allCases.map { ($0.rawValue, String(format: "#%06x", $0.hex)) }),
                 // On a dark page the selection is white, as Books' is; a light page keeps the system's blue.
                 "sel": dark ? "rgba(255,255,255,.25)" : "rgba(10,132,255,.26)"]
     }
@@ -2162,12 +2191,81 @@ extension NSAppearance {
 }
 
 extension NSImage {
-    /// A meaning's colour as a small disc, for menus.
-    static func dot(_ color: NSColor) -> NSImage {
-        NSImage(size: NSSize(width: 15, height: 15), flipped: false) { r in
-            color.setFill()
-            NSBezierPath(ovalIn: r.insetBy(dx: 0.5, dy: 0.5)).fill()
+    /// A meaning's ink as a small disc with a hairline edge, so the yellow holds its shape on a light menu; checked,
+    /// it carries the checkmark itself, as the system's colour palettes do.
+    static func dot(_ m: Meaning, size: CGFloat = 16, checked: Bool = false) -> NSImage {
+        let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { r in
+            let disc = NSBezierPath(ovalIn: r.insetBy(dx: 0.5, dy: 0.5))
+            m.nsColor.setFill()
+            disc.fill()
+            NSColor.black.withAlphaComponent(0.14).setStroke()
+            disc.lineWidth = 0.5
+            disc.stroke()
+            if checked, let check = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: size * 0.5, weight: .bold)
+                    .applying(.init(paletteColors: [NSColor.black.withAlphaComponent(0.62)]))) {
+                let s = check.size
+                check.draw(in: NSRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width, height: s.height))
+            }
             return true
         }
+        image.accessibilityDescription = m.name
+        return image
+    }
+}
+
+/// The four meanings as a row of ink dots at the head of the right-click menu, as Books leads its menu with its
+/// colours: a highlight's own meaning checked, and the one under the pointer named beside the row, since in Disce
+/// each colour means something and the colour alone doesn't say what.
+final class MeaningPalette: NSView {
+    private let current: Meaning?
+    private let pick: @MainActor (Meaning) -> Void
+    private let name = NSTextField(labelWithString: "")
+
+    static func item(current: Meaning?, _ pick: @escaping @MainActor (Meaning) -> Void) -> NSMenuItem {
+        let item = NSMenuItem()
+        item.view = MeaningPalette(current: current, pick: pick)
+        return item
+    }
+
+    private init(current: Meaning?, pick: @escaping @MainActor (Meaning) -> Void) {
+        self.current = current
+        self.pick = pick
+        super.init(frame: NSRect(x: 0, y: 0, width: 220, height: 30))
+        autoresizingMask = [.width]
+        // The first dot's centre sits over the items' text edge, below it.
+        var x: CGFloat = 9
+        for (i, m) in Meaning.allCases.enumerated() {
+            let b = NSButton(image: .dot(m, checked: m == current), target: self, action: #selector(choose(_:)))
+            b.isBordered = false
+            b.imagePosition = .imageOnly
+            b.tag = i
+            b.frame = NSRect(x: x, y: 2, width: 26, height: 26)
+            b.setAccessibilityLabel(m.name)
+            addSubview(b)
+            addTrackingArea(NSTrackingArea(rect: b.frame, options: [.mouseEnteredAndExited, .activeAlways], owner: self,
+                                           userInfo: ["meaning": m.rawValue]))
+            x += 26
+        }
+        name.font = .systemFont(ofSize: 12)
+        name.textColor = .secondaryLabelColor
+        name.frame = NSRect(x: x + 6, y: 7, width: 90, height: 16)
+        name.stringValue = current?.name ?? ""
+        addSubview(name)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard let raw = event.trackingArea?.userInfo?["meaning"] as? String, let m = Meaning(rawValue: raw) else { return }
+        name.stringValue = m.name
+    }
+
+    override func mouseExited(with event: NSEvent) { name.stringValue = current?.name ?? "" }
+
+    @objc private func choose(_ sender: NSButton) {
+        let m = Meaning.allCases[sender.tag], pick = pick
+        enclosingMenuItem?.menu?.cancelTracking()
+        Task { @MainActor in pick(m) }
     }
 }

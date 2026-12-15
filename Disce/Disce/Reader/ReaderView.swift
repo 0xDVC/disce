@@ -206,7 +206,7 @@ struct SidebarView: View {
                                 .id(Item.entry(e.id))
                         }
                     case .marks:
-                        // Bookmarks first, in reading order: a red ribbon where a highlight has its colour bar.
+                        // Bookmarks first, in reading order, each with its red ribbon; then the highlights.
                         if !model.bookmarks.isEmpty {
                             Section {
                                 ForEach(model.bookmarks) { b in
@@ -218,7 +218,11 @@ struct SidebarView: View {
                         }
                         if !model.marks.isEmpty {
                             Section {
-                                ForEach(model.marks) { h in MarkRow(mark: h, lost: model.lost.contains(h.id)).tag(Item.mark(h.id)) }
+                                ForEach(model.marks) { h in
+                                    MarkRow(mark: h, lost: model.lost.contains(h.id), page: model.page(of: h),
+                                            serif: model.settings.serif, rule: h.id != model.marks.first?.id)
+                                        .tag(Item.mark(h.id))
+                                }
                             }
                         }
                     }
@@ -407,15 +411,23 @@ struct LayoutCommands: View {
     }
 }
 
-/// Edit menu: Highlight (⌃⌘H) in the meaning last given, and Add Note (⌃⌘N), for the words selected, as in Books.
+/// Edit menu: Highlight, a submenu naming each meaning, as Books' names each colour; ⌃⌘H sits on the meaning last
+/// given, so it repeats it. Then Add Note (⌃⌘N), for the words selected, as in Books.
 struct HighlightCommands: View {
     @FocusedValue(\.reader) private var model
 
     var body: some View {
         Divider()
-        Button("Highlight") { model.map { $0.mark($0.lastMeaning) } }
-            .keyboardShortcut("h", modifiers: [.control, .command])
-            .disabled(model?.selection == nil)
+        Menu("Highlight") {
+            ForEach(Meaning.allCases) { m in
+                Button { model?.mark(m) } label: {
+                    Label { Text(m.name) } icon: { Image(nsImage: .dot(m, size: 12)) }
+                }
+                .labelStyle(.titleAndIcon)
+                .keyboardShortcut(m == model?.lastMeaning ? KeyboardShortcut("h", modifiers: [.control, .command]) : nil)
+            }
+        }
+        .disabled(model?.selection == nil)
         Button("Add Note") { model?.mark(model?.lastMeaning ?? .key, openNote: true) }
             .keyboardShortcut("n", modifiers: [.control, .command])
             .disabled(model?.selection == nil)
@@ -536,22 +548,61 @@ struct BookmarkRow: View {
     }
 }
 
+/// A highlight in the list, as Books lists them: its words as they look on the page, upright in the book's type with
+/// the meaning's ink behind each line; the page on the right; the note under them in his own voice; and the meaning
+/// named in grey where Books puts the date.
 struct MarkRow: View {
     let mark: Highlight
     /// Its words can't be found in the book any more, so it isn't drawn; it stays listed, faded, with its note.
     var lost = false
+    var page: String?
+    var serif = true
+    /// A hairline above it, between it and the passage before, as Books' list has.
+    var rule = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            RoundedRectangle(cornerRadius: 1.5).fill(mark.meaning.color).frame(width: 3)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\u{201C}\(mark.text)\u{201D}").font(.system(size: 13.5, design: .serif).italic()).lineLimit(2)
-                Text(lost ? "Not found in this book" : mark.note.isEmpty ? mark.meaning.name : mark.note)
-                    .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
-            }
+        // The sidebar's own paper, light or dark, whatever the page's theme: Paper's ink.
+        let ink = mark.meaning.ink(.paper, dark: scheme == .dark).hex
+        VStack(alignment: .leading, spacing: 0) {
+            if rule { Rectangle().fill(.separator).frame(height: 0.5).padding(.bottom, 9) }
+            details(ink)
         }
         .opacity(lost ? 0.5 : 1)
-        .padding(.vertical, 4)
+        .padding(.top, rule ? 0 : 6).padding(.bottom, 6)
+    }
+
+    private func details(_ ink: UInt32) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(mark.text)
+                    .font(.system(size: 13.5, design: serif ? .serif : .default))
+                    .lineSpacing(2.5).lineLimit(3)
+                    .textRenderer(InkedLines(ink: Color(hex: ink)))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let page {
+                    Text(page).font(.system(size: 12)).monospacedDigit().foregroundStyle(.primary.opacity(0.42))
+                }
+            }
+            if !mark.note.isEmpty {
+                Text(mark.note).font(.system(size: 12.5)).lineLimit(3)
+            }
+            Text(lost ? "Not found in this book" : mark.meaning.name)
+                .font(.system(size: 11.5)).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Words as a highlight lays them on the page: each line on a band of its ink, rounded at the ends, with a hairline of
+/// paper between lines.
+struct InkedLines: TextRenderer {
+    let ink: Color
+
+    func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
+        for line in layout {
+            ctx.fill(Path(roundedRect: line.typographicBounds.rect.insetBy(dx: -1.5, dy: -0.75), cornerRadius: 2.5), with: .color(ink))
+        }
+        for line in layout { ctx.draw(line) }
     }
 }
 
@@ -873,71 +924,63 @@ struct CheckOffer: View {
     private func wait(_ ms: Int) async -> Bool { (try? await Task.sleep(for: .milliseconds(ms))) != nil }
 }
 
-/// The glass capsule above selected words: four meanings, then Note, Ask and More. Every part of it takes the click,
-/// the gaps between controls included, so a click that misses a control never falls through and drops the selection.
+/// The small glass bar above selected words, as quiet as Books' own menu row: four plain ink dots, the meaning they'd
+/// give named beside them, then Note, Ask and More. Every part of it takes the click, the gaps between controls
+/// included, so a click that misses a control never falls through and drops the selection.
 struct SelectionCapsule: View {
     let model: ReaderModel
     let selection: PageSelection
-    /// The colour under the pointer: its name shows above it at once, with no tooltip wait.
+    nonisolated static let height: CGFloat = 32
+    /// The colour under the pointer. Its name takes the place of the last one given, at once, with no tooltip wait:
+    /// the colours mean something here, and the colour alone doesn't say what.
     @State private var hovered: Meaning?
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Meaning.allCases) { m in
                 Button { model.mark(m) } label: {
-                    MeaningDot(meaning: m, size: 20)
-                        .frame(width: 30, height: 40).contentShape(Rectangle())
+                    MeaningDot(meaning: m, size: 15)
+                        .scaleEffect(hovered == m ? 1.15 : 1)
+                        .animation(.easeOut(duration: 0.12), value: hovered)
+                        .frame(width: 22, height: Self.height).contentShape(Rectangle())
                 }
                 .buttonStyle(Pressed()).accessibilityLabel(m.name)
                 .onHover { hovered = $0 ? m : (hovered == m ? nil : hovered) }
-                .overlay(alignment: .top) {
-                    if hovered == m {
-                        Text(m.name).font(.system(size: 12, weight: .semibold)).fixedSize()
-                            .padding(.horizontal, 9).frame(height: 24)
-                            .glassEffect(.regular, in: .capsule)
-                            .offset(y: -32)
-                            .allowsHitTesting(false)
-                            // Arrives quickly; moving along the colours, the next name is simply there.
-                            .transition(.opacity.animation(.easeOut(duration: 0.1)))
-                    }
-                }
             }
-            // The colours and the words are two groups; space says so, not a rule.
-            Spacer().frame(width: 10)
+            Text((hovered ?? model.lastMeaning).name)
+                .font(.system(size: 12)).foregroundStyle(.secondary)
+                .frame(width: 58, alignment: .leading).padding(.leading, 6).padding(.trailing, 2)
+                .allowsHitTesting(false)
             Button { model.mark(model.lastMeaning, openNote: true) } label: {
-                Text("Note").padding(.horizontal, 8).frame(height: 40).contentShape(Rectangle())
+                Text("Note").padding(.horizontal, 7).frame(height: Self.height).contentShape(Rectangle())
             }
             .buttonStyle(Pressed())
             // Asking marks the words as a question: they come back in practice tomorrow.
             Button { model.mark(.question, ask: true) } label: {
-                Label("Ask", systemImage: "text.bubble").padding(.horizontal, 8).frame(height: 40).contentShape(Rectangle())
+                Label("Ask", systemImage: "text.bubble").padding(.horizontal, 7).frame(height: Self.height).contentShape(Rectangle())
             }
             .buttonStyle(Pressed())
-            MoreMenu(model: model, text: selection.text, rect: selection.rect, remove: nil)
+            MoreMenu(model: model, text: selection.text, rect: selection.rect, remove: nil, height: Self.height)
         }
-        .font(.system(size: 13.5, weight: .medium))
-        .padding(.horizontal, 6)
-        .frame(height: 40)
-        .background { Capsule().fill(.clear).contentShape(Capsule()).onTapGesture {} }
+        .font(.system(size: 13))
+        .padding(.leading, 6).padding(.trailing, 2)
+        .frame(height: Self.height)
+        // Denser than clear glass, so the line it covers blurs away instead of showing through behind the words.
+        .background { Capsule().fill(model.paper.opacity(0.55)).contentShape(Capsule()).onTapGesture {} }
         .glassEffect(.regular.interactive(), in: .capsule)
-        .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
+        .shadow(color: .black.opacity(0.1), radius: 8, y: 3)
         .fixedSize()
     }
 }
 
-/// A meaning's colour with its symbol in it, so the four read apart by shape as well as colour.
+/// A meaning's ink as a plain dot, as Books shows its colours: its name goes beside it in words, not a symbol in it.
 struct MeaningDot: View {
     let meaning: Meaning
     let size: CGFloat
 
     var body: some View {
         Circle().fill(meaning.color).frame(width: size, height: size)
-            .overlay(Circle().strokeBorder(.black.opacity(0.08), lineWidth: 0.5))
-            .overlay {
-                Image(systemName: meaning.symbol)
-                    .font(.system(size: size * 0.46, weight: .bold))
-                    .foregroundStyle(.black.opacity(0.55))
-            }
+            .overlay(Circle().strokeBorder(.black.opacity(0.12), lineWidth: 0.5))
     }
 }
 
@@ -959,6 +1002,7 @@ struct MoreMenu: View {
     let text: String
     let rect: CGRect
     let remove: (() -> Void)?
+    var height: CGFloat = 40
 
     var body: some View {
         Menu {
@@ -975,14 +1019,15 @@ struct MoreMenu: View {
         } label: {
             // The whole slot takes the click, not just the three dots' pixels.
             Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
-                .frame(width: 32, height: 40).contentShape(Rectangle())
+                .frame(width: 32, height: height).contentShape(Rectangle())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .help("More")
     }
 }
 
-/// A highlight's card: the passage hanging from its meaning colour, the note under it in the reader's own voice.
+/// A highlight's card: the passage in the book's type hanging from its meaning's ink, as Books' note sheet hangs it,
+/// and the note under it in the reader's own voice.
 /// It saves as you type; there is no Save.
 struct NoteCard: View {
     let model: ReaderModel
@@ -1002,7 +1047,7 @@ struct NoteCard: View {
             HStack(alignment: .top, spacing: 10) {
                 RoundedRectangle(cornerRadius: 1.5).fill(mark.meaning.color).frame(width: 3)
                     .animation(.easeOut(duration: 0.16), value: mark.meaning)
-                Text(mark.text).font(.system(size: 14, design: .serif).italic()).lineLimit(4)
+                Text(mark.text).font(.system(size: 14, design: model.settings.serif ? .serif : .default)).lineSpacing(1).lineLimit(4)
             }
             HStack(alignment: .top, spacing: 10) {
                 RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
@@ -1134,7 +1179,7 @@ struct AskCard: View {
     private var passage: some View {
         HStack(alignment: .top, spacing: 10) {
             RoundedRectangle(cornerRadius: 1.5).fill(mark.meaning.color).frame(width: 3)
-            Text(mark.text).font(.system(size: 14, design: .serif).italic()).foregroundStyle(.secondary)
+            Text(mark.text).font(.system(size: 14, design: model.settings.serif ? .serif : .default)).foregroundStyle(.secondary)
                 .lineLimit(2)
         }
         .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 2)
@@ -1381,7 +1426,8 @@ struct PageLayer: View {
 
     @ViewBuilder func layer(_ size: CGSize) -> some View {
         if let s = model.selection {
-            let above = s.rect.minY > 48
+            // Above the words unless that would put it in the title bar, as over a PDF page's first line.
+            let h = SelectionCapsule.height, above = s.rect.minY - 8 - h > PageArea.bar
             // It grows a little out of the words (above them or below) and fades in; it leaves with a plain fade.
             // Kept barely there, as it shows on every selection. A new selection is a new capsule, not a slide.
             SelectionCapsule(model: model, selection: s)
@@ -1395,7 +1441,8 @@ struct PageLayer: View {
                         .animation(.easeOut(duration: 0.1))))
                 .id(PageSelectionKey(s))
                 .position(x: clamp(s.rect.midX, 150, size.width - 150),
-                          y: above ? s.rect.minY - 30 : s.rect.maxY + 30)
+                          // Its edge 8 points from the words, above them or below.
+                          y: above ? s.rect.minY - 8 - h / 2 : s.rect.maxY + 8 + h / 2)
         }
         if let ref = model.openMark, let h = model.mark(ref.id) {
             let r = model.markRect

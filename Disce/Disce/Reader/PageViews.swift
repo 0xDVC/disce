@@ -186,7 +186,8 @@ func pageKeys(_ model: ReaderModel, in view: NSView) -> Any? {
         guard let view, let model, let w = view.window, e.window === w, !model.practicing,
               e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
               !(w.firstResponder is NSText) else { return e }
-        // Esc puts away an open figure, then the Show Me pane.
+        // Esc puts away an open note, an open figure, then the Show Me pane.
+        if e.keyCode == 53, model.openMark != nil { model.openMark = nil; return nil }
         if e.keyCode == 53, model.figure != nil { model.closeFigure(); return nil }
         if e.keyCode == 53, model.showing != nil { model.closeShowMe(); return nil }
         // In the Show Me pane, the arrow keys step through the figure.
@@ -673,11 +674,21 @@ nonisolated final class ThemedPage: PDFPage {
     private static let images = CIContext()
 
     override func draw(with box: PDFDisplayBox, to context: CGContext) {
-        guard let look = (document as? ThemedDocument)?.look else { return super.draw(with: box, to: context) }
-        let filters = look.theme.pdfFilters(dark: look.dark)
-        guard !filters.isEmpty else { return super.draw(with: box, to: context) }
         let clip = context.boundingBoxOfClipPath
         let area = (clip.isNull || clip.isInfinite || clip.width > 1e6 ? bounds(for: box) : clip).integral
+        let look = (document as? ThemedDocument)?.look
+        let tinted = look.map { drawTinted(box, $0.theme.pdfFilters(dark: $0.dark), area: area, to: context) } ?? false
+        if !tinted { super.draw(with: box, to: context) }
+        // The highlights go on last, in their own colours: on a tinted page, as they lie over the EPUB page's dark
+        // paper. PDFKit doesn't show them itself (see `MarkAnnotation`).
+        let dark = tinted && (look?.dark == true || look?.theme == .night)
+        for case let a as MarkAnnotation in annotations where a.bounds.intersects(area) { a.paint(in: context, dark: dark) }
+    }
+
+    /// The page as printed, tinted in the theme's colours; false, having drawn nothing, when the theme has no tint or
+    /// the picture would be too big to make.
+    private func drawTinted(_ box: PDFDisplayBox, _ filters: [CIFilter], area: CGRect, to context: CGContext) -> Bool {
+        guard !filters.isEmpty else { return false }
         let t = context.userSpaceToDeviceSpaceTransform
         let scale = max(hypot(t.a, t.b), hypot(t.c, t.d), 1)
         let w = Int((area.width * scale).rounded(.up)), h = Int((area.height * scale).rounded(.up))
@@ -685,36 +696,60 @@ nonisolated final class ThemedPage: PDFPage {
               let bmp = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return super.draw(with: box, to: context) }
+        else { return false }
         bmp.setFillColor(.white)
         bmp.fill(CGRect(x: 0, y: 0, width: w, height: h))
         bmp.scaleBy(x: scale, y: scale)
         bmp.translateBy(x: -area.minX, y: -area.minY)
-        // The highlights go on after the tint, in their own colours, as they lie over the EPUB page's dark paper.
-        Thread.current.threadDictionary[MarkAnnotation.held] = true
         super.draw(with: box, to: bmp)
-        Thread.current.threadDictionary[MarkAnnotation.held] = nil
-        guard let drawn = bmp.makeImage() else { return }
+        guard let drawn = bmp.makeImage() else { return true }
         var image = CIImage(cgImage: drawn)
         for f in filters { f.setValue(image, forKey: kCIInputImageKey); image = f.outputImage ?? image }
-        guard let out = Self.images.createCGImage(image, from: CGRect(x: 0, y: 0, width: w, height: h)) else { return }
+        guard let out = Self.images.createCGImage(image, from: CGRect(x: 0, y: 0, width: w, height: h)) else { return true }
         context.draw(out, in: CGRect(x: area.minX, y: area.minY, width: CGFloat(w) / scale, height: CGFloat(h) / scale))
-        // PDFKit lays a highlight on by multiplying, which can't lighten a dark page; there it's screened on instead.
-        context.saveGState()
-        context.setBlendMode(look.dark || look.theme == .night ? .screen : .multiply)
-        for a in annotations where a is MarkAnnotation && a.bounds.intersects(area) {
-            context.setFillColor(a.color.cgColor)
-            context.fill(a.bounds)
-        }
-        context.restoreGState()
+        return true
     }
 }
 
-/// A highlight Disce drew on a PDF page; a themed page draws it after tinting the rest.
+/// A highlight Disce drew on a PDF page, there to be found under a click. The page paints it (`ThemedPage`): PDFKit's
+/// view lays a highlight on itself, a square multiplied over the words even on a dark page, without asking this
+/// class, so it isn't shown.
 nonisolated final class MarkAnnotation: PDFAnnotation {
-    static let held = "disce.holdMarks"
-    override func draw(with box: PDFDisplayBox, in context: CGContext) {
-        if Thread.current.threadDictionary[Self.held] == nil { super.draw(with: box, in: context) }
+    /// A note's marker at the start of a highlight, rather than a line of it.
+    var marker = false
+
+    convenience init(_ bounds: CGRect, color: NSColor, marker: Bool = false) {
+        self.init(bounds: bounds, forType: .highlight, withProperties: nil)
+        self.color = color
+        self.marker = marker
+        shouldDisplay = false
+    }
+
+    override func draw(with box: PDFDisplayBox, in context: CGContext) {}
+
+    /// One line of a highlight, as on a book's page: a band rounded at its ends, multiplied onto a light page as
+    /// PDFKit lays a highlight on, and screened onto a dark one, which multiplying can't lighten. A marker is a disc in
+    /// its meaning's colour with a note in it, as Books marks a highlight that has one.
+    func paint(in ctx: CGContext, dark: Bool) {
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.setFillColor(color.cgColor)
+        if marker {
+            ctx.fillEllipse(in: bounds)
+            ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.15))
+            ctx.setLineWidth(0.4)
+            ctx.strokeEllipse(in: bounds.insetBy(dx: 0.2, dy: 0.2))
+            let s = bounds.width * 0.32
+            ctx.setFillColor(.white)
+            ctx.addPath(CGPath(roundedRect: CGRect(x: bounds.midX - s / 2, y: bounds.midY - s / 2, width: s, height: s),
+                               cornerWidth: s * 0.3, cornerHeight: s * 0.3, transform: nil))
+            ctx.fillPath()
+            return
+        }
+        ctx.setBlendMode(dark ? .screen : .multiply)
+        let r = min(2, bounds.height / 4)
+        ctx.addPath(CGPath(roundedRect: bounds, cornerWidth: r, cornerHeight: r, transform: nil))
+        ctx.fillPath()
     }
 }
 
