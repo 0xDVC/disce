@@ -18,7 +18,6 @@ Unreleased to the version and date, and copy that section into the update's note
   ("Comes back in…") without saying what it says.
 - Read It Again: missing two questions in a row in a chapter sends you back to the book with the questions you
   missed. Once you've reread their passages, the page's foot offers them again, and the rest of the chapter opens.
-  Answer them in another window first and the offer goes away when you come back to the book.
 - Show Me, in any book: turn it on in Settings (⌘,), and as you read, Disce writes a figure you can
   work for the mechanism each section is about, about a quarter of an hour of reading ahead of you and pitched at
   how your answers have gone.
@@ -106,6 +105,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - Turning a page no longer slows down the longer you use Disce. Once a chapter in a book had been set aside for
   Read It Again, every page turn there read back all your reading of the book and every practice answer you'd
   given, from then on. Disce now keeps what Read It Again needs as you read, and checks it without going back.
+- "Answer what you missed" at the page's foot always opens on the questions it offers. Reread a passage, page on
+  quickly, then take the offer, and practice used to count the whole stretch as skimmed and send you back again.
 - Two books with a question at the same place no longer share how well you know it. Answering one counted for the
   other, and could take a question you'd missed off the list to ask again.
 - Picking a quick model on OpenRouter that thinks at length, such as Gemini 4 Neon, no longer leaves practice

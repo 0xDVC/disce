@@ -49,20 +49,6 @@ final class EventLog {
     private var db: OpaquePointer?
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
-    /// Steps through a query's rows, handing each to `row`. False when it stopped on an error (busy, interrupted, a
-    /// statement that never prepared) before its last row: what was read then is only part of the answer, and is
-    /// never kept as the whole.
-    private func step(_ stmt: OpaquePointer?, _ row: () -> Void) -> Bool {
-        var rc = sqlite3_step(stmt)
-        while rc == SQLITE_ROW { row(); rc = sqlite3_step(stmt) }
-        return rc == SQLITE_DONE
-    }
-
-    /// For tests: every read and write from now on stops as if interrupted, until called again with false.
-    func interrupt(_ on: Bool) {
-        if on { sqlite3_progress_handler(db, 1, { _ in 1 }, nil) } else { sqlite3_progress_handler(db, 0, nil, nil) }
-    }
-
     init(at url: URL) {
         guard sqlite3_open(url.path, &db) == SQLITE_OK else { sqlite3_close(db); db = nil; return }
         // The book-and-kind indexes are built here, on the main thread, the first time a log from before them is
@@ -88,39 +74,13 @@ final class EventLog {
                 WHERE kind = 'setAside'
                   AND EXISTS (SELECT 1 FROM json_each(event.data, '$.missed') WHERE key LIKE 'concept:%' OR key LIKE 'box:%');
             """, nil, nil, nil)
-        seen = dataVersion
     }
 
-    /// Goes up each time an answer or a chapter set aside is logged, and whenever another connection has written to
-    /// the file: what was read from the log about practice before then is out of date.
-    var practiced: Int {
-        catchUp()
-        return logged
-    }
-    private var logged = 0
+    /// Goes up each time an answer or a chapter set aside is logged: what was read from the log about practice before
+    /// then is out of date. Disce opens the log once (`shared`), so every write goes through here.
+    private(set) var practiced = 0
     /// Every answer, as `answers()` last read them, until the next answer is logged.
     private var answered: [Answer]?
-    /// The file's `data_version` when last looked at. It moves when another connection commits, which this one's
-    /// counts and kept answers can't see. Nil when the last look failed: then nothing kept is known to be current.
-    private var seen: Int64?
-
-    /// Nil when SQLite couldn't say.
-    private var dataVersion: Int64? {
-        var stmt: OpaquePointer?
-        sqlite3_prepare_v2(db, "PRAGMA data_version", -1, &stmt, nil)
-        defer { sqlite3_finalize(stmt) }
-        return sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : nil
-    }
-
-    /// Another connection wrote to the log, or whether one did can't be told: anything may have been added, so
-    /// what's kept is read again. A failed look counts as a change, and so does the first that works after it.
-    private func catchUp() {
-        let v = dataVersion
-        guard v == nil || v != seen else { return }
-        seen = v
-        answered = nil
-        logged += 1
-    }
 
     isolated deinit { sqlite3_close(db) }
 
@@ -142,14 +102,12 @@ final class EventLog {
         }
         guard sqlite3_step(stmt) == SQLITE_DONE else { return false }
         if kind == .answered { answered = nil }
-        if kind == .answered || kind == .setAside { logged += 1 }
+        if kind == .answered || kind == .setAside { practiced += 1 }
         return true
     }
 
     /// A book's events, oldest first: only those of `kinds`, when any are given.
-    func events(book: String, kinds: [Kind] = []) -> [Event] { eventRows(book: book, kinds: kinds).rows }
-
-    private func eventRows(book: String, kinds: [Kind]) -> (rows: [Event], whole: Bool) {
+    func events(book: String, kinds: [Kind] = []) -> [Event] {
         var stmt: OpaquePointer?
         let only = kinds.isEmpty ? "" : " AND kind IN (\(kinds.indices.map { "?\($0 + 2)" }.joined(separator: ", ")))"
         sqlite3_prepare_v2(db, "SELECT at, kind, spine, place, ref, seconds, data FROM event WHERE book = ?1\(only) ORDER BY id", -1, &stmt, nil)
@@ -159,13 +117,13 @@ final class EventLog {
         var out: [Event] = []
         func int(_ i: Int32) -> Int? { sqlite3_column_type(stmt, i) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(stmt, i)) }
         func text(_ i: Int32) -> String? { sqlite3_column_text(stmt, i).map { String(cString: $0) } }
-        let whole = step(stmt) {
+        while sqlite3_step(stmt) == SQLITE_ROW {
             out.append(Event(at: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0)), kind: text(1) ?? "",
                              spine: int(2), place: int(3), ref: text(4),
                              seconds: sqlite3_column_type(stmt, 5) == SQLITE_NULL ? nil : sqlite3_column_double(stmt, 5),
                              data: text(6)))
         }
-        return (out, whole)
+        return out
     }
 
     struct Answer {
@@ -188,12 +146,8 @@ final class EventLog {
     }
 
     /// Every practice answer in every book, oldest first: the evidence card memories are rebuilt from.
-    func answers() -> [Answer] { answerRows().rows }
-
-    /// Kept for the next call only when read to the end.
-    private func answerRows() -> (rows: [Answer], whole: Bool) {
-        catchUp()
-        if let answered { return (answered, true) }
+    func answers() -> [Answer] {
+        if let answered { return answered }
         var stmt: OpaquePointer?
         sqlite3_prepare_v2(db, """
             SELECT at, book, ref, json_extract(data, '$.rating'), coalesce(seconds, 0), json_extract(data, '$.help'),
@@ -203,8 +157,8 @@ final class EventLog {
             """, -1, &stmt, nil)
         defer { sqlite3_finalize(stmt) }
         var out: [Answer] = []
-        let whole = step(stmt) {
-            guard let ref = sqlite3_column_text(stmt, 2), let r = Rating(rawValue: Int(sqlite3_column_int64(stmt, 3))) else { return }
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let ref = sqlite3_column_text(stmt, 2), let r = Rating(rawValue: Int(sqlite3_column_int64(stmt, 3))) else { continue }
             out.append(Answer(at: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0)),
                               book: String(cString: sqlite3_column_text(stmt, 1)), card: String(cString: ref),
                               rating: r, seconds: sqlite3_column_double(stmt, 4),
@@ -214,8 +168,8 @@ final class EventLog {
                               label: sqlite3_column_text(stmt, 7).flatMap { Showed(rawValue: String(cString: $0)) },
                               caved: sqlite3_column_int64(stmt, 8) != 0, skipped: sqlite3_column_int64(stmt, 9) != 0))
         }
-        if whole { answered = out }
-        return (out, whole)
+        answered = out
+        return out
     }
 
     /// One card the tutor worked with him: whether it came to explaining the idea, and what his writing reached.
@@ -274,18 +228,15 @@ final class EventLog {
     }
 
     /// Every spell of reading in a book: where it began, where it ended, and how long it took.
-    func reads(book: String) -> [Reading.Spell] { readRows(book: book).rows }
-
-    private func readRows(book: String) -> (rows: [Reading.Spell], whole: Bool) {
-        let (events, whole) = eventRows(book: book, kinds: [.read])
-        return (events.compactMap { e in
+    func reads(book: String) -> [Reading.Spell] {
+        events(book: book, kinds: [.read]).compactMap { e in
             guard let spine = e.spine, let seconds = e.seconds,
                   let data = e.data?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let to = o["to"] as? [Int], to.count == 2
             else { return nil }
             return Reading.Spell(from: Position(spine: spine, offset: e.place ?? 0), to: Position(spine: to[0], offset: to[1]),
                                  seconds: seconds, at: e.at, chars: o["chars"] as? Int)
-        }, whole)
+        }
     }
 
     /// A chapter set aside until he reads it again.
@@ -319,33 +270,24 @@ final class EventLog {
         /// For each of `asides`, the cards whose passages a spell of real reading since has passed over.
         private(set) var reread: [Set<String>]
 
-        /// Nil when the log couldn't be read to the end, or changed while it was being read: what was read then
-        /// would leave chapters out, or set answers from before the change beside reading from after it. Either way
-        /// it is tried again on the next turn. `midway` runs between reading the answers and the reading, for tests.
-        init?(_ log: EventLog, book: String, pdf: Bool, midway: () -> Void = {}) {
+        init(_ log: EventLog, book: String, pdf: Bool) {
             practiced = log.practiced
             self.pdf = pdf
-            let (all, whole) = log.asideRows(book: book)
-            guard whole else { return nil }
             asides = []
             reread = []
+            let all = log.asides(book: book)
             guard !all.isEmpty else { return }
-            let (answers, answered) = log.answerRows()
-            guard answered else { return nil }
+            let answers = log.answers()
             asides = all.compactMap { a in
                 let missed = a.missed.filter { id, _ in !answers.contains { $0.card == id && $0.at > a.at } }
                 return missed.isEmpty ? nil : Aside(at: a.at, book: a.book, chapter: a.chapter, title: a.title, missed: missed)
             }
             guard !asides.isEmpty else { return }
-            midway()
-            let (spells, read) = log.readRows(book: book)
-            guard read else { return nil }
+            let spells = log.reads(book: book)
             reread = asides.map { a in
                 let since = a.since(spells, pdf: pdf)
                 return Set(a.missed.filter { since.has($0.value) }.keys)
             }
-            // Something came in while this was read: the answers may be older than the reading.
-            guard log.practiced == practiced else { return nil }
         }
 
         /// A spell of reading just logged: the passages it passed over are kept, not the spell.
@@ -373,9 +315,7 @@ final class EventLog {
     }
 
     /// Every chapter set aside, in one book or all of them, oldest first.
-    func asides(book: String? = nil) -> [Aside] { asideRows(book: book).rows }
-
-    private func asideRows(book: String?) -> (rows: [Aside], whole: Bool) {
+    func asides(book: String? = nil) -> [Aside] {
         var stmt: OpaquePointer?
         // Two forms, not `?1 IS NULL OR book = ?1`, which keeps SQLite from using an index.
         let only = book == nil ? "" : " AND book = ?1"
@@ -383,16 +323,16 @@ final class EventLog {
         defer { sqlite3_finalize(stmt) }
         if let book { sqlite3_bind_text(stmt, 1, book, -1, Self.transient) }
         var out: [Aside] = []
-        let whole = step(stmt) {
+        while sqlite3_step(stmt) == SQLITE_ROW {
             guard let ref = sqlite3_column_text(stmt, 2), let data = sqlite3_column_text(stmt, 3),
                   let o = try? JSONSerialization.jsonObject(with: Data(String(cString: data).utf8)) as? [String: Any],
-                  let missed = o["missed"] as? [String: [Int]] else { return }
+                  let missed = o["missed"] as? [String: [Int]] else { continue }
             out.append(Aside(at: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0)),
                              book: String(cString: sqlite3_column_text(stmt, 1)), chapter: String(cString: ref),
                              title: o["title"] as? String ?? "",
                              missed: missed.compactMapValues { $0.count == 2 ? Position(spine: $0[0], offset: $0[1]) : nil }))
         }
-        return (out, whole)
+        return out
     }
 
     /// How often each familiar world's case led him on to the book's terms: what orders the worlds.
