@@ -6,10 +6,17 @@ extension View {
     /// away while you read, coming back when the pointer reaches the top of the window. `pinned` keeps them showing
     /// (an open sidebar, which holds them). The title is drawn separately, by `quietTitle`, so it never fades.
     /// `away` hides the bar at once, for a space that takes over the window (it still comes back at the top).
-    func boundless(pinned: Bool = false, away: Bool = false) -> some View {
+    /// `fullScreen` gives the bar its background back: there it slides down over the page, as Books' does, and
+    /// would otherwise lay its buttons and title on the words.
+    func boundless(pinned: Bool = false, away: Bool = false, fullScreen: Bool = false) -> some View {
         toolbar(removing: .title)
-            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            .toolbarBackgroundVisibility(fullScreen ? .visible : .hidden, for: .windowToolbar)
             .background(ChromeWatcher(pinned: pinned, away: away).frame(width: 0, height: 0))
+    }
+
+    /// Tells `action` whether this view's window is in full screen, now and each time it goes in or comes out.
+    func onFullScreen(_ action: @escaping (Bool) -> Void) -> some View {
+        background(FullScreenWatcher(action: action).frame(width: 0, height: 0))
     }
 
     /// The window's title, centred over this view in the title bar's band, in quiet grey: always there, never in the way.
@@ -40,6 +47,29 @@ private struct QuietTitle: ViewModifier {
                 .allowsHitTesting(false)
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { if $0 > 0 { band = $0 } }
+    }
+}
+
+private struct FullScreenWatcher: NSViewRepresentable {
+    let action: (Bool) -> Void
+    func makeNSView(context: Context) -> FullScreenView { FullScreenView() }
+    func updateNSView(_ v: FullScreenView, context: Context) { v.action = action }
+}
+
+final class FullScreenView: NSView {
+    var action: ((Bool) -> Void)?
+    private var observers: [NSObjectProtocol] = []
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        guard let w = window else { return }
+        let tell = { [weak self, weak w] in MainActor.assumeIsolated { self?.action?(w?.styleMask.contains(.fullScreen) == true) } }
+        observers = [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification].map {
+            NotificationCenter.default.addObserver(forName: $0, object: w, queue: .main) { _ in tell() }
+        }
+        DispatchQueue.main.async { tell() }
     }
 }
 

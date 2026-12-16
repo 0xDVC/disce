@@ -8,6 +8,7 @@ struct ReaderView: View {
     @State private var columns: NavigationSplitViewVisibility = .all
     /// The sidebar folded away to give an open Show Me figure the room, and comes back when it closes.
     @State private var foldedForShowMe = false
+    @State private var fullScreen = false
     @Environment(\.openWindow) private var openWindow
     @Environment(\.controlActiveState) private var active
 
@@ -23,14 +24,15 @@ struct ReaderView: View {
                 }
                 .navigationSplitViewColumnWidth(min: 200, ideal: 260, max: 380)
         } detail: {
-            PageArea(model: model)
+            PageArea(model: model, fullScreen: fullScreen)
                 .scaleEffect(model.receded ? 0.96 : 1)
                 .blur(radius: model.receded ? 8 : 0)
                 // The book's title, as in Books, so the Window menu and Mission Control name books, not chapters.
                 .navigationTitle(model.record.title)
-                // With the sidebar hidden, the window buttons, the sidebar button and Back all sit over the page, so
-                // the title keeps clear of them on both sides and stays centred.
-                .quietTitle(Text(model.record.title), clear: columns == .detailOnly ? 200 : 110)
+                // With the sidebar hidden, the window buttons and the sidebar button sit over the page, so the title
+                // keeps clear of them on both sides and stays centred. In full screen the bar is a window of its own
+                // that slides down over the page, so the title goes in it, as Books' does.
+                .quietTitle(Text(model.record.title), shown: !fullScreen, clear: columns == .detailOnly ? 200 : 110)
                 // Practice takes over the page, not the window: the Contents sidebar stays live beside it, and
                 // choosing anything there gives the page back at that place.
                 .overlay {
@@ -61,17 +63,19 @@ struct ReaderView: View {
                 .toolbar {
                     // As in Books: one button for the sidebar, and beside it a chevron for how the book is shown.
                     // The toolbar holds only what reading needs right now. Library lives in the Window menu
-                    // (⇧⌘L) and the sidebar's views in the View menu (⌥⌘1–2). Back appears only after a jump,
-                    // as Books does it, and leaves again once you're back.
-                    if model.back != nil && !model.practicing {
-                        ToolbarItem(placement: .navigation) {
-                            Button { model.goBack() } label: { Image(systemName: "chevron.backward") }
-                                .help(model.backLabel.map { "Back to Page \($0)" } ?? "Back")
-                                .accessibilityLabel(model.backLabel.map { "Back to Page \($0)" } ?? "Back")
-                        }
-                    }
+                    // (⇧⌘L) and the sidebar's views in the View menu (⌥⌘1–2). Back sits at the page's foot, as in Books.
                     // With the title drawn over the page, the page's own controls keep to the right edge.
                     ToolbarSpacer(.flexible)
+                    // In full screen the bar is a window of its own that slides down over the page, so the title
+                    // rides in it, between the spacers and on no platter, as Books' does.
+                    if fullScreen {
+                        ToolbarItem {
+                            Text(model.record.title).font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: 360)
+                        }
+                        .sharedBackgroundVisibility(.hidden)
+                        ToolbarSpacer(.flexible)
+                    }
                     // Search, as in Books: a magnifier on the page's side, opening the sidebar's field as ⌘F does.
                     if !model.practicing { ToolbarItem(placement: .primaryAction) {
                         Button { model.beginSearch() } label: { Image(systemName: "magnifyingglass") }
@@ -104,10 +108,11 @@ struct ReaderView: View {
         .onGeometryChange(for: Bool.self) { $0.size.width < 760 } action: { if $0 { columns = .detailOnly } }
         // The window buttons live in the open sidebar, so they stay while it's open and fade with it closed. An open
         // Show Me pane holds them too, so its X is always there to close it.
-        .boundless(pinned: columns != .detailOnly || model.showing != nil)
+        .boundless(pinned: columns != .detailOnly || model.showing != nil, fullScreen: fullScreen)
         // In full screen the page takes the whole screen, as in Books: the toolbar slides down with the menu bar
         // when the pointer reaches the top, instead of holding a strip of its own (and the line under it) above the page.
         .windowToolbarFullScreenVisibility(.onHover)
+        .onFullScreen { fullScreen = $0 }
         .preferredColorScheme(model.dark ? .dark : .light)
         .focusedSceneValue(\.reader, model)
         // ⌘F opens the sidebar if it was hidden, since that is where search lives.
@@ -661,6 +666,9 @@ struct BarFade: View {
 
 struct PageArea: View {
     @Bindable var model: ReaderModel
+    /// In full screen the toolbar slides down over the page only when the pointer reaches the top, so a scrolling
+    /// page needs no band of paper kept clear for it.
+    var fullScreen = false
     /// The title bar's height: the page, and the Show Me pane beside it, run up under it.
     nonisolated static let bar: CGFloat = 52
     /// Why Show Me just stopped on this book, said for a few seconds each time it tries and is refused.
@@ -689,7 +697,7 @@ struct PageArea: View {
                 // without covering the last line; it nearly matches the margin above.
                 .padding(.bottom, paged ? 44 : model.pdf != nil && model.settings.layout == .two ? 12 : 0)
 
-                if model.settings.layout == .scroll { BarFade(paper: model.paper) }
+                if model.settings.layout == .scroll && !fullScreen { BarFade(paper: model.paper) }
 
                 if paged {
                     TurnZone(dir: -1, model: model, shown: pointing && (model.spine > 0 || model.page > 0))
@@ -705,6 +713,13 @@ struct PageArea: View {
                 if paged, model.stops.count > 1 {
                     PageSlider(model: model, shown: pointing)
                         .frame(width: geo.size.width - side * 2).offset(x: side, y: geo.size.height - PageSlider.height)
+                }
+                // After a jump, the way back to where he was stays in view at the foot's left, as in Books, with the
+                // page it returns to, until he's back or reading on from where he landed.
+                if model.back != nil, !model.practicing {
+                    BackButton(model: model)
+                        .position(x: max(side, 24) + 6, y: geo.size.height - 23)
+                        .transition(.opacity)
                 }
                 // After a section: an offer, never a takeover. It sits at the page's foot until taken or put off,
                 // and comes and goes by itself. It takes the page number's place, on the line every notice at the
@@ -801,6 +816,7 @@ struct PageArea: View {
         .animation(.smooth(duration: 0.2), value: model.justMarked)
         .animation(.smooth(duration: 0.3), value: model.invite)
         .animation(.smooth(duration: 0.3), value: model.endAt)
+        .animation(.smooth(duration: 0.2), value: model.back == nil)
         .animation(.smooth(duration: 0.22), value: model.openMark)
     }
 
@@ -871,6 +887,29 @@ private struct PageFoot: View {
     private func number(_ label: String) -> some View {
         let total = detail && Int(label) != nil ? model.printedPages : nil
         return Text(total.map { "\(label) of \($0)" } ?? label).contentTransition(.identity).transaction { $0.animation = nil }
+    }
+}
+
+/// Back to the place a jump left, named by its page: "↺ 36".
+private struct BackButton: View {
+    let model: ReaderModel
+    @State private var over = false
+
+    var body: some View {
+        let name = model.backLabel.map { "Back to Page \($0)" } ?? "Back"
+        Button { model.goBack() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.uturn.backward.circle.fill").font(.system(size: 14))
+                if let l = model.backLabel { Text(l).font(.system(size: 12)).monospacedDigit() }
+            }
+            .foregroundStyle(over ? .primary : .secondary)
+            .padding(.horizontal, 6).frame(height: 24).contentShape(Rectangle())
+        }
+        .buttonStyle(Pressed())
+        .fixedSize()
+        .onHover { over = $0 }
+        .help(name)
+        .accessibilityLabel(name)
     }
 }
 

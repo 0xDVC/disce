@@ -65,6 +65,8 @@ Unreleased to the version and date, and copy that section into the update's note
 ### Changed
 - A book's window is titled with the book, not the chapter, so the Window menu and Mission Control name the books
   you have open.
+- After a jump, Back sits at the page's foot with the page it returns to ("↺ 35"), always in view, as in Books.
+  It was in the toolbar, out of sight while you read.
 - The highlights list reads as Books' does: each highlight sits in its sentence, with only the highlighted words
   coloured, and a long passage runs to ten lines instead of stopping at three. Your note is in bold beneath it.
 - The themes in Aa are named tiles, as in Books: each shows "Aa" in its own page and ink, in the font you've chosen,
@@ -125,6 +127,9 @@ Unreleased to the version and date, and copy that section into the update's note
 - Justified text no longer opens wide gaps between words. Disce now tells each page the book's language, so long
   words break at line ends as they do in Books.
 - The bar over selected words no longer shows the line beneath it, bent by the glass, behind its labels.
+- In full screen, the bar that slides down from the top names the book, on a frosted background, as in Books;
+  it had no title, and the page's words showed through behind its buttons. Scrolling in full screen uses the
+  whole screen, without a blank band across the top.
 - A note opens ready to type: the cursor waits at the end of what you've written, as in Books. Typing used to
   reach the page instead, where it could turn to another chapter.
 - Turning a page no longer slows down the longer you use Disce. Once a chapter in a book had been set aside for
