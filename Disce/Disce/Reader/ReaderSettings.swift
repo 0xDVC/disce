@@ -157,25 +157,31 @@ struct TypePopover: View {
         .animation(.smooth(duration: 0.2), value: settings.layout)
     }
 
-    /// Each theme is a swatch of the page itself; the chosen one gets a coral ring outside it.
+    /// Each theme is a tile of the page itself, as in Books: "Aa" in its ink and the font in use, and its name under
+    /// it. The chosen one is edged in coral.
     private var themes: some View {
-        HStack {
+        HStack(spacing: 8) {
             ForEach(ReaderSettings.Theme.allCases, id: \.self) { theme in
+                let tile = RoundedRectangle(cornerRadius: 10, style: .continuous)
+                let design: Font.Design = settings.serif ? .serif : .default
                 Button { settings.theme = theme } label: {
-                    Circle().fill(theme.background(dark: systemDark))
-                        .overlay(Circle().strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
-                        .frame(width: 34, height: 34)
-                        .padding(3)
-                        .overlay(Circle().strokeBorder(settings.theme == theme ? Color.coral : .clear, lineWidth: 2))
-                        .contentShape(Circle())
+                    VStack(spacing: 1) {
+                        Text("Aa").font(.system(size: 24, design: design))
+                        Text(theme.rawValue.capitalized).font(.system(size: 11.5, design: design))
+                    }
+                    .foregroundStyle(theme.ink(dark: systemDark))
+                    .frame(maxWidth: .infinity).frame(height: 62)
+                    .background(theme.background(dark: systemDark), in: tile)
+                    .overlay(tile.strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
+                    .overlay(tile.strokeBorder(Color.coral, lineWidth: 2).opacity(settings.theme == theme ? 1 : 0))
+                    .contentShape(tile)
                 }
-                .buttonStyle(.plain)
-                .help(theme.rawValue.capitalized)
+                .buttonStyle(Pressed(scale: 0.96))
                 .accessibilityLabel(theme.rawValue.capitalized)
                 .accessibilityAddTraits(settings.theme == theme ? .isSelected : [])
-                .frame(maxWidth: .infinity)
             }
         }
+        .animation(.smooth(duration: 0.2), value: settings.theme)
     }
 
     /// Fonts are named in their own face, so the choice shows what it does; a check marks the one in use.

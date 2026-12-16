@@ -64,6 +64,8 @@ Unreleased to the version and date, and copy that section into the update's note
   you have open.
 - The highlights list reads as Books' does: each highlight sits in its sentence, with only the highlighted words
   coloured, and a long passage runs to ten lines instead of stopping at three. Your note is in bold beneath it.
+- The themes in Aa are named tiles, as in Books: each shows "Aa" in its own page and ink, in the font you've chosen,
+  with its name under it.
 - Highlighting looks and works more like Books. Each meaning has one soft colour in menus, notes and practice,
   and highlights on the page have rounded lines. A highlight with a note gets a small round
   mark where it starts, and clicking the mark opens the note. The list shows each passage as it looks on the page,
