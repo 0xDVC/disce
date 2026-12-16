@@ -62,6 +62,8 @@ Unreleased to the version and date, and copy that section into the update's note
 ### Changed
 - A book's window is titled with the book, not the chapter, so the Window menu and Mission Control name the books
   you have open.
+- The highlights list reads as Books' does: each highlight sits in its sentence, with only the highlighted words
+  coloured, and a long passage runs to ten lines instead of stopping at three. Your note is in bold beneath it.
 - Highlighting looks and works more like Books. Each meaning has one soft colour in menus, notes and practice,
   and highlights on the page have rounded lines. A highlight with a note gets a small round
   mark where it starts, and clicking the mark opens the note. The list shows each passage as it looks on the page,
@@ -117,6 +119,7 @@ Unreleased to the version and date, and copy that section into the update's note
 ### Fixed
 - Justified text no longer opens wide gaps between words. Disce now tells each page the book's language, so long
   words break at line ends as they do in Books.
+- The bar over selected words no longer shows the line beneath it, bent by the glass, behind its labels.
 - A note opens ready to type: the cursor waits at the end of what you've written, as in Books. Typing used to
   reach the page instead, where it could turn to another chapter.
 - Turning a page no longer slows down the longer you use Disce. Once a chapter in a book had been set aside for

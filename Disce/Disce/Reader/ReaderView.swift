@@ -580,19 +580,24 @@ struct MarkRow: View {
     }
 
     private func details(_ ink: UInt32) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let (lead, trail) = Self.sentence(around: mark)
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(mark.text)
+                // The whole sentence, as Books lists it, with only the highlighted words in ink. Ten lines hold any
+                // passage; only a whole code listing runs longer.
+                Text("\(lead)\(Text(mark.text).customAttribute(Inked()))\(trail)")
                     .font(.system(size: 13.5, design: serif ? .serif : .default))
-                    .lineSpacing(2.5).lineLimit(3)
+                    .lineSpacing(2.5).lineLimit(10)
                     .textRenderer(InkedLines(ink: Color(hex: ink)))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let page {
                     Text(page).font(.system(size: 12)).monospacedDigit().foregroundStyle(.primary.opacity(0.42))
                 }
             }
+            // The note in bold under its passage, as in Books: what he wrote stands out from what he read.
             if !mark.note.isEmpty {
-                Text(mark.note).font(.system(size: 12.5)).lineLimit(3)
+                // The sidebar holds a row's text to one line unless it's told otherwise.
+                Text(mark.note).font(.system(size: 13, weight: .semibold)).lineLimit(8)
             }
             Text(lost ? "Not found in this book" : mark.meaning.name)
                 .font(.system(size: 11.5)).foregroundStyle(.secondary)
@@ -600,14 +605,39 @@ struct MarkRow: View {
     }
 }
 
-/// Words as a highlight lays them on the page: each line on a band of its ink, rounded at the ends, with a hairline of
-/// paper between lines.
+extension MarkRow {
+    /// The rest of the sentence a highlight sits in, as far as the words saved around it reach: what comes before
+    /// it since its sentence began, and what follows to its end. An ellipsis stands for the part that wasn't saved.
+    static func sentence(around mark: Highlight) -> (lead: String, trail: String) {
+        let before = (mark.prefix ?? "").replacing(/\s+/, with: " ")
+        let after = (mark.suffix ?? "").replacing(/\s+/, with: " ")
+        let end = /[.!?\u{2026}]["\u{201D}\u{2019})\]]*\s/
+        var lead = ""
+        if let m = before.matches(of: end).last { lead = String(before[m.range.upperBound...]) }
+        else if let space = before.firstIndex(of: " ") { lead = "\u{2026}" + String(before[space...]) }
+        // Words that end their own sentence need nothing after them.
+        if mark.text.contains(/[.!?\u{2026}]["\u{201D}\u{2019})\]]*$/) { return (lead.replacing(/^ +/, with: ""), "") }
+        var trail = ""
+        if let m = after.firstMatch(of: end) { trail = String(after[..<m.range.upperBound]) }
+        else if let space = after.lastIndex(of: " "), space > after.startIndex { trail = String(after[..<space]) + " \u{2026}" }
+        return (lead.replacing(/^ +/, with: ""), trail.replacing(/\ +$/, with: ""))
+    }
+}
+
+/// Marks the words in a line of text that a highlight covers, for `InkedLines`.
+struct Inked: TextAttribute {}
+
+/// Words as a highlight lays them on the page: each line of the words marked `Inked` on a band of its ink, rounded at
+/// the ends, with a hairline of paper between lines. The words around them stay on the paper.
 struct InkedLines: TextRenderer {
     let ink: Color
 
     func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
         for line in layout {
-            ctx.fill(Path(roundedRect: line.typographicBounds.rect.insetBy(dx: -1.5, dy: -0.75), cornerRadius: 2.5), with: .color(ink))
+            for run in line where run[Inked.self] != nil {
+                ctx.fill(Path(roundedRect: run.typographicBounds.rect.insetBy(dx: -1.5, dy: -0.75), cornerRadius: 2.5),
+                         with: .color(ink))
+            }
         }
         for line in layout { ctx.draw(line) }
     }
@@ -1068,9 +1098,10 @@ struct SelectionCapsule: View {
         .font(.system(size: 13))
         .padding(.leading, 6).padding(.trailing, 2)
         .frame(height: Self.height)
-        // Denser than clear glass, so the line it covers blurs away instead of showing through behind the words.
-        .background { Capsule().fill(model.paper.opacity(0.55)).contentShape(Capsule()).onTapGesture {} }
         .glassEffect(.regular.interactive(), in: .capsule)
+        // The page's own paper under the glass, so the glass bends a blank page and the line the bar sits on doesn't
+        // show through behind its words: Books' menus hide what's under them.
+        .background { Capsule().fill(model.paper).contentShape(Capsule()).onTapGesture {} }
         .shadow(color: .black.opacity(0.1), radius: 8, y: 3)
         .fixedSize()
     }
