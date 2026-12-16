@@ -153,6 +153,9 @@ final class ReaderModel {
     private(set) var pagesLeftInSection: Int?
     /// A book's last printed page number, for "12 of 240".
     let printedPages: String?
+    /// The places the slider along a book's foot stops at, in reading order: each printed page, or each of its files
+    /// when it prints none.
+    let stops: [PageJump]
     private(set) var currentEntry: Int?
     private(set) var marks: [Highlight] = []
     /// Highlights whose words can't be found in the book any more; they stay listed but aren't drawn.
@@ -262,6 +265,10 @@ final class ReaderModel {
             contents = book.contents
             pageLabels = []
             printedPages = book.pageMarkers.joined().last { Int($0.label) != nil }?.label
+            let printed = book.pageMarkers.enumerated().flatMap { s, list in
+                list.map { PageJump(label: $0.label, spine: s, target: .id($0.id)) }
+            }
+            stops = !printed.isEmpty ? printed : book.spine.indices.map { PageJump(label: "", spine: $0, target: .start) }
         case .pdf:
             guard let doc = ThemedDocument(data: data) else { throw ImportError.damaged }
             doc.delegate = doc
@@ -270,6 +277,7 @@ final class ReaderModel {
             scheme = nil
             pageLabels = printedPageLabels(doc)
             printedPages = nil
+            stops = []
             contents = Self.outline(of: doc, labels: pageLabels)
         }
         indents = Self.indents(contents)
@@ -367,6 +375,31 @@ final class ReaderModel {
             load(e.spine, e.target)
             loadEntry = e.id
         }
+    }
+
+    /// The slider's stop for the page in front: its printed page, which can be marked in an earlier file when a page
+    /// runs on across two. A book without printed pages stops at this file; a page before the first printed one, at
+    /// the stop before it.
+    var stopIndex: Int? {
+        guard let first = stops.first else { return nil }
+        if let l = pageLabel, let i = stops.lastIndex(where: { $0.spine <= spine && $0.label == l }) { return i }
+        return stops.lastIndex { first.label.isEmpty ? $0.spine <= spine : $0.spine < spine } ?? 0
+    }
+
+    /// The chapter a stop falls in, for the slider to name while it's dragged.
+    func chapter(of stop: PageJump) -> String? {
+        contents.last { !$0.detected && $0.spine <= stop.spine }?.title
+    }
+
+    /// Lets go of the slider at a stop: a jump, so Back returns to where he was.
+    func go(stop i: Int) {
+        guard stops.indices.contains(i), i != stopIndex else { return }
+        practicing = false; focus = nil
+        back = Position(spine: spine, offset: offset)
+        backLabel = pageLabel
+        jumped = true
+        let s = stops[i]
+        if s.spine == spine { call("goTo", js(s.target)) } else { load(s.spine, s.target) }
     }
 
     func goBack() {

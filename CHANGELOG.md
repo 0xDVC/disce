@@ -15,6 +15,9 @@ Unreleased to the version and date, and copy that section into the update's note
   book's length ("12 of 213") and how many pages are left in the chapter. Two pages side by side each show their
   own printed page number.
 - A magnifier in the toolbar opens Find in Book, which only ⌘F opened before.
+- A slider along the foot of a book's page moves through the whole book, as in Books. It comes out with the arrows
+  while the pointer moves; dragging it names the chapter and page you'd land on, and letting go opens it. Back
+  returns to where you were.
 - Disce updates itself: it checks for a new version once a day, shows what changed, and installs it on request.
   Disce › Check for Updates… asks now. Updates are signed, and only the changed parts are downloaded.
 - Ask reads back through what you've read: a question about this page can draw on an earlier chapter, and the

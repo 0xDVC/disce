@@ -702,6 +702,10 @@ struct PageArea: View {
                     PageFoot(model: model, detail: pointing)
                         .frame(width: geo.size.width - side * 2).offset(x: side, y: geo.size.height - 30)
                 }
+                if paged, model.stops.count > 1 {
+                    PageSlider(model: model, shown: pointing)
+                        .frame(width: geo.size.width - side * 2).offset(x: side, y: geo.size.height - PageSlider.height)
+                }
                 // After a section: an offer, never a takeover. It sits at the page's foot until taken or put off,
                 // and comes and goes by itself. It takes the page number's place, on the line every notice at the
                 // page's foot stands on: off the window's edge, and in the margin under the words.
@@ -868,6 +872,90 @@ private struct PageFoot: View {
         let total = detail && Int(label) != nil ? model.printedPages : nil
         return Text(total.map { "\(label) of \($0)" } ?? label).contentTransition(.identity).transaction { $0.animation = nil }
     }
+}
+
+/// Moving through the book, as Books does along its window's foot: a thumb where this page sits in the whole book,
+/// out while the pointer moves. Dragging it names the chapter and page it would open, and letting go opens it. The
+/// page loads only then, so a long drag through the book costs nothing on the way.
+private struct PageSlider: View {
+    let model: ReaderModel
+    let shown: Bool
+    static let height: CGFloat = 16
+    private static let thumb: CGFloat = 22
+    /// The stop under the thumb while it's dragged.
+    @State private var drag: Int?
+    /// The stop let go at, held until the page gets there, so the thumb doesn't spring back meanwhile.
+    @State private var landing: Int?
+    @State private var over = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let n = model.stops.count
+            let run = geo.size.width - Self.thumb
+            let at = drag ?? landing ?? model.stopIndex ?? 0
+            let x = CGFloat(at) / CGFloat(max(1, n - 1)) * run
+            ZStack(alignment: .leading) {
+                Capsule().fill(.primary.opacity(0.08)).frame(height: 2)
+                Capsule().fill(.primary.opacity(drag != nil || over ? 0.5 : 0.28))
+                    .frame(width: Self.thumb, height: 6).offset(x: x)
+                if let d = drag {
+                    bubble(model.stops[d])
+                        // Above the page numbers, which stay in view to say where he is now.
+                        .position(x: min(max(x + Self.thumb / 2, 110), geo.size.width - 110), y: -44)
+                        .transition(.opacity)
+                }
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { v in
+                    drag = Int(((v.location.x - Self.thumb / 2) / max(1, run) * CGFloat(n - 1)).rounded())
+                        .clamped(0, n - 1)
+                }
+                .onEnded { _ in
+                    if let d = drag { landing = d; model.go(stop: d) }
+                    drag = nil
+                })
+            .accessibilityElement()
+            .accessibilityLabel("Place in Book")
+            .accessibilityValue(label(model.stops[min(at, n - 1)]))
+            .accessibilityAdjustableAction { dir in
+                model.go(stop: (at + (dir == .increment ? 1 : -1)).clamped(0, n - 1))
+            }
+        }
+        .frame(height: Self.height)
+        .opacity(shown || drag != nil ? 1 : 0)
+        .allowsHitTesting(shown || drag != nil)
+        .onHover { over = $0 }
+        .onChange(of: model.stopIndex) { landing = nil }
+        .animation(.easeOut(duration: 0.15), value: drag != nil)
+    }
+
+    /// The chapter a stop is in, and its printed page.
+    private func bubble(_ stop: PageJump) -> some View {
+        VStack(spacing: 1) {
+            if let title = model.chapter(of: stop) {
+                Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1)
+            }
+            if !stop.label.isEmpty {
+                Text(label(stop)).font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .glassEffect(.regular, in: .rect(cornerRadius: 12))
+        .frame(maxWidth: 220)
+        .fixedSize(horizontal: false, vertical: true)
+        .allowsHitTesting(false)
+    }
+
+    private func label(_ stop: PageJump) -> String {
+        guard !stop.label.isEmpty else { return model.chapter(of: stop) ?? "" }
+        return Int(stop.label) != nil ? model.printedPages.map { "\(stop.label) of \($0)" } ?? stop.label : stop.label
+    }
+}
+
+private extension Int {
+    func clamped(_ lo: Int, _ hi: Int) -> Int { Swift.max(lo, Swift.min(hi, self)) }
 }
 
 /// Runs something once the pointer has rested for a while; each move puts it off again.
