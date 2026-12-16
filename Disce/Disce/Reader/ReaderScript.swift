@@ -15,6 +15,8 @@ let S = {layout: 'two', size: 17, serif: true, lh: 1.45, bg: '#fff', fg: '#111',
   dots: {key: '#efd039', question: '#95b9ff', example: '#99dc82', disagree: '#ff9bb4'}};
 let page = 0, pages = 1, started = false, lastOffset = 0, pin = null;
 let anchorOffs = [], breaks = [], hlRanges = [];
+/* How far across the laid-out chapter reaches, in points from its first page's left edge. */
+let extent = 0;
 let anim = 0, sx = 0, raw = 0, vel = 0, told = -1;
 /* Where the scrolled page was last put by the page itself or let go by the mouse: a scroll that ends anywhere else
    is the reader's. */
@@ -22,9 +24,12 @@ let still = -1, scrolling = false;
 const paged = () => S.layout !== 'scroll';
 const step = () => window.innerWidth + GAP;
 
+/* Pages side by side on one screen: two in the two-page layout, when the window has room for them. */
+const columns = () => S.layout === 'two' && window.innerWidth >= 700 ? 2 : 1;
+
 function sheet() {
   const font = S.serif ? 'ui-serif, "New York", Georgia, serif' : '-apple-system, BlinkMacSystemFont, system-ui, sans-serif';
-  const cols = S.layout === 'two' && window.innerWidth >= 700 ? 2 : 1;
+  const cols = columns();
   css.textContent = `@namespace epub "http://www.idpf.org/2007/ops";
   html{background:${S.bg}!important;color:${S.fg}!important;font-size:${S.size}px!important;-webkit-text-size-adjust:none}
   body{margin:0!important;color:${S.fg}!important;background:transparent!important;font-size:${S.size}px!important;line-height:${S.lh}!important;
@@ -124,17 +129,18 @@ function firstVisible() {
   return t;
 }
 
-/* The first character past the screen, so Swift knows which words this page holds. */
-const after = r => paged() ? r.left - sx >= window.innerWidth - 1 : r.top >= window.innerHeight;
-function firstHidden(from) {
+/* The first character past the screen, so Swift knows which words this page holds; or, given `x`, the first one at
+   or past that point across it, such as where the right-hand page starts. */
+const after = (r, x) => paged() ? r.left - sx >= x - 1 : r.top >= window.innerHeight;
+function firstHidden(from, x = window.innerWidth) {
   let t = 0;
   for (const n of texts()) {
     const len = n.length;
     if (t + len <= from || !/\S/.test(n.data)) { t += len; continue; }
     const last = rectOf(n, 0, len);
-    if (!last || !after(last)) { t += len; continue; }
+    if (!last || !after(last, x)) { t += len; continue; }
     let lo = Math.max(0, from - t), hi = len - 1;
-    while (lo < hi) { const m = (lo + hi) >> 1; const r = rectOf(n, m, m + 1); if (r && after(r)) hi = m; else lo = m + 1; }
+    while (lo < hi) { const m = (lo + hi) >> 1; const r = rectOf(n, m, m + 1); if (r && after(r, x)) hi = m; else lo = m + 1; }
     return t + lo;
   }
   return t;
@@ -150,6 +156,7 @@ function measure() {
   const r = document.createRange(); r.selectNodeContents(b);
   let right = b.scrollWidth;
   for (const q of r.getClientRects()) right = Math.max(right, q.right);
+  extent = right;
   pages = Math.max(1, Math.ceil((right + GAP - 1) / step()));
 }
 function show(animate) {
@@ -200,9 +207,26 @@ function report() {
   let entry = -1, best = -1;
   for (const [id, o] of anchorOffs) if (o <= off && o >= best) { entry = id; best = o; }
   if (pin !== null) entry = pin;
-  const full = fullText();
-  post({type: 'place', offset: off, end: firstHidden(off), page, pages, entry, label: labelAt(off),
-        quote: full.slice(off, off + QUOTE), prefix: full.slice(Math.max(0, off - CTX), off)});
+  const full = fullText(), end = firstHidden(off);
+  post({type: 'place', offset: off, end, page, pages, entry, label: labelAt(off),
+        quote: full.slice(off, off + QUOTE), prefix: full.slice(Math.max(0, off - CTX), off), ...foot(off, end)});
+}
+/* What the foot of a page needs: how many pages sit side by side, the printed page the last words on screen are on
+   when the right-hand page holds any, and how many pages are left before the book's next section starts, if it starts
+   in this file. */
+function foot(off, end) {
+  if (!paged()) return {};
+  const cols = columns(), col = step() / cols;
+  const last = cols > 1 && firstHidden(off, col) < end ? labelAt(end - 1) : null;
+  const next = Math.min(...anchorOffs.filter(a => a[2] && a[1] > off).map(a => a[1]));
+  let at = Math.ceil((extent + GAP - 1) / col);
+  if (next < end) at = (page + 1) * cols;
+  else if (isFinite(next)) {
+    const p = nodeAt(next), r = p && rectOf(p[0], p[1], Math.min(p[0].length, p[1] + 1));
+    if (!r) return {cols, last};
+    at = Math.floor((r.left - sx + page * step() + 1) / col);
+  }
+  return {cols, last, left: Math.max(0, at - (page + 1) * cols), inFile: isFinite(next)};
 }
 function keep(fn) { const o = lastOffset; fn(); apply(); goOffset(o); report(); }
 /* The printed page a character is on, from the book's own page breaks. */
@@ -386,8 +410,11 @@ const box = r => {
 };
 
 T.start = o => {
+  /* The browser hyphenates only words whose language it knows. Many books name it in their package and not on
+     their pages, and without it justified lines open wide gaps between words. */
+  if (o.lang && !root.lang && !root.getAttribute('xml:lang') && !document.body?.lang) root.lang = o.lang;
   S = o.settings; apply();
-  anchorOffs = o.anchors.map(a => [a[0], a[1] === 'start' ? 0 : resolve({kind: a[1], value: a[2]})]);
+  anchorOffs = o.anchors.map(a => [a[0], a[1] === 'start' ? 0 : resolve({kind: a[1], value: a[2]}), a[3]]);
   breaks = [...document.querySelectorAll('[role~="doc-pagebreak"],[id^="pg_"]')]
     .map(el => [textAfter(el), el.getAttribute('aria-label') || el.getAttribute('title') || el.id.replace(/^pg_/, '')]);
   spots = new Map();

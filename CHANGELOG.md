@@ -11,6 +11,10 @@ Unreleased to the version and date, and copy that section into the update's note
 ## [Unreleased]
 
 ### Added
+- Moving the pointer over a page brings out arrows at its sides that turn it, as in Books, and its foot adds the
+  book's length ("12 of 213") and how many pages are left in the chapter. Two pages side by side each show their
+  own printed page number.
+- A magnifier in the toolbar opens Find in Book, which only ⌘F opened before.
 - Disce updates itself: it checks for a new version once a day, shows what changed, and installs it on request.
   Disce › Check for Updates… asks now. Updates are signed, and only the changed parts are downloaded.
 - Ask reads back through what you've read: a question about this page can draw on an earlier chapter, and the
@@ -56,6 +60,8 @@ Unreleased to the version and date, and copy that section into the update's note
   worked through with you come back more often than ideas you only read.
 
 ### Changed
+- A book's window is titled with the book, not the chapter, so the Window menu and Mission Control name the books
+  you have open.
 - Highlighting looks and works more like Books. Each meaning has one soft colour in menus, notes and practice,
   and highlights on the page have rounded lines. A highlight with a note gets a small round
   mark where it starts, and clicking the mark opens the note. The list shows each passage as it looks on the page,
@@ -109,6 +115,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - The end of practice gives a best day of two hours or more in hours, such as "14 h", not "840 min".
 
 ### Fixed
+- Justified text no longer opens wide gaps between words. Disce now tells each page the book's language, so long
+  words break at line ends as they do in Books.
 - A note opens ready to type: the cursor waits at the end of what you've written, as in Books. Typing used to
   reach the page instead, where it could turn to another chapter.
 - Turning a page no longer slows down the longer you use Disce. Once a chapter in a book had been set aside for

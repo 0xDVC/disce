@@ -43,6 +43,8 @@ nonisolated struct EPUBBook: Sendable {
     let archive: ZipArchive
     let title: String
     let author: String
+    /// The book's language, such as "en-US", when its package names one.
+    let language: String?
     /// Paths of the files in reading order.
     let spine: [String]
     let contents: [ContentsEntry]
@@ -70,6 +72,7 @@ nonisolated struct EPUBBook: Sendable {
         let metadata = opf.kid("metadata")
         title = metadata?.first("title")?.text ?? "Untitled"
         author = metadata?.first("creator")?.text ?? ""
+        language = metadata?.first("language")?.text.split(separator: " ").first.map(String.init)
 
         struct Item { let path: String; let type: String; let properties: [String] }
         var items: [String: Item] = [:]

@@ -145,6 +145,14 @@ final class ReaderModel {
     private(set) var page = 0
     private(set) var pages = 1
     private(set) var pageLabel: String?
+    /// The page's foot (a book's paged layouts): how many pages show side by side, the printed page the last words
+    /// on screen are on when the right-hand page holds any, and the pages left before the book's next section, when
+    /// that is known.
+    private(set) var sideBySide = 1
+    private(set) var lastPageLabel: String?
+    private(set) var pagesLeftInSection: Int?
+    /// A book's last printed page number, for "12 of 240".
+    let printedPages: String?
     private(set) var currentEntry: Int?
     private(set) var marks: [Highlight] = []
     /// Highlights whose words can't be found in the book any more; they stay listed but aren't drawn.
@@ -253,6 +261,7 @@ final class ReaderModel {
             scheme = BookSchemeHandler(book: book)
             contents = book.contents
             pageLabels = []
+            printedPages = book.pageMarkers.joined().last { Int($0.label) != nil }?.label
         case .pdf:
             guard let doc = ThemedDocument(data: data) else { throw ImportError.damaged }
             doc.delegate = doc
@@ -260,6 +269,7 @@ final class ReaderModel {
             pdf = doc
             scheme = nil
             pageLabels = printedPageLabels(doc)
+            printedPages = nil
             contents = Self.outline(of: doc, labels: pageLabels)
         }
         indents = Self.indents(contents)
@@ -549,16 +559,19 @@ final class ReaderModel {
     func receive(_ m: [String: Any]) {
         switch m["type"] as? String {
         case "ready":
+            // The last item says whether the entry is the book's own section, which ends the one before it for the
+            // page count at the page's foot, or one Disce found.
             let anchors: [[Any]] = contents.filter { $0.spine == spine }.map { e in
                 switch e.target {
-                case .id(let v): [e.id, "id", v]
-                case .text(let v): [e.id, "text", v]
-                default: [e.id, "start", ""]
+                case .id(let v): [e.id, "id", v, !e.detected]
+                case .text(let v): [e.id, "text", v, !e.detected]
+                default: [e.id, "start", "", !e.detected]
                 }
             }
             var start: [String: Any] = ["settings": settingsJSON, "anchors": anchors, "highlights": marksJSON, "bookmarks": bookmarksJSON,
                                         "showMe": showMeJSON, "target": js(loadTarget)]
             if let loadEntry { start["entry"] = loadEntry }
+            if let lang = epub?.language { start["lang"] = lang }
             call("start", start)
             if let d = entering {
                 entering = nil
@@ -587,6 +600,14 @@ final class ReaderModel {
             page = newPage
             pages = m["pages"] as? Int ?? 1
             pageLabel = m["label"] as? String
+            sideBySide = m["cols"] as? Int ?? 1
+            lastPageLabel = m["last"] as? String
+            // A section running on to the end of this file ends there only if the book's next one opens the next
+            // file, or this is the last; otherwise it carries on into pages not laid out yet.
+            let nextFile = contents.lazy.filter { !$0.detected && $0.spine > self.spine }.map(\.spine).min()
+            let endsHere = m["inFile"] as? Bool == true || nextFile == spine + 1
+                || (nextFile == nil && spine == (epub?.spine.count ?? 0) - 1)
+            pagesLeftInSection = endsHere ? m["left"] as? Int : nil
             let before = currentEntry
             updateCurrentEntry(m["entry"] as? Int)
             noteSectionEnd(from: before)

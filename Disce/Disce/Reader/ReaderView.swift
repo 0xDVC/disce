@@ -26,10 +26,11 @@ struct ReaderView: View {
             PageArea(model: model)
                 .scaleEffect(model.receded ? 0.96 : 1)
                 .blur(radius: model.receded ? 8 : 0)
-                .navigationTitle(model.chapterTitle)
+                // The book's title, as in Books, so the Window menu and Mission Control name books, not chapters.
+                .navigationTitle(model.record.title)
                 // With the sidebar hidden, the window buttons, the sidebar button and Back all sit over the page, so
                 // the title keeps clear of them on both sides and stays centred.
-                .quietTitle(Text(model.chapterTitle), clear: columns == .detailOnly ? 200 : 110)
+                .quietTitle(Text(model.record.title), clear: columns == .detailOnly ? 200 : 110)
                 // Practice takes over the page, not the window: the Contents sidebar stays live beside it, and
                 // choosing anything there gives the page back at that place.
                 .overlay {
@@ -71,6 +72,12 @@ struct ReaderView: View {
                     }
                     // With the title drawn over the page, the page's own controls keep to the right edge.
                     ToolbarSpacer(.flexible)
+                    // Search, as in Books: a magnifier on the page's side, opening the sidebar's field as ⌘F does.
+                    if !model.practicing { ToolbarItem(placement: .primaryAction) {
+                        Button { model.beginSearch() } label: { Image(systemName: "magnifyingglass") }
+                            .help("Find in Book (\u{2318}F)")
+                            .accessibilityLabel("Find in Book")
+                    } }
                     // The ribbon, as in Books: an outline until this page is marked, then red.
                     if !model.practicing { ToolbarItem(placement: .primaryAction) {
                         let marked = model.currentBookmark != nil
@@ -628,6 +635,9 @@ struct PageArea: View {
     nonisolated static let bar: CGFloat = 52
     /// Why Show Me just stopped on this book, said for a few seconds each time it tries and is refused.
     @State private var stopped: ShowMeStatus.Stop?
+    /// The pointer is moving over the page.
+    @State private var pointing = false
+    @State private var rest = Rest()
 
     var body: some View {
         GeometryReader { geo in
@@ -652,12 +662,15 @@ struct PageArea: View {
                 if model.settings.layout == .scroll { BarFade(paper: model.paper) }
 
                 if paged {
-                    turnZone(-1).frame(width: side, height: geo.size.height)
-                    turnZone(1).frame(width: side, height: geo.size.height).offset(x: geo.size.width - side)
+                    TurnZone(dir: -1, model: model, shown: pointing && (model.spine > 0 || model.page > 0))
+                        .frame(width: side, height: geo.size.height)
+                    // Turned past the last page, the book is finished, so this arrow is always there.
+                    TurnZone(dir: 1, model: model, shown: pointing)
+                        .frame(width: side, height: geo.size.height).offset(x: geo.size.width - side)
                 }
-                if let label = model.pageLabel, paged, model.invite == nil, model.justMarked == nil, model.endAt == nil, stopped == nil {
-                    Text(label).font(.system(size: 11)).monospacedDigit().foregroundStyle(.tertiary)
-                        .frame(width: geo.size.width).offset(y: geo.size.height - 30)
+                if paged, model.invite == nil, model.justMarked == nil, model.endAt == nil, stopped == nil {
+                    PageFoot(model: model, detail: pointing)
+                        .frame(width: geo.size.width - side * 2).offset(x: side, y: geo.size.height - 30)
                 }
                 // After a section: an offer, never a takeover. It sits at the page's foot until taken or put off,
                 // and comes and goes by itself. It takes the page number's place, on the line every notice at the
@@ -725,6 +738,19 @@ struct PageArea: View {
                 }
             }
         }
+        // As in Books, moving the pointer over the page brings out the arrows at its sides and the rest of its foot,
+        // and they go once it rests.
+        .onContinuousHover { phase in
+            switch phase {
+            case .active:
+                if !pointing { pointing = true }
+                rest.after(2) { pointing = false }
+            case .ended:
+                rest.cancel()
+                pointing = false
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: pointing)
         .onChange(of: ShowMeStatus.shared.stop) { _, stop in
             guard let stop, stop.book == model.record.id, FigureWriter.on else { return }
             stopped = stop
@@ -744,11 +770,88 @@ struct PageArea: View {
         .animation(.smooth(duration: 0.22), value: model.openMark)
     }
 
-    private func turnZone(_ dir: Int) -> some View {
-        Color.clear.contentShape(Rectangle()).onTapGesture { dir > 0 ? model.next() : model.previous() }
+    private func clamp(_ v: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat { max(lo, min(max(lo, hi), v)) }
+}
+
+/// A margin beside the page that turns it when clicked. While the pointer moves over the page it shows its arrow, as
+/// Books does, and the arrow darkens under the pointer.
+private struct TurnZone: View {
+    let dir: Int
+    let model: ReaderModel
+    let shown: Bool
+    @State private var over = false
+
+    var body: some View {
+        Color.clear.contentShape(Rectangle())
+            .overlay {
+                Image(systemName: dir > 0 ? "chevron.compact.right" : "chevron.compact.left")
+                    .font(.system(size: 30, weight: .light))
+                    .foregroundStyle(over ? .primary : .secondary)
+                    .opacity(shown ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
+            .onHover { over = $0 }
+            .onTapGesture { dir > 0 ? model.next() : model.previous() }
+            .accessibilityElement()
+            .accessibilityLabel(dir > 0 ? "Next Page" : "Previous Page")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { dir > 0 ? model.next() : model.previous() }
+    }
+}
+
+/// The foot of a book's page, as Books has it: the printed page under each page, and while the pointer moves, where
+/// that is in the book and how many pages are left in this section. A spread that starts and ends on the same printed
+/// page shows its number once, in the middle.
+private struct PageFoot: View {
+    let model: ReaderModel
+    let detail: Bool
+    /// The gap between pages side by side; the page script's own.
+    private static let gap: CGFloat = 64
+
+    var body: some View {
+        GeometryReader { geo in
+            let first = model.pageLabel, last = model.lastPageLabel
+            let pageWidth = (geo.size.width - Self.gap) / 2
+            ZStack(alignment: .topLeading) {
+                if model.sideBySide == 2, let first, let last, last != first {
+                    number(first).frame(width: pageWidth)
+                    number(last).frame(width: pageWidth).offset(x: pageWidth + Self.gap)
+                } else if let first {
+                    number(first).frame(width: geo.size.width)
+                }
+                if detail, let left = model.pagesLeftInSection {
+                    Text(left == 0 ? "Last page in chapter" : left == 1 ? "1 page left in chapter" : "\(left) pages left in chapter")
+                        .frame(width: geo.size.width, alignment: .trailing)
+                        .transition(.opacity)
+                }
+            }
+            .font(.system(size: 11)).monospacedDigit().foregroundStyle(.tertiary)
+            .lineLimit(1)
+        }
+        .frame(height: 14)
+        .allowsHitTesting(false)
     }
 
-    private func clamp(_ v: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat { max(lo, min(max(lo, hi), v)) }
+    /// A printed page number, given the book's length while the pointer moves, as in "12 of 240". It changes at once:
+    /// centred, a fade from "12" to "12 of 240" would lay the two over each other.
+    private func number(_ label: String) -> some View {
+        let total = detail && Int(label) != nil ? model.printedPages : nil
+        return Text(total.map { "\(label) of \($0)" } ?? label).contentTransition(.identity).transaction { $0.animation = nil }
+    }
+}
+
+/// Runs something once the pointer has rested for a while; each move puts it off again.
+@MainActor private final class Rest {
+    private var work: DispatchWorkItem?
+
+    func after(_ seconds: TimeInterval, _ action: @escaping @MainActor () -> Void) {
+        work?.cancel()
+        let w = DispatchWorkItem { MainActor.assumeIsolated { action() } }
+        work = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: w)
+    }
+
+    func cancel() { work?.cancel(); work = nil }
 }
 
 /* ─────────────────────────────────────────────────────────
