@@ -28,8 +28,6 @@ struct ReaderView: View {
                 .navigationSplitViewColumnWidth(min: 200, ideal: 260, max: 380)
         } detail: {
             PageArea(model: model, fullScreen: fullScreen)
-                .scaleEffect(model.receded ? 0.96 : 1)
-                .blur(radius: model.receded ? 8 : 0)
                 // The book's title, as in Books, so the Window menu and Mission Control name books, not chapters.
                 .navigationTitle(title)
                 // With the sidebar hidden, the window buttons and the sidebar button sit over the page, so the title
@@ -821,6 +819,11 @@ struct PageArea: View {
                     .transition(.opacity.combined(with: .offset(y: 8)))
                 }
             }
+            // The page falls back as practice frosts over it. Inside the reader, not around it: around it, the
+            // transform keeps the page from reaching up under the title bar, so the book lays out again 52 points
+            // shorter beneath practice and comes back a page earlier.
+            .scaleEffect(model.receded ? 0.96 : 1)
+            .blur(radius: model.receded ? 8 : 0)
         }
         // As in Books, moving the pointer over the page brings out the arrows at its sides and the rest of its foot,
         // and they go once it rests.
