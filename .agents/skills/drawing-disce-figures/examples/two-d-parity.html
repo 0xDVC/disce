@@ -20,11 +20,11 @@
 		const seg = (t, a, b) => clamp((t - a) / (b - a))
 		const ones = (bits) => bits.reduce((a, b) => a + b, 0)
 
-		// Section 6.2.1. The flaw first: Figure 6.4's 16 bits with one even-parity bit, where a flip is caught but not
-		// found. Then the same bits folded four by four, as in Figure 6.5, with a parity bit ending each row, a row of
-		// column parities, and the corner bit over those. P1 asks for the parity bits of 1110 0110 1001 0101 by hand
-		// and P2 for a double-bit error, so this uses Figure 6.4's bits and flips one bit at a time.
-		const D = [0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 0, 1, 1]
+		// Section 6.2.1. The flaw first: 16 bits with one even-parity bit, where a flip is caught but not found. Then
+		// the same bits folded four by four, with a parity bit ending each row, a row of column parities, and the corner
+		// bit over those. The book's problems ask for parity bits by hand and for a double-bit error, so this uses bits
+		// of its own and flips one bit at a time.
+		const D = [1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 0, 0, 1, 0, 1]
 		const N = 4
 		// The frame as sent, N + 1 rows of N + 1: every row and every column, parity bits included, has an even count.
 		const frame = []
@@ -51,7 +51,7 @@
 			r < N && c < N ? `Row ${r + 1}, column ${c + 1}` : r < N ? `Row ${r + 1}’s parity bit` : c < N ? `Column ${c + 1}’s parity bit` : 'The corner bit'
 
 		const fig = {
-			source: 'Kurose and Ross · Section 6.2.1 · Figure 6.5',
+			source: 'Example after Kurose and Ross · Section 6.2.1',
 			title: 'Two-dimensional parity',
 			width: 400,
 			prompt: 'If the parity bit at the end of row 2 flips on the way, which lines does the receiver find odd?',
@@ -72,8 +72,8 @@
 				'The corner bit keeps the parity column even, so it goes odd too and crosses row 2 at the flipped bit, which gets fixed.',
 			],
 			lesson: 'The corner bit checks the other parity bits, so the receiver can find and fix any single flip itself: forward error correction.',
-			quote: 'Although our discussion has focused on the original d bits of information, a single error in the parity bits themselves is also detectable and correctable.',
-			page: 457,
+			quote: 'A flip in a parity bit is caught and fixed the same way as a flip in the data.',
+			page: null,
 			ask: { t: 2, say: 'Every row and column, parity bit included, has an even number of ones.' },
 			try: { label: 'Which bit flips', min: 0, max: (N + 1) * (N + 1) - 1, step: 1, value: 1 * (N + 1) + N, out: (v) => named(at(v)) },
 
@@ -104,7 +104,7 @@
 				const x0 = (w - span) / 2 + T / 2, y0 = 34 + T / 2
 				const gx = (c) => x0 + c * (T + G) + (c === N ? PG - G : 0)
 				const gy = (r) => y0 + r * (T + G) + (r === N ? PG - G : 0)
-				// The same bits in one row, as Figure 6.4 draws them, with the parity bit set apart at the end.
+				// The same bits in one row, with the parity bit set apart at the end.
 				const s = 19, step = s + 2.5, line = D.length * step - 2.5 + 10 + s
 				const lx = (k) => (w - line) / 2 + s / 2 + k * step + (k === D.length ? 10 - 2.5 : 0)
 				const ly = 26

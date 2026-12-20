@@ -41,7 +41,7 @@
 		// gives both the same key S. P9 asks the reader to work out p = 11 and g = 2 by hand, so this uses other numbers.
 		const p = 23, g = 5, sb = 15
 		const dh = {
-			source: 'Kurose and Ross · Section 8.2.2 · Problem P9',
+			source: 'Example after Kurose and Ross · Section 8.2.2',
 			title: 'Diffie-Hellman key exchange',
 			width: 440,
 			prompt: 'Trudy copied every number that crossed the network. What else does she need to work out their key?',
@@ -62,8 +62,8 @@
 				'One is enough: with Alice’s secret she can do exactly what Alice does with what Bob sent.',
 			],
 			lesson: 'That’s Diffie-Hellman: a shared session key built from public values, safe because working back to a secret takes far too long at real sizes.',
-			quote: 'Diffie-Hellman is not as versatile as RSA in that it cannot be used to encrypt messages of arbitrary length; it can be used, however, to establish a symmetric session key, which is in turn used to encrypt messages.',
-			page: 624,
+			quote: 'Diffie-Hellman doesn’t encrypt the messages themselves: it agrees a shared session key, and that key encrypts them.',
+			page: null,
 			ask: { t: 3, say: 'Alice and Bob each kept a secret and sent a public number. Trudy copied everything sent.' },
 			stepMs: 1500,
 			try: { label: 'Alice’s secret number', min: 1, max: p - 2, step: 1, value: 6, out: (v) => `${v}` },

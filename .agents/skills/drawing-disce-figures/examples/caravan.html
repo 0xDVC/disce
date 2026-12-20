@@ -18,7 +18,7 @@
 		// Section 1.4.1. Ten cars; the booth serves one car every s seconds, so car k (from 0) leaves it at (k + 1)·s/60
 		// minutes, then drives 100 km at v km/h. The ask phase shows the book's own case; the question changes it.
 		const caravan = {
-			source: 'Kurose and Ross · Section 1.4.1 · Figure 1.17',
+			source: 'Example after Kurose and Ross · Section 1.4.1',
 			title: 'The caravan',
 			width: 560,
 			prompt: 'Now the booth takes a minute a car, and the drive six minutes. When the first car arrives, where’s the last?',
@@ -35,8 +35,9 @@
 				'It hasn’t left yet: the first car arrives after seven minutes, and the last only leaves the booth at ten.',
 			],
 			lesson: 'Getting through the booth is the transmission delay; the drive is the propagation delay.',
-			quote: 'In this case, the first few cars in the caravan will arrive at the second tollbooth before the last cars in the caravan leave the first tollbooth.',
-			page: 38,
+			// In Disce, the book's own sentence and its printed page; an example written for the kit says it in its own words.
+			quote: 'When the booth is slower than the drive, the first cars reach the next booth before the last have left this one.',
+			page: null,
 			ask: { t: 62, say: 'The book’s caravan, 12 seconds a car at the booth and an hour’s drive, arrives together.' },
 			runSay: 'The booth takes the first car.',
 			try: { label: 'Booth time per car', min: 6, max: 90, step: 6, value: 60, out: (v) => `${v} s`, set: () => (caravan.moved = true) },
