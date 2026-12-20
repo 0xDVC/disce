@@ -185,9 +185,18 @@ final class ReaderModel {
     var openMark: MarkRef? {
         didSet {
             // A note is logged once, when its card closes with words that weren't there when it opened.
-            if let old = oldValue, old != openMark, let h = mark(old.id), h.note != noteAtOpen {
-                logEvent(.noted, at: Position(spine: h.spine, offset: h.start), ref: h.id, ["note": h.note])
+            if let old = oldValue, old != openMark, let h = mark(old.id) {
+                // Note made a highlight only to hold a note, so closing it with none and nothing asked takes the
+                // highlight back: he set the note aside, not the passage.
+                if h.id == noting, h.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, talks[h.id] == nil {
+                    marks.removeAll { $0.id == h.id }
+                    saveMarks()
+                    logEvent(.unhighlighted, at: Position(spine: h.spine, offset: h.start), ref: h.id)
+                } else if h.note != noteAtOpen {
+                    logEvent(.noted, at: Position(spine: h.spine, offset: h.start), ref: h.id, ["note": h.note])
+                }
             }
+            if oldValue != nil, openMark != oldValue { noting = nil }
             if openMark != oldValue { noteAtOpen = openMark.flatMap { mark($0.id)?.note }; asking = false }
         }
     }
@@ -202,6 +211,8 @@ final class ReaderModel {
     /// The passage whose answer is on its way.
     private(set) var thinking: UUID?
     @ObservationIgnored private var noteAtOpen: String?
+    /// The highlight Note just made, over words that had none.
+    @ObservationIgnored private var noting: UUID?
     /// The note whose marker was clicked, shown in a card under the marker.
     var footnote: Footnote?
     /// The figure opened large, and whether it has finished growing out of the page.
@@ -919,6 +930,7 @@ final class ReaderModel {
             markRect = s.rect
             openMark = MarkRef(id: h.id)
             asking = ask
+            if openNote, joined.isEmpty { noting = h.id }
         }
     }
 

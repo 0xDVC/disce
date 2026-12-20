@@ -129,6 +129,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - The end of practice gives a best day of two hours or more in hours, such as "14 h", not "840 min".
 
 ### Fixed
+- Note on words you hadn't highlighted, then closing it without writing anything, leaves the words as they were.
+  Before, it kept a highlight with no note, which you hadn't asked for.
 - Highlights in some PDFs, such as Inference Engineering, sit on their words. On pages that don't start at the
   page's corner they were drawn up and to the right, often over blank space, where clicking them did nothing.
 - A PDF highlight appears as soon as you make it and goes as soon as you remove it. Before, it could stay
