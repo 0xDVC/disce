@@ -421,6 +421,28 @@ struct LayoutCommands: View {
                 .disabled(model == nil)
         }
         Divider()
+        // As in Books, the type grows and shrinks from the menu wherever focus is, not only with Aa open. A PDF zooms.
+        // ⌘= is the same key as ⌘+ without Shift, so both make it bigger.
+        Button(model?.pdf != nil ? "Zoom In" : "Bigger") { size(1) }
+            .keyboardShortcut("+", modifiers: .command).disabled(!can(1))
+        Button("Bigger") { size(1) }
+            .keyboardShortcut("=", modifiers: .command).disabled(!can(1)).hidden()
+        Button(model?.pdf != nil ? "Zoom Out" : "Smaller") { size(-1) }
+            .keyboardShortcut("-", modifiers: .command).disabled(!can(-1))
+        Divider()
+    }
+
+    private func size(_ d: Int) {
+        guard let model else { return }
+        if model.pdf != nil { model.zoomPDF(d) } else { model.settings.step(d) }
+    }
+
+    private func can(_ d: Int) -> Bool {
+        guard let model else { return false }
+        if model.pdf != nil {
+            return d > 0 ? model.pdfZoom < ReaderModel.pdfZooms.last! - 0.01 : model.pdfZoom > 1.01
+        }
+        return d > 0 ? model.settings.size < ReaderSettings.sizes.last! : model.settings.size > ReaderSettings.sizes.first!
     }
 }
 

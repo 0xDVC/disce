@@ -65,6 +65,13 @@ nonisolated struct ReaderSettings: Codable, Equatable {
 
     static let sizes: [Double] = [13, 14, 15, 16, 17, 19, 21, 24, 28, 32]
 
+    /// One size bigger (`d` 1) or smaller (-1), stopping at the ends.
+    mutating func step(_ d: Int) {
+        let sizes = Self.sizes
+        let i = sizes.firstIndex { $0 >= size } ?? sizes.count - 1
+        size = sizes[max(0, min(sizes.count - 1, i + d))]
+    }
+
     static var saved: ReaderSettings {
         get {
             UserDefaults.standard.data(forKey: "reader").flatMap { try? JSONDecoder().decode(ReaderSettings.self, from: $0) } ?? ReaderSettings()
@@ -119,13 +126,12 @@ struct TypePopover: View {
     }
 
     private func stepper(_ d: Int, size: CGFloat, disabled: Bool) -> some View {
-        Button { if let pdf { pdf.zoomPDF(d) } else { step(d) } } label: {
+        Button { if let pdf { pdf.zoomPDF(d) } else { settings.step(d) } } label: {
             Text("A").font(.system(size: size, weight: .regular, design: settings.serif ? .serif : .default))
                 .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(disabled)
-        .help(pdf != nil ? (d < 0 ? "Zoom Out" : "Zoom In") : (d < 0 ? "Smaller" : "Bigger"))
-        .keyboardShortcut(d < 0 ? "-" : "+", modifiers: .command)
+        .help(pdf != nil ? (d < 0 ? "Zoom Out (\u{2318}\u{2212})" : "Zoom In (\u{2318}+)") : (d < 0 ? "Smaller (\u{2318}\u{2212})" : "Bigger (\u{2318}+)"))
     }
 
     /// Layout as one capsule matching the size control, named in words: symbols for these three didn't read.
@@ -189,11 +195,6 @@ struct TypePopover: View {
         FontRow(name: name, serif: serif, chosen: settings.serif == serif) { settings.serif = serif }
     }
 
-    private func step(_ d: Int) {
-        let sizes = ReaderSettings.sizes
-        let i = sizes.firstIndex { $0 >= settings.size } ?? sizes.count - 1
-        settings.size = sizes[max(0, min(sizes.count - 1, i + d))]
-    }
 }
 
 private struct FontRow: View {
