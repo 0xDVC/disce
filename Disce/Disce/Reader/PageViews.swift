@@ -363,6 +363,12 @@ final class PagedPDFView: PDFView {
     func tint(_ theme: ReaderSettings.Theme, dark: Bool) {
         guard let doc = document as? ThemedDocument, doc.look.theme != theme || doc.look.dark != dark else { return }
         doc.look = (theme, dark)
+        repaint()
+    }
+
+    /// Draws the pages again, and the strip's pictures of them: after a theme change, or highlights coming or going,
+    /// which PDFKit doesn't notice since it shows none of them itself.
+    func repaint() {
         drawn = [:]
         DispatchQueue.main.async { [weak self] in self?.drawAhead() }
         func redraw(_ v: NSView) { v.needsDisplay = true; v.layer?.setNeedsDisplay(); v.subviews.forEach(redraw) }
@@ -691,7 +697,16 @@ nonisolated final class ThemedPage: PDFPage {
         // The highlights go on last, in their own colours: on a tinted page, as they lie over the EPUB page's dark
         // paper. PDFKit doesn't show them itself (see `MarkAnnotation`).
         let dark = tinted && (look?.dark == true || look?.theme == .night)
-        for case let a as MarkAnnotation in annotations where a.bounds.intersects(area) { a.paint(in: context, dark: dark) }
+        // PDFKit draws a page from its box's corner, but a highlight's bounds are in the page's own space: a book
+        // whose pages start at (28, 28) had every highlight painted that far up and right of its words, where a
+        // click couldn't find it.
+        let corner = bounds(for: box).origin
+        context.saveGState()
+        context.translateBy(x: -corner.x, y: -corner.y)
+        for case let a as MarkAnnotation in annotations where a.bounds.intersects(area.offsetBy(dx: corner.x, dy: corner.y)) {
+            a.paint(in: context, dark: dark)
+        }
+        context.restoreGState()
     }
 
     /// The page as printed, tinted in the theme's colours; false, having drawn nothing, when the theme has no tint or

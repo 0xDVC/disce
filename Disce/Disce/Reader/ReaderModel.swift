@@ -1689,6 +1689,9 @@ final class ReaderModel {
     /// Draws every highlight as a PDF highlight, one per line, in the same tints the EPUB page uses.
     func drawPDFMarks() {
         guard pdf != nil else { return }
+        // PDFKit repaints a page for an annotation it shows, and it shows none of these: without this, a new
+        // highlight stayed invisible, and a removed one stayed drawn, until the page happened to be drawn again.
+        defer { (pdfView as? PagedPDFView)?.repaint() }
         for a in pdfMarks.values.joined() { a.page?.removeAnnotation(a) }
         pdfMarks = [:]
         var moved = false

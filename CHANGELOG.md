@@ -129,6 +129,10 @@ Unreleased to the version and date, and copy that section into the update's note
 - The end of practice gives a best day of two hours or more in hours, such as "14 h", not "840 min".
 
 ### Fixed
+- Highlights in some PDFs, such as Inference Engineering, sit on their words. On pages that don't start at the
+  page's corner they were drawn up and to the right, often over blank space, where clicking them did nothing.
+- A PDF highlight appears as soon as you make it and goes as soon as you remove it. Before, it could stay
+  invisible, or stay drawn after removing, until the page was drawn again.
 - Closing a book's window gives back the memory it used. Before, every book you had closed stayed in memory
   until you quit Disce, about 60 MB each.
 - A PDF added before Disce set aside meaningless titles, such as "true", takes its file's name, as in Books, when
