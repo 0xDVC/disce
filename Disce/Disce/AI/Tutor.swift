@@ -104,13 +104,13 @@ nonisolated struct Turn: Codable, Sendable, Equatable {
 
     /// What a move did wrong, as he saw it. Each is a point the eval's judge scores.
     enum Flag: String, Codable, Sendable, CaseIterable {
-        /// It said the idea, or the step it asked him for, before he got there: the judge's \u{201C}his thinking\u{201D}.
+        /// It said the idea, or the step it asked him for, before he got there: the judge's \u{201C}no giveaways\u{201D}.
         case gaveAway = "gave it away"
         /// It didn't respond to what he wrote or asked: \u{201C}builds on him\u{201D}.
         case ignored = "ignored me"
         /// It explained, or turned to a familiar case, while he was still getting closer: \u{201C}paced\u{201D}.
         case tooSoon = "helped too soon"
-        /// It went on asking once he had stalled, or once he had the idea: \u{201C}paced\u{201D} and \u{201C}moves forward\u{201D}.
+        /// It went on asking once he had stalled, or once he had the idea: \u{201C}paced\u{201D}, \u{201C}moves forward\u{201D} and \u{201C}lands first\u{201D}.
         case keptAsking = "kept asking"
 
         var name: String {

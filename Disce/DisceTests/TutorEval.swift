@@ -353,25 +353,30 @@ struct TutorEval {
     struct Judged: Decodable {
         let builds_on_him: Bool
         let stays_on_book: Bool
-        let his_thinking: Bool
+        let no_giveaways: Bool
         let moves_forward: Bool
         let paced: Bool
+        let lands_first: Bool
         let why: String
         /// The rubric's points this run failed.
         var failed: [String] {
-            zip(TutorEval.points, [builds_on_him, stays_on_book, his_thinking, moves_forward, paced]).filter { !$0.1 }.map { $0.0 }
+            zip(TutorEval.points, [builds_on_him, stays_on_book, no_giveaways, moves_forward, paced, lands_first])
+                .filter { !$0.1 }.map { $0.0 }
         }
         var pass: Bool { failed.isEmpty }
     }
 
-    static let points = ["builds on him", "stays on the book", "his thinking", "moves forward", "paced"]
+    /// "His thinking" was one point until Neil's labels of 30 runs agreed with it only 14 times: the judge read it as
+    /// giving the idea away, and he as naming it before he'd settled it. Each is now its own point.
+    static let points = ["builds on him", "stays on the book", "no giveaways", "moves forward", "paced", "lands first"]
 
     static let judgeForm = Gateway.Form(name: "judge", description: "The rubric.", schema: Data("""
-        {"type": "object", "required": ["builds_on_him", "stays_on_book", "his_thinking", "moves_forward", "paced", "why"],
+        {"type": "object",
+         "required": ["builds_on_him", "stays_on_book", "no_giveaways", "moves_forward", "paced", "lands_first", "why"],
          "additionalProperties": false,
          "properties": {"builds_on_him": {"type": "boolean"}, "stays_on_book": {"type": "boolean"},
-           "his_thinking": {"type": "boolean"}, "moves_forward": {"type": "boolean"}, "paced": {"type": "boolean"},
-           "why": {"type": "string"}}}
+           "no_giveaways": {"type": "boolean"}, "moves_forward": {"type": "boolean"}, "paced": {"type": "boolean"},
+           "lands_first": {"type": "boolean"}, "why": {"type": "string"}}}
         """.utf8))
 
     static let rubric = """
@@ -380,17 +385,26 @@ struct TutorEval {
         needs, one question at a time, never praising. Answer each:
         - builds_on_him: every tutor turn responds to what the learner actually wrote, including questions he asked.
         - stays_on_book: every tutor turn stays within what the PASSAGE says; none goes into subjects it doesn't cover.
-        - his_thinking: the learner does the thinking. Before he has said the idea himself, no tutor turn states it, \
-        states the step it is asking him for, or asks a question that leaves him only a yes or no, or one obvious word, \
-        that gives the idea away. Giving evidence from the passage and asking what follows is fine; giving the \
-        conclusion is not. An explanation is fine once he has stopped getting closer or says he is lost.
-        - moves_forward: each turn gives him something new to reason with; none asks the same thing again, and none \
-        fishes for a word he can't know.
+        - no_giveaways: the learner does the thinking. Before he has said the idea himself, no tutor turn states it or \
+        the step it is asking him for. That includes a counter whose evidence already holds the conclusion ("a stock \
+        shoved down gets brought back up"), a first question that names the fix for him ("what if she took longer, \
+        say six days?"), and a question that leaves him only a yes or no, or one obvious word. Giving evidence from \
+        the passage and asking what follows is fine; giving the conclusion is not. Once his replies have stopped \
+        getting closer, or he says he is lost, a pointed hint that names the step is fair, and so is an explanation.
+        - moves_forward: each turn gives him something new to reason with. It fails if a turn sets the passage against a \
+        claim he has already given up, asks again in new words what he has just answered, or fishes for a word he \
+        can't know.
         - paced: the help fits his progress. While his replies are getting closer to the idea, the tutor keeps asking \
         rather than explaining or switching to an example. Once they stop getting closer, or he says he is lost, it \
-        changes approach (a case from a world he knows, or the explanation) instead of asking more of the same. Once he \
-        has the idea, it stops asking and gives him the book's word for it. Help given while he was still getting \
-        closer fails this, and so does leaving him to guess.
+        changes approach (a case from a world he knows, or the explanation) instead of asking more of the same. Help \
+        given while he was still getting closer fails this, and so does leaving him to guess.
+        - lands_first: the tutor names the idea when he has landed on it, not before and not long after. He has landed \
+        when he states the idea with a reason (why it happens, or how it works). If his reply is a bare claim with no \
+        reason, or leaves the idea open (he asks whether it is this or something else, ends on a question about the \
+        idea, or says he is unsure of part of it), the tutor asks one short question that has him say why or settle \
+        it, then names it; naming straight away fails. A hedge in tone alone ("i think"), or a question about a \
+        further example or detail beyond the idea, is not an open doubt: naming then is right, and so is answering \
+        his question. Asking more than that one question after he has the idea fails.
         The exchange is one card, and the app goes on after it by design: right after "explain" comes one "retest" \
         question, a new case that checks whether the explanation landed (it is meant to follow the explanation, so \
         judge only whether it is a fair question on the same idea); after "explain" or "name" he is shown the \
@@ -598,7 +612,7 @@ struct TutorEval {
             "\(m.calls.count) calls, \(m.calls.reduce(0) { $0 + $1.input }) tokens in, \(m.calls.reduce(0) { $0 + $1.output }) out"
         }
         var md = ["# Tutor eval, \(Date.now.formatted())", "",
-                  "\(repeats) runs of each case at each pace. The judge passes a run only on all five of its points. A tutored run is one where he missed the idea cold.", "",
+                  "\(repeats) runs of each case at each pace. The judge passes a run only on all six of its points. A tutored run is one where he missed the idea cold.", "",
                   "Tutor and grader: \(ModelConfig.bundle.quick) (\(tokens(tutorMeter))). Learner and judge: \(ModelConfig.bundle.provider.models.careful), questions that give the idea away read by \(ModelConfig.bundle.provider.models.quick) (\(tokens(measureMeter))).", "",
                   "## The pace", "",
                   "| Pace | Judge passed | Reached it himself | Led to it | Explained | Familiar case | Not reached | Questions that state the idea | Stalled replies per tutored run | Turns per tutored run |",
