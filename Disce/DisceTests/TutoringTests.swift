@@ -6,8 +6,7 @@ private func turn(_ move: Move, _ say: String, _ reply: String) -> Turn { Turn(m
 
 /// The tutor's decisions, with no model: each test replays grades through `Tutoring.next` and checks what it does.
 struct TutoringTests {
-    /// Neil's session on \u{201C}Why does putting everything on paper help?\u{201D}: he had the idea by his second answer
-    /// and was asked six more narrower questions for the book's word, \u{201C}working memory\u{201D}.
+    /// Once he has the idea, narrower questions can only fish for the book's word (\u{201C}working memory\u{201D}); he is given it.
     @Test func `an idea without the book's word gets the word, not more questions`() {
         let cold = Tutoring.next(turns: [], showed: .missing, reply: "it helps with offloading your thinking down",
                                  missesInRow: 0, rightCold: 1)
@@ -28,8 +27,7 @@ struct TutoringTests {
         #expect(Tutoring.next(turns: after, showed: .missing, reply: "a1", missesInRow: 0, rightCold: 1) == .ask(.explain))
     }
 
-    /// The eval's \u{201C}goes round\u{201D} learner got the familiar case wrong too (\u{201C}i'd just keep it steady\u{201D}) and
-    /// was sent to the bridge, to name the book's terms for a wrong answer. His answer there decides what comes next.
+    /// The bridge names the book's terms for his answer to the familiar case, so a wrong answer can't go there.
     @Test func `a familiar case answered wrongly gets the explanation, and only one answered rightly the bridge`() {
         let after = [turn(.narrower, "q?", "it keeps it balanced"), turn(.simpler, "s?", "i'd just keep it steady")]
         func next(_ showed: Showed, wrong: String = "") -> Tutoring.Step {
@@ -41,8 +39,7 @@ struct TutoringTests {
         #expect(next(.terms) == .reveal)
     }
 
-    /// The eval's confused learner, 13 Dec: he got the photo case wrong but asked how it bore on the dealer, and was
-    /// handed the whole answer. His question is answered first; once his questions are used up, the explanation.
+    /// His question is answered before the whole answer is handed over; once his questions are used up, the explanation.
     @Test func `a familiar case answered wrongly with a question gets the question answered first`() {
         let asking = "uh i'd probably just ask again, like send 'hey can u send the photos' a couple more times? but wait is this about the car thing, like she keeps reordering cars cause she can't see the ones already coming?"
         let after = [turn(.answer, "a?", "so she should cut the reaction time to two days, right?"), turn(.simpler, "s?", asking)]
@@ -64,8 +61,7 @@ struct TutoringTests {
         #expect(Tutoring.stuck("no idea what that means"))
     }
 
-    /// The eval's confused learner, 13 Dec: his guess at overshooting ended in \u{201C}idk\u{201D}, was taken as lost, and
-    /// never read; the tutor turned to a group chat just as he reached the book's idea.
+    /// Taken as lost, a hedged guess goes unread and the tutor turns away just as he reaches the book's idea.
     @Test func `a guess that ends in idk is his answer, read and asked on from`() {
         let hedged = "i guess i figured if she fixes the shortfall quicker the lot just gets back to normal sooner, so less swinging? like faster is usually better with delays, right? unless you mean it makes her overshoot or something, idk."
         #expect(!Tutoring.stuck(hedged))
@@ -90,8 +86,8 @@ struct TutoringTests {
         #expect(!Grounding.repeats("What does writing a task down free your mind to do?", asked))
     }
 
-    /// The eval's \u{201C}confused\u{201D} learner asked \u{201C}is sweating an example?\u{201D} and got another question
-    /// that ignored it. A question back is answered first; \u{201C}is that right?\u{201D} and \u{201C}what do you mean?\u{201D} are not.
+    /// A question back (\u{201C}is sweating an example?\u{201D}) is answered first rather than ignored; \u{201C}is that right?\u{201D} and
+    /// \u{201C}what do you mean?\u{201D} are not.
     @Test func `his question gets an answer before the next question, twice at most`() {
         let asked = "so it pulls it back the other way? is sweating an example?"
         #expect(Tutoring.asks(asked))
@@ -141,15 +137,14 @@ struct TutoringTests {
         #expect(Grounding.turn(filled("Good question, it does. What happens when it gets too cold?"), move: .answer, passage: passage, world: nil) == nil)
         #expect(Grounding.turn(filled("Yes, it does. What does your body do when it gets too cold?"), move: .answer, passage: passage, world: nil,
                                asked: ["What does your body do when it gets too cold?"]) == nil)
-        // Nor one that asks what the passage says, which he hasn't in front of him (the eval's confused learner, 13 Dec).
+        // Nor one that asks what the passage says, which he hasn't in front of him.
         #expect(Grounding.turn(filled("They are all ways of writing it down. What does the passage say happens when it gets too cold?"),
                                move: .answer, passage: passage, world: nil) == nil)
         #expect(Grounding.turn(filled("You said it stays put. What does the book say the loop does next?"), move: .narrower, passage: passage, world: nil) == nil)
     }
 
-    /// The eval's confused learners: \u{201C}long-term memory fills up\u{201D} got a narrower question about what was
-    /// missing, then the book's word, and he left still believing it. A wrong idea is put to his own test first, and
-    /// one his test doesn't shift goes up the same ladder as any other stall.
+    /// Narrowing and naming leave a wrong idea (\u{201C}long-term memory fills up\u{201D}) standing, so it is put to his own test
+    /// first; one his test doesn't shift goes up the same ladder as any other stall.
     @Test func `a claim the passage contradicts gets a counter question, and the ladder when it holds`() {
         let wrong = "long-term memory gets full"
         #expect(Tutoring.next(turns: [], showed: .missing, reply: "x", missesInRow: 0, rightCold: 1, wrong: wrong) == .ask(.counter))
@@ -222,8 +217,7 @@ struct TutoringTests {
         #expect(next([q(false), asked]) == .ask(.simpler))
     }
 
-    /// The eval's confused learners: a counter that could only be put by naming the right memory failed the checks,
-    /// and the fallback explained the idea on the first turn, before he had tried for it.
+    /// Explaining as the fallback would hand him the idea on the first turn, before he has tried for it.
     @Test func `a move with nothing that passes the checks gives way to a narrower question before the explanation`() {
         #expect(Tutoring.fallback(.counter) == .narrower)
         #expect(Tutoring.fallback(.answer) == .narrower)

@@ -14,10 +14,9 @@ struct ShowMePane: NSViewRepresentable {
 }
 
 /// A book window's web view for its Show Me figures, with no network, running a figure's script with the kit in the
-/// page's theme. It is made when the book has a figure and kept while the window is open, so its process is already
-/// running and a figure loads on it before the pane opens: the pane slides in with the figure on it, as a sidebar
-/// comes with its list, instead of sliding in blank and filling a second later. Continue or Esc puts the figure away;
-/// its page link lights the book's sentence; each answer goes in the log.
+/// page's theme. Made when the book has a figure and kept while the window is open, so a figure loads before the pane
+/// opens and the pane slides in with it already drawn, not blank. Continue or Esc puts the figure away; its page link
+/// lights the book's sentence; each answer goes in the log.
 final class FigureStage: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     let web: FigureWeb
     private weak var model: ReaderModel?

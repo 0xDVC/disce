@@ -84,8 +84,8 @@ actor Gateway {
     func fill(_ form: Form, tier: Tier, system: String, text: String, own: String = "", tokens: Int? = nil, images: [Data] = [],
               cancelled: @escaping @Sendable () -> Bool = { false }) async throws -> Data {
         // The limit is on the book's text. The system is Disce's own fixed instructions, which for a figure carry the
-        // whole figure skill, and `own` isn't the book's: a figure's script sent back with its section (6,000 characters
-        // or so on a section of up to 11,000) went over the limit, so the rewrite of a long section's figure was refused.
+        // whole figure skill, and `own` isn't the book's: a figure's script sent back with a long section would
+        // otherwise go over it.
         guard text.count <= Self.mostText else { throw Refusal.tooLong(text.count) }
         try await confirm()
         // The account check can take a while; the window may have closed meanwhile.
@@ -96,8 +96,8 @@ actor Gateway {
         // long reply, such as a figure's script after the thinking that works it out, takes longer still.
         let timeout: TimeInterval = tokens != nil ? 600 : tier == .ahead ? 300 : 60
         // The form goes in byte for byte, because the model fills its fields in the order the schema gives them.
-        // Parsed into a dictionary they come out in hash order: the label form went out as closer, showed, wrong, quote,
-        // missing, so the grader decided whether he got closer before it had labelled what he showed.
+        // Parsed into a dictionary they'd come out in hash order, and the grader could decide whether he got closer
+        // before labelling what he showed.
         let reply: String?
         switch config.provider {
         case .anthropic:
@@ -124,8 +124,8 @@ actor Gateway {
                 // Only endpoints that keep nothing, and only ones that hold the reply to the form.
                 "provider": ["zdr": true, "require_parameters": true],
             ]
-            // Its thinking counts against the reply's tokens. Left to think at length, Gemini 4 Neon's grades came back
-            // cut off, and every tutoring run broke off before the tutor spoke.
+            // Its thinking counts against the reply's tokens: a model left to think at length, such as Gemini 4 Neon,
+            // cuts its grades off before the tutor speaks.
             if tier == .live && config.thinkBriefly { head["reasoning"] = ["effort": "low"] }
             let body = try JSONSerialization.data(withJSONObject: head).dropLast()
                 + Data(#","response_format":{"type":"json_schema","json_schema":{"name":"\#(form.name)","strict":true,"schema":"#.utf8)

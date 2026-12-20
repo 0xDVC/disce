@@ -92,12 +92,10 @@ struct PDFPageView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSView {
         let view = PagedPDFView()
-        // PDFKit runs Vision's document recognition on every page it shows, for Live Text in scanned pages and to
-        // find form fields: two to three cores for some seconds after each turn, though Disce takes no scanned books
-        // and fills no forms. PDFView's switch for it is private, so it's set only where it exists; were a later
-        // macOS to drop it, PDFKit would just analyse pages again. Private, it suits only the Mac app downloaded
-        // from GitHub: App Store Connect reads selector names out of every upload and turns away builds that name a
-        // private one (ITMS-90338, guideline 2.5.1), so an iPad, iPhone or Mac App Store build must leave it out.
+        // PDFKit runs Vision's document recognition on every page it shows (Live Text, form fields), taking two to
+        // three cores for seconds after each turn, though Disce takes no scanned books and fills no forms. The switch
+        // is private, so it's set only where it exists. App Store Connect turns away builds that name a private
+        // selector (ITMS-90338, guideline 2.5.1), so only the Mac app downloaded from GitHub may keep this.
         if view.responds(to: Selector(("setDocumentAnalysisEnabled:"))) {
             view.setValue(false, forKey: "documentAnalysisEnabled")
         }
@@ -270,7 +268,6 @@ final class BookWeb: WKWebView {
                 samples.append((e.timestamp, dx))
                 samples.removeAll { e.timestamp - $0.t > 0.1 }
             case .down:
-                // An up or down swipe turns one page, as before.
                 if !turned, abs(moved.height) > 40 { turned = true; moved.height < 0 ? model.next() : model.previous() }
             case .none: break
             }
@@ -553,7 +550,7 @@ final class PagedPDFView: PDFView {
         if abs(d) < 0.5, abs(springV) < 8 { link?.invalidate(); link = nil; place(target); land(); return }
         place(target + d)
         // The contents marker moves once the new spread is more than halfway in, while it is still arriving: the
-        // spring's last half second is too slight to see, and waiting for PDFKit to land made the marker lag.
+        // spring's last half second is too slight to see, and waiting for PDFKit to land would make the marker lag.
         if turn != 0, !told, abs(d) < bounds.width / 2 { told = true; model?.pdfPageChanged(to: startFirst + turn * perSpread) }
     }
 
@@ -777,9 +774,8 @@ nonisolated final class MarkAnnotation: PDFAnnotation {
     }
 }
 
-/// A PDF the reader opens. Its pages are `ThemedPage`s, drawn in the colours of the window showing it: each window
-/// can have its own theme, and with one set of colours for every PDF, a page turn in a Paper window drew its pages
-/// in a Night window's colours. Being its own delegate, it makes its pages itself.
+/// A PDF the reader opens. Its pages are `ThemedPage`s, drawn in the colours of the window showing it, since each
+/// window can have its own theme. Being its own delegate, it makes its pages itself.
 nonisolated final class ThemedDocument: PDFDocument, PDFDocumentDelegate {
     typealias Look = (theme: ReaderSettings.Theme, dark: Bool)
 

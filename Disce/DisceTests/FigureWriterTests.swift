@@ -216,8 +216,7 @@ private actor Routed: Transport {
         #expect(saved["5:0"]?.left.count == 1)
     }
 
-    /// A plan made when PDF sections were cut at page breaks stands, so nothing is paid for twice: its written figure's
-    /// mark moves to the section's end, and its pick still to write is written.
+    /// A plan saved when PDF sections were cut at page breaks is kept, so nothing is paid for twice.
     @Test func `a plan from the old page cut is kept, its figure moves to the section's end, and its last pick is written`() async throws {
         let text = Self.section[0].text as NSString
         func pick(_ sentence: String) -> FigureWriter.Pick {

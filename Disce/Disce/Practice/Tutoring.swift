@@ -18,9 +18,9 @@ nonisolated enum Tutoring {
     /// Questions in a row on one card before the tutor steps back even while he's getting closer: past this, the next
     /// kind of help serves him better than one more question.
     static let mostQuestions = 4
-    /// Replies in a row that get him no closer before the tutor goes up a rung. The eval's sweep of 1 to 3 (10 Dec):
-    /// a learner going round in circles was helped well in 5 of 9 runs at 1, and 1 of 9 at 2 or 3, where a second
-    /// question of the same kind only had him restate his guess. Learners getting closer never meet the limit.
+    /// Replies in a row that get him no closer before the tutor goes up a rung. At 1, a learner going round in circles
+    /// is helped well in 5 of 9 eval runs, against 1 of 9 at 2 or 3, where a second question of the same kind only has
+    /// him restate his guess. Learners getting closer never meet the limit.
     static let patience = 1
     /// His questions answered on one card before the tutor goes on without answering: past two, the passage is the
     /// better answer, and it comes up.
@@ -75,7 +75,6 @@ nonisolated enum Tutoring {
         return .ask(ask)
     }
 
-    /// His questions the tutor has answered on this card.
     static func answers(_ turns: [Turn]) -> Int { turns.filter { $0.move == .answer }.count }
 
     /// A right cold answer that gave way when the tutor pushed back on it: it didn't hold, whatever came after.
@@ -117,8 +116,7 @@ nonisolated enum Tutoring {
     /// He says he's lost, or asks what the question has to do with anything: narrowing further won't reach him.
     /// \u{201C}Not sure\u{201D} or \u{201C}idk\u{201D} says so only with little else beside it. Tacked onto a reply that
     /// reasons (\u{201C}unless you mean it makes her overshoot or something, idk\u{201D}), it hedges a guess, and the guess
-    /// is his answer to read: taken as lost, the eval's confused learner was moved to a familiar case just as he
-    /// reached the idea.
+    /// is his answer to read: taking it as lost would move him to a familiar case just as he reaches the idea.
     static func stuck(_ reply: String) -> Bool {
         let t = Grounding.normalize(reply)
         if t.firstMatch(of: /\b((do ?n.?t|do not) (get|understand|follow)|confused|lost me|i'?m lost|what do you mean(?! by)|how is (that|this|it) (related|relevant|connected)|what does (that|this) have to do)\b/) != nil {

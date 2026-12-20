@@ -197,10 +197,9 @@ final class ChromeView: NSView {
         }
     }
 
-    /// Full screen keeps the toolbar in a window of its own, which slides down with the menu bar. macOS paints that
-    /// window's title bar solid white with an edge blur under it, so the bar showed as a pale band over both the
-    /// sidebar's glass and the page. Clearing both lets the glass and the page run up under the buttons. AppKit can
-    /// paint them back, so this runs again each time the bar comes down.
+    /// Full screen keeps the toolbar in a window of its own, which slides down with the menu bar, and macOS paints its
+    /// title bar solid white with an edge blur: a pale band over the sidebar's glass and the page. Clearing both lets
+    /// them run up under the buttons. AppKit can paint them back, so this runs each time the bar comes down.
     private func clearFullScreenBar() {
         for w in NSApp.windows where String(describing: type(of: w)) == "NSToolbarFullScreenWindow" {
             var views: [NSView] = w.contentView.map { [$0] } ?? []

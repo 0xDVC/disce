@@ -51,8 +51,8 @@ final class EventLog {
 
     init(at url: URL) {
         guard sqlite3_open(url.path, &db) == SQLITE_OK else { sqlite3_close(db); db = nil; return }
-        // The book-and-kind indexes are built here, on the main thread, the first time a log from before them is
-        // opened: once, and about a tenth of a second for 200,000 events, years of reading.
+        // A log without the indexes gets them here, on the main thread, once: about a tenth of a second for 200,000
+        // events, years of reading.
         sqlite3_exec(db, """
             PRAGMA journal_mode = WAL;
             CREATE TABLE IF NOT EXISTS event (
@@ -62,9 +62,8 @@ final class EventLog {
             CREATE INDEX IF NOT EXISTS event_book_kind ON event (book, kind, at);
             CREATE INDEX IF NOT EXISTS event_kind ON event (kind, at);
             """, nil, nil, nil)
-        // A concept or boxed idea is named by its place, which two books can share, so its card's id has carried its
-        // book since 15 December. A log from before has its answers, tutoring and chapters set aside renamed to match;
-        // run again, this finds nothing left to rename.
+        // A concept or boxed idea is named by its place, which two books can share, so its card's id carries its book.
+        // Older answers, tutoring and chapters set aside are renamed to match; once they are, this finds nothing.
         sqlite3_exec(db, """
             UPDATE event SET ref = book || '/' || ref
                 WHERE kind IN ('answered', 'tutored') AND (ref LIKE 'concept:%' OR ref LIKE 'box:%');
@@ -203,7 +202,6 @@ final class EventLog {
     /// A chapter's connecting case, as he answered it at the chapter's end.
     struct ConnectingCase {
         let at: Date
-        /// The chapter's title.
         let title: String
         /// The two ideas it took, by name, as they were when he answered.
         let names: [String]

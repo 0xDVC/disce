@@ -336,7 +336,7 @@ function setHighlights(list) {
     if (!spots.has(h.id)) continue;
     const [a, b] = spots.get(h.id), r = rangeFor(a, b); if (!r) continue;
     hlRanges.push([h.id, r]); marked.push({id: h.id, r, color: h.color, note: h.note});
-    // A highlight made before the list showed pages learns its own, from where its words start.
+    // A highlight saved without a page learns its own, from where its words start.
     const label = h.page == null && labelAt(a);
     if (label) pages.push([h.id, label]);
   }

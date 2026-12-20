@@ -21,11 +21,10 @@ nonisolated struct ShowMe: Codable, Hashable, Sendable, Identifiable {
     /// The first sentence of the paragraph where the mechanism starts.
     let opens: String
     let spine: Int
-    /// Where `opens` starts and how long it is.
     let offset: Int
     let length: Int
-    /// The sentence the book's account of the mechanism ends on, which the mark sits after. Figures written before
-    /// 12 December have none, and keep their mark after `opens`.
+    /// The sentence the book's account of the mechanism ends on, which the mark sits after. Older figures have none,
+    /// and keep their mark after `opens`.
     var after: Spot? = nil
     /// The book's sentence the figure shows at work, where it is, and its printed page.
     let quote: String
@@ -38,7 +37,6 @@ nonisolated struct ShowMe: Codable, Hashable, Sendable, Identifiable {
     /// The body of a function of the parts library that returns the figure object `DisceFigure.mount` runs.
     var script: String
 
-    /// The sentence the mark sits after.
     var mark: Spot { after ?? Spot(text: opens, spine: spine, offset: offset, length: length) }
 }
 
@@ -277,7 +275,7 @@ extension Notification.Name {
 }
 
 /// Why Show Me stopped writing, until a request goes through: Settings says it under its switch, and the reader of
-/// that book says it at the page's foot. A refused request otherwise left Show Me looking like it was doing nothing.
+/// that book says it at the page's foot, so a refused request doesn't leave Show Me looking idle.
 @MainActor @Observable final class ShowMeStatus {
     static let shared = ShowMeStatus()
 
@@ -304,9 +302,8 @@ actor FigureWriter {
     nonisolated static var on: Bool { UserDefaults.standard.bool(forKey: key) }
     /// How far past the start of his section figures are written, in characters: about a quarter of an hour of
     /// reading at the 240 words a minute adults read non-fiction (Brysbaert, 2019), longer for a dense book. A figure
-    /// takes two to four minutes to write, so two sections ahead (Inference Engineering's are a page each) was often
-    /// passed before its figure was ready. Each figure costs about 45 cents, so the reach is also what's paid for ahead
-    /// of him, and lost if he stops reading the book.
+    /// takes two to four minutes to write, so a shorter reach is often passed before its figure is ready. Each figure
+    /// costs about 45 cents, so the reach is also what's paid for ahead of him, and lost if he stops reading the book.
     nonisolated static let reach = 20_000
     /// Sections planned at once. A plan takes about four seconds, so a reach of a dozen sections is planned in about
     /// fifteen, before the first figure is written.
@@ -324,8 +321,8 @@ actor FigureWriter {
         return all[k..<end]
     }
 
-    /// A figure is about 4,000 tokens of script after about 15,000 of thinking (Kurose 1.4.1, 11 Dec: 12,000 ran out
-    /// before the script began), and the thinking counts towards the limit.
+    /// A figure is about 4,000 tokens of script after about 15,000 of thinking, and the thinking counts towards the
+    /// limit: 12,000 can run out before the script begins.
     nonisolated static let tokens = 32_000
 
     private let gateway: Gateway
@@ -369,7 +366,7 @@ actor FigureWriter {
         let spine: Int
         let offset: Int
         let length: Int
-        /// Where the section has finished explaining it, which the mark sits after (none in plans before 12 December).
+        /// Where the section has finished explaining it, which the mark sits after (none in older plans).
         var after: ShowMe.Spot? = nil
         var id: String { "show:\(spine):\(offset)" }
     }
@@ -383,7 +380,7 @@ actor FigureWriter {
     }
 
     /// A section's plan and what came of it: each pick written and passed, or failed with what the check found.
-    /// `why` and `dropped` say why a section has no figure (none before 12 December).
+    /// `why` and `dropped` say why a section has no figure (older saves have neither).
     nonisolated struct Saved: Codable, Sendable {
         var picks: [Pick]
         var why: String?
@@ -442,8 +439,8 @@ actor FigureWriter {
         guard !r.reader.isClosed else { return }
         let chunks = r.chunks()
         var saved = Self.load(folder, book: r.book)
-        // A figure written before 12 December has its mark after the sentence its mechanism opens on, before what it
-        // asks about. It moves to the end of its section, which costs nothing.
+        // An older figure with its mark after the sentence its mechanism opens on, before what it asks about, has it
+        // moved to the end of its section, which costs nothing.
         var moved = false
         for chunk in chunks {
             for (key, s) in saved {
@@ -494,9 +491,9 @@ actor FigureWriter {
         }
     }
 
-    /// The plans another cut of the book made for this section's text (PDF sections were cut at page breaks until
-    /// 12 December). They stand, so nothing is planned, or paid for, twice, and their picks still to write are written
-    /// with this section's.
+    /// The plans another cut of the book made for this section's text (older PDF sections were cut at page breaks).
+    /// They stand, so nothing is planned, or paid for, twice, and their picks still to write are written with this
+    /// section's.
     nonisolated static func earlier(_ chunk: Chunk, in saved: [String: Saved]) -> [String] {
         saved.compactMap { key, s in key != chunk.key && s.picks.contains { chunk.holds(spine: $0.spine, offset: $0.offset) } ? key : nil }
     }
@@ -592,12 +589,11 @@ actor FigureWriter {
     }
 
     /// The look-back. The writer lays a figure out by its numbers without seeing it, and its captions are where that
-    /// shows: in the eval of 12 Dec, a caption named a count or state its picture didn't show in 6 of 24 figures. So
-    /// once a figure has passed the check, the writer gets two pictures of it, at the question and at the end, with
-    /// the captions, and fixes what disagrees. A fix that fails the check is dropped and the figure kept as it was.
-    /// Returns the figure to keep and what the writer found. Only the figure eval runs it for now, judging each figure
-    /// before and after: it goes into `write(_ r:)` once a full run shows it pays for its cost, about 45% more per
-    /// figure (12 Dec, cut short at 10 figures: real fixes in 3, none made worse, one more the judge would ship).
+    /// shows: about one figure in four has a caption naming a count or state its picture doesn't show. So once a
+    /// figure has passed the check, the writer gets two pictures of it, at the question and at the end, with the
+    /// captions, and fixes what disagrees. A fix that fails the check is dropped and the figure kept as it was.
+    /// Returns the figure to keep and what the writer found. Only the figure eval runs it: it goes into `write(_ r:)`
+    /// once a full run shows it pays for its cost, about 45% more per figure.
     func lookBack(_ show: ShowMe, _ p: Pick, in chunk: Chunk, level: Int) async -> (ShowMe, [String]) {
         guard Self.on, let shots = await FigureShots.take(show) else { return (show, []) }
         let own = """

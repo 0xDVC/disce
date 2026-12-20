@@ -85,8 +85,8 @@ final class Library {
         if let data = try? Data(contentsOf: index), let saved = try? JSONDecoder().decode([BookRecord].self, from: data) {
             books = saved
         }
-        // Before books kept a finished date, the last page alone said so. Once per library, so a book he has put
-        // back among those he's reading stays there.
+        // Once per library, books at their last page get a finished date, so one he later puts back among those
+        // he's reading stays there.
         let dated = "Disce.finishedDated.\(root.path)"
         if !UserDefaults.standard.bool(forKey: dated) {
             for i in books.indices where books[i].finished == nil && (books[i].progress ?? 0) >= 1 {
@@ -139,8 +139,8 @@ final class Library {
     /// The book whose name is being changed: Rename… in its menu sets it, and the library window asks for the name.
     var renaming: String?
 
-    /// A book's name as he gives it. A PDF can carry a junk title (\u{201C}true\u{201D}), and one added before
-    /// import learnt to set those aside kept it, with nothing left in the file to name it by. Blank leaves it as it was.
+    /// A book's name as he gives it, such as for a PDF with a junk title (\u{201C}true\u{201D}) and nothing better in
+    /// the file. Blank leaves it as it was.
     func rename(_ id: String, to title: String) {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, let i = books.firstIndex(where: { $0.id == id }), books[i].title != t else { return }
@@ -148,7 +148,6 @@ final class Library {
         save()
     }
 
-    /// Mark as Finished, or back to Still Reading.
     func setFinished(_ id: String, _ on: Bool) {
         guard let i = books.firstIndex(where: { $0.id == id }), (books[i].finished != nil) != on else { return }
         books[i].finished = on ? .now : nil
@@ -178,8 +177,7 @@ final class Library {
             try Self.prepare(url, root: root, known: known)
         }.value
         guard var record = made else {
-            // A book added before junk titles were set aside still says "true"; adding its file again names it as
-            // Books does, after the file.
+            // A PDF already in the library under a junk title ("true") takes its file's name, as Books does.
             if let r = self.record(id), r.kind == .pdf, Self.junk(r.title) {
                 rename(id, to: url.deletingPathExtension().lastPathComponent)
             }

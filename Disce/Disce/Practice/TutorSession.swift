@@ -53,12 +53,9 @@ import SwiftUI
     private(set) var novel: String?
     /// The other ideas a mixed case is set among: while it's up, the card doesn't say which section it's from.
     private(set) var among: [String] = []
-    /// The new case up is a what-if.
     var whatIf: Bool { novel != nil && setup.newCase?.whatIf == true }
     private(set) var finding = false
-    /// His cold answer.
     private(set) var first = ""
-    /// The tutor's moves, each with what he wrote back.
     private(set) var turns: [Turn] = []
     /// The reading of his cold answer, once it's back: the evidence the card is rated and placed on.
     private(set) var graded: Graded?
@@ -84,7 +81,6 @@ import SwiftUI
         self.setup = setup
     }
 
-    /// The question he is answering.
     var question: String { novel ?? card.cue }
     /// Whether the card asks through a new case, which `start` finds.
     var findsCase: Bool { setup.newCase != nil }
@@ -175,7 +171,6 @@ import SwiftUI
     /// After two wrong tries he can have the term given, set apart as given.
     func giveTerm() { settle(nil) }
 
-    /// What he flagged the tutor's move at `i` for, or nil to clear it.
     func flag(_ i: Int, _ flag: Turn.Flag?) {
         if turns.indices.contains(i) { turns[i].flag = flag }
     }

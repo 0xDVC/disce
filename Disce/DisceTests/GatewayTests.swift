@@ -474,7 +474,6 @@ struct GatewayTests {
         let paragraph = Self.section[1].text as NSString
         #expect(c.spine == 4 && c.offset == 120 + paragraph.range(of: "When a loss").location)
         #expect(c.quote == "When a loss is detected, the sender halves its congestion window")
-        // The sentence and the one after it: enough to answer against, and what his answer is read against.
         // Only the one sentence that states it: the next sentence, however close, is left to the book.
         #expect(c.passage == quote)
         #expect(c.card(book: "kurose").context == "3.7 TCP Congestion Control \u{00B7} page 264")

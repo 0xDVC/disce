@@ -374,7 +374,6 @@ extension Gateway {
         return nil
     }
 
-    /// What the tutor model is given for one move.
     nonisolated static func tutorText(_ move: Move, concept: String, question: String, passage: String, said: [String],
                                       missing: String, world: String?, asked: [String], wrong: String = "",
                                       familiar: String = "") -> String {
@@ -476,8 +475,8 @@ extension Gateway {
             """
     }
 
-    /// Which way a what-if's change goes. Left to choose, the model changed what the idea depends on every time, so
-    /// the answer was always no and knowing what doesn't matter, the edge of the idea, was never asked.
+    /// Which way a what-if's change goes, set by code: left to choose, the model changes what the idea depends on every
+    /// time, so the answer is always no and the edge of the idea, what doesn't matter, is never asked.
     nonisolated enum WhatIf: Sendable { case undoes, keeps }
 
     /// A case the book doesn't give, or nil when the model can't be used or its reply fails the checks. `among` are

@@ -145,9 +145,8 @@ nonisolated extension EPUBBook {
 }
 
 /// A PDF's pages as passages, under the outline entry each part falls in. A page where a section starts is cut at
-/// the section's heading: the words above it end the section before (Inference Engineering's 1.4.1 runs on under
-/// 1.4.2's page, and filed whole under 1.4.2 it left 1.4.1 one sentence long). Without the heading on the page, the
-/// section starts at the page's top.
+/// the section's heading: the words above it end the section before, which otherwise runs on under the next one's page
+/// and is left a sentence long. Without the heading on the page, the section starts at the page's top.
 /// Running heads (\u{201C}3.7 \u{2022} TCP CONGESTION CONTROL 263\u{201D}) are left out: a first line whose letters repeat atop
 /// three or more pages is the book's furniture, not its text. A passage still starts at its offset in the page's text.
 nonisolated func pdfPassages(_ pdf: PDFDocument, title: String, pages range: Range<Int>? = nil) -> [Passage] {
@@ -414,8 +413,8 @@ actor SearchIndex {
     /// characters, in reading order. `ahead`: the place after `to` where another chapter takes up the question, which
     /// Ask only points to and never reads to him. Only passages that teach are used (`teaches`).
     ///
-    /// Tried against Apple's on-device sentence embedding on a 238-page textbook: the words alone found the passage
-    /// a question leaned on every time, and adding meaning only let glossaries and exercises in.
+    /// Words alone, not Apple's on-device sentence embedding: on a 238-page textbook the words found the passage a
+    /// question leaned on every time, and adding meaning only let glossaries and exercises in.
     func related(to question: String, from: Position, to: Position, chapterKey: Int, most: Int)
         -> (earlier: [Passage], ahead: Passage?) {
         // The question's rarest words in this book say what it's about; "the" and "why" say nothing.

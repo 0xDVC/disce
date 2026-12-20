@@ -18,9 +18,8 @@ nonisolated struct Reading: Sendable {
     /// Faster than this is turning pages, not reading them: about 600 words a minute, past which comprehension
     /// falls away (Rayner et al., 2016).
     static let fastest = 60.0  // characters a second
-    /// For a PDF spell logged without its pages' characters (before 12 December): under this many seconds a page
-    /// on average is skimming. It was ten, which let a skim through Inference Engineering's first chapter count as
-    /// reading it, though its pages hold about 1,500 characters, 25 seconds at the fastest.
+    /// For a PDF spell logged without its pages' characters: under this many seconds a page on average is skimming.
+    /// A page holds about 1,500 characters, 25 seconds at the fastest.
     static let pdfSecondsPerPage = 20.0
     /// For an EPUB spell that crosses files, which can't be measured in characters: seconds per file crossed.
     static let secondsPerFile = 30.0
@@ -45,7 +44,6 @@ nonisolated struct Reading: Sendable {
         return s.seconds >= secondsPerFile * Double(s.to.spine - s.from.spine + 1)
     }
 
-    /// Whether a spell of real reading passed over this place.
     func has(_ p: Position) -> Bool {
         spells.contains { s in
             if pdf { return (s.from.spine...s.to.spine).contains(p.spine) }

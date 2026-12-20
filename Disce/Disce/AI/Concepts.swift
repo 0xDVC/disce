@@ -15,8 +15,8 @@ nonisolated struct Concept: Codable, Hashable, Sendable {
     let passage: String
     let section: String
     let page: String?
-    /// The idea is cause and effect: changing one thing in it changes another. Nil for ideas written before
-    /// 13 December, which are taken to be.
+    /// The idea is cause and effect: changing one thing in it changes another. Nil, for ideas saved without it, counts
+    /// as true.
     var mechanism: Bool? = nil
 
     func card(book: String) -> Card {
@@ -36,7 +36,6 @@ nonisolated struct Chunk: Sendable {
 
     var text: String { passages.map { squash($0.text) }.joined(separator: "\n\n") }
 
-    /// Whether a place in the book falls inside this chunk's text.
     func holds(spine: Int, offset: Int) -> Bool {
         passages.contains { $0.spine == spine && offset >= $0.start && offset < $0.start + ($0.text as NSString).length }
     }
@@ -113,8 +112,8 @@ actor ConceptWriter {
         guard !running.contains(book) else { return }
         running.insert(book)
         defer { running.remove(book) }
-        // Text another cut of the book already has concepts in (PDF sections were cut at page breaks until 12
-        // December) isn't written again, so no idea is asked about twice.
+        // Text another cut of the book already has concepts in (older PDF sections were cut at page breaks) isn't
+        // written again, so no idea is asked about twice.
         let saved = Self.load(folder, book: book), have = saved.values.flatMap(\.concepts)
         let todo = chunks().filter { c in saved[c.key] == nil && !have.contains { c.holds(spine: $0.spine, offset: $0.offset) } }
         for chunk in todo {

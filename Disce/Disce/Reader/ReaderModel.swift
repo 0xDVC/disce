@@ -15,8 +15,7 @@ nonisolated enum Meaning: String, Codable, CaseIterable, Identifiable {
         switch self { case .key: "Key Idea"; case .question: "Question"; case .example: "Example"; case .disagree: "Disagree" }
     }
     /// The meaning beside the words: its dot, its bar and a note's marker. One soft ink in light and dark, Books' own
-    /// menu dots, of a family with the page's ink below; not the system's bright yellow and blue, which are for
-    /// buttons and made the list shout beside the page.
+    /// menu dots; the system's bright yellow and blue are for buttons and would make the list shout beside the page.
     var hex: UInt32 {
         switch self { case .key: 0xEFD039; case .question: 0x95B9FF; case .example: 0x99DC82; case .disagree: 0xFF9BB4 }
     }
@@ -65,7 +64,6 @@ struct Figure: Identifiable, Equatable {
     static func == (a: Figure, b: Figure) -> Bool { a.id == b.id }
 }
 
-/// A marked page: where it starts, and how to name it in the list.
 nonisolated struct Bookmark: Codable, Identifiable, Hashable {
     var id = UUID()
     var spine: Int
@@ -182,7 +180,6 @@ final class ReaderModel {
     }
     @ObservationIgnored private var appearanceWatch: NSKeyValueObservation?
     var dark: Bool { settings.theme == .night || systemDark }
-    /// The page's colour as it shows now.
     var paper: Color { settings.theme.background(dark: dark) }
     var selection: PageSelection?
     var openMark: MarkRef? {
@@ -225,7 +222,6 @@ final class ReaderModel {
     private(set) var removed: Highlight?
 
     // MARK: Search state
-    /// The search field is showing in the sidebar.
     private(set) var searching = false
     /// Bumped on every ⌘F, so the field takes focus again even when it is already showing.
     private(set) var searchRequest = 0
@@ -708,7 +704,7 @@ final class ReaderModel {
             selection = PageSelection(text: text, start: start, end: end, rect: rect(m["rect"]),
                                       prefix: m["prefix"] as? String, suffix: m["suffix"] as? String, page: m["page"] as? String)
         case "pages":
-            // Highlights from before the list showed pages, given theirs by the page they are on.
+            // Highlights saved without a printed page, given theirs by the page they are on.
             guard let pairs = m["pages"] as? [[Any]] else { return }
             var changed = false
             for p in pairs {
@@ -893,8 +889,8 @@ final class ReaderModel {
             h.text = longest(all)
             if let sel = pdfSelection(h) { h.text = pdfText(sel) }
         }
-        // Lays the highlight down. A joined one is found again on the page by its words, so in a book it waits
-        // for the page to read out the joined words first.
+        // A joined highlight is found again on the page by its words, so in a book it waits for the page to read
+        // out the joined words first.
         let lay = { [self] (h: Highlight) in
             marks.removeAll { m in joined.contains { $0.id == m.id } }
             marks.append(h)
@@ -1104,7 +1100,6 @@ final class ReaderModel {
 
     // MARK: - Bookmarks
 
-    /// The bookmark on the page you're looking at, if there is one.
     var currentBookmark: Bookmark? {
         bookmarks.first { b in
             guard b.spine == spine else { return false }
@@ -1148,8 +1143,8 @@ final class ReaderModel {
         }
     }
 
-    /// Goes to a place from outside the book, such as a practice card's \u{201C}Open in Book\u{201D}.
-    /// Goes to a place. With `spot` (a practice card's words, from its citation), those words light up there for a moment.
+    /// Goes to a place from outside the book, such as a practice card's \u{201C}Open in Book\u{201D}. With `spot` (the
+    /// card's words, from its citation), those words light up there for a moment.
     func go(place p: Position, spot: String? = nil) {
         back = Position(spine: spine, offset: pdf == nil ? offset : page)
         backLabel = pageLabel

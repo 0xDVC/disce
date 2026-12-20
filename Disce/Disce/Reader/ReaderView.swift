@@ -69,8 +69,7 @@ struct ReaderView: View {
                     // (⇧⌘L) and the sidebar's views in the View menu (⌥⌘1–2). Back sits at the page's foot, as in Books.
                     // With the title drawn over the page, the page's own controls keep to the right edge.
                     ToolbarSpacer(.flexible)
-                    // In full screen the bar is a window of its own that slides down over the page, so the title
-                    // rides in it, between the spacers and on no platter, as Books' does.
+                    // In full screen the title rides in the bar, between the spacers and on no platter, as Books' does.
                     if fullScreen {
                         ToolbarItem {
                             Text(title).font(.system(size: 13, weight: .semibold))
@@ -221,7 +220,6 @@ struct SidebarView: View {
                                 .id(Item.entry(e.id))
                         }
                     case .marks:
-                        // Bookmarks first, in reading order, each with its red ribbon; then the highlights.
                         if !model.bookmarks.isEmpty {
                             Section {
                                 ForEach(model.bookmarks) { b in
@@ -356,7 +354,6 @@ struct SidebarView: View {
                 .font(.system(size: 12)).foregroundStyle(.secondary)
                 .selectionDisabled()
         }
-        // One section per chapter, in reading order.
         let hits = model.hits
         let chapters = hits.indices.filter { $0 == 0 || hits[$0 - 1].chapter != hits[$0].chapter }
         ForEach(chapters, id: \.self) { start in
@@ -1001,8 +998,8 @@ private extension Int {
 }
 
 /// Runs something once the pointer has rested for a while; each move puts it off again. A task, not a
-/// DispatchWorkItem: a cancelled work item stayed queued holding its action, and with it the page and its book, so a
-/// closed reader window never let go of its book.
+/// DispatchWorkItem: a cancelled work item stays queued holding its action, and with it the page and its book, so a
+/// closed reader window would never let go of its book.
 @MainActor private final class Rest {
     private var work: Task<Void, Never>?
 
@@ -1720,7 +1717,6 @@ struct PageLayer: View {
                         .animation(.easeOut(duration: 0.1))))
                 .id(PageSelectionKey(s))
                 .position(x: clamp(s.rect.midX, 150, size.width - 150),
-                          // Its edge 8 points from the words, above them or below.
                           y: above ? s.rect.minY - 8 - h / 2 : s.rect.maxY + 8 + h / 2)
         }
         if let ref = model.openMark, let h = model.mark(ref.id) {
@@ -1762,7 +1758,6 @@ struct PageLayer: View {
                     .transition(.scale(scale: 0.5).combined(with: .opacity).animation(.spring(duration: 0.32, bounce: 0.2)))
             }
         }
-        // A figure sits above everything else on the page while it's open.
         if let f = model.figure {
             FigureZoom(model: model, figure: f, size: size)
                 .hitFrame(hits, "figure")

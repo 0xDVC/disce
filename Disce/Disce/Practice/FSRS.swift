@@ -40,7 +40,6 @@ nonisolated enum FSRS {
 
     static func due(_ m: Memory) -> Date { m.last.addingTimeInterval(Double(interval(m.stability)) * 86_400) }
 
-    /// The memory after rating a card at `t`.
     static func review(_ m: Memory?, _ rating: Rating, at t: Date) -> Memory {
         let g = Double(rating.rawValue)
         guard let m else {

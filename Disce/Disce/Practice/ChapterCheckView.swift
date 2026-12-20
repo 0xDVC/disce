@@ -139,12 +139,10 @@ struct Connected {
     }
 }
 
-/// Practice's opening step after a chapter read to its end: first \u{201C}What do you understand?\u{201D} in his own
-/// words, with the book gone; then the chapter's key ideas in the author's words, ticked off by whether he had them;
-/// last, a case where two of the ideas he read are at work together, as the socratic-tutor skill's final check ends
-/// on one integrative problem. A check is a test, so the case gets no tutor: what he missed is in the cards.
-/// `done` gets his words, the ideas he had and the case he answered when he finished, or nil words when he put it
-/// off for the cards.
+/// Practice's opening step after a chapter read to its end: he explains the chapter in his own words with the book
+/// gone, ticks off its key ideas in the author's words, then answers one case where two of them work together (the
+/// socratic-tutor skill's integrative final check). A check is a test, so the case gets no tutor: what he missed is
+/// in the cards. `done` gets nil words when he puts it off for the cards.
 struct ChapterCheckStep: View {
     let check: ChapterCheck
     let risen: Bool
@@ -201,7 +199,6 @@ struct ChapterCheckStep: View {
         .onChange(of: writing) { if !writing, connection == nil, step == .connect { finish() } }
     }
 
-    /// Whether the check ends on a case: two ideas he read to put together.
     private var connects: Bool { check.read.count >= 2 }
 
     /// The case is written once he's done recalling, while he ticks his ideas off; put off, it costs nothing.
@@ -229,7 +226,6 @@ struct ChapterCheckStep: View {
         }
     }
 
-    /// The next step, or the cards: the ideas to tick when the chapter has any, then the case when one was written.
     private func next() {
         switch step {
         case .recall:
@@ -389,9 +385,7 @@ struct ChapterCheckStep: View {
         }
     }
 
-    /// Later puts the check off and goes on to the day's cards; Esc still gives the page back from anywhere. At the
-    /// case, Skip ends the check without it, and Check has his answer read. Never greyed: a disabled tinted capsule
-    /// all but vanishes, so Check waits on its own.
+    /// Check is never greyed out: a disabled tinted capsule all but vanishes, so Check waits on its own.
     private var controls: some View {
         let asking = step == .connect && !shown
         return GlassEffectContainer(spacing: 10) {

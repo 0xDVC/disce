@@ -1,10 +1,5 @@
 import SwiftUI
 
-/// Bencho's Standing calendar (bencho.dev), drawn with Disce's days: half a year as a code host draws commits, a
-/// column per week and a square per day, further along the icon's gradient the longer he read. Switch to Skyline and
-/// it stands up: the camera tips back and turns while every day rises into a bar as tall as its minutes, a wave
-/// running from the first week to the last. Point at a day for its date and what he did; while it stands, drag to turn
-/// it. Click a day he practised to see what he recalled.
 /// A day in the standing calendar: the minutes he read, and how many ideas he recalled.
 struct ReadingDay {
     let date: Date
@@ -14,14 +9,17 @@ struct ReadingDay {
     let weekday: Int
 }
 
+/// Bencho's Standing calendar (bencho.dev) with Disce's days: half a year, a column per week and a square per day,
+/// further along the icon's gradient the longer he read. Skyline stands it up, each day a bar as tall as its minutes.
+/// Click a day he practised to see what he recalled.
 struct StandingCalendar<Detail: View>: View {
     let days: [ReadingDay]
     let ink: RGB
     let ground: RGB
     let dark: Bool
-    /// What a day he recalled something on opens to.
     /// Called once today's square has landed, so the rest of the page can follow it.
     var landed: () -> Void = {}
+    /// What a day he recalled something on opens to.
     @ViewBuilder let detail: (Date) -> Detail
     /// Until today lands, the figures show the half year as it stood before today; then the digits today changed roll.
     @State private var counted = false

@@ -359,7 +359,7 @@ struct PracticeLogTests {
         answer(old, highlight, at: t0 + 2)
         old.add(.tutored, book: "b", at: nil, ref: "concept:2:100", time: t0 + 3)
         aside(old, at: t0 + 4, missed: ["concept:2:100": [2, 100], highlight: [2, 400]])
-        // The ids the cards carry now: two books with an idea at the same place no longer share one.
+        // Card ids name the book, so two books with an idea at the same place don't share one.
         let concept = Concept(name: "n", quote: "q", question: "?", spine: 2, offset: 100, passage: "p", section: "s", page: nil)
         let box = BoxedIdea(spine: 3, offset: 0, text: "t", lead: nil, section: "s", page: nil)
         let boxes = ["b", "c"].map { Deck.cards(book: $0, boxes: [box], highlights: [], chapter: { _ in "" })[0].id }

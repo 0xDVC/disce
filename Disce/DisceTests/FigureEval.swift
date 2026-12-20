@@ -283,8 +283,8 @@ struct FigureEval {
             p.hint = await text(".fig-why")
             await click(".fig-choice[data-i=\"\(right)\"]")
             await click("[data-act=check]")
-            // The run's first caption crossfades in over the question's. Reading before it lands, and going on to the
-            // next step, lost every stepped figure's first step (run of 12 Dec: 9 of 9).
+            // The run's first caption crossfades in over the question's; reading before it lands, and going on to the
+            // next step, loses a stepped figure's first step.
             await wait(500)
             // Up to a minute: every step, or the whole run with its holds.
             for _ in 0..<240 {

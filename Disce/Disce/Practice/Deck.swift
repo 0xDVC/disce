@@ -16,7 +16,6 @@ nonisolated struct Card: Identifiable, Hashable, Sendable {
     let context: String
     /// What's shown: the question, or the whole idea to reason about.
     let cue: String
-    /// What to do with it.
     let prompt: String
     /// The book's words, with the part to recall first when the book bolds one.
     let answer: String
@@ -114,7 +113,6 @@ nonisolated enum Planner {
         return score > 0.85 ? 8 : score < 0.7 ? 2 : 5
     }
 
-    /// Today's session: the cards to go through, in order.
     static func plan(_ cards: [Card], memories: [String: Memory], recent: [Rating], newToday: Int, now: Date) -> [Card] {
         let due = cards.filter { memories[$0.id].map { FSRS.due($0) <= now } ?? false }
             .sorted { FSRS.retrievability(memories[$0.id]!, at: now) < FSRS.retrievability(memories[$1.id]!, at: now) }

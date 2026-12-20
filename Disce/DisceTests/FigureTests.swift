@@ -41,7 +41,7 @@ import Testing
     }
 
     /// A mark beside the sentence a mechanism opens on reads as being about what came before it, and asks about what
-    /// he hasn't read yet: it goes after the sentence the explanation ends on, and never before the opening one.
+    /// he hasn't read yet.
     @Test func `a figure's mark goes where its explanation ends, or at the section's end, never before it opens`() throws {
         let opens = "When a loss is detected, the sender halves its congestion window."
         let ends = "The rate traces a saw: a slow climb, then a sudden drop."
@@ -72,8 +72,6 @@ import Testing
         #expect(try lands(mark(nil), after: last, in: second, spine: 5))
     }
 
-    /// Figures are written for the sections that start within reach of his section's start, not those that end within
-    /// it, and always for the next section, however long his is.
     @Test func `figures are written for the sections that start within reach, and the next one at least`() {
         func chunks(_ sizes: [Int]) -> [Chunk] {
             sizes.enumerated().map { i, n in

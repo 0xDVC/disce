@@ -68,7 +68,6 @@ private actor Model: Transport {
         return (try JSONSerialization.data(withJSONObject: ["content": [["type": "text", "text": reply]]]), response)
     }
 
-    /// Returns once the grader has been asked.
     func graderAsked() async {
         guard !asked.contains("label") else { return }
         await withCheckedContinuation { waiting = $0 }

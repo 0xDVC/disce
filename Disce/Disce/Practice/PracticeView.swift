@@ -881,7 +881,6 @@ private struct CardView: View {
     let ask: (Move) -> Void
     /// Names the bridge's current term; true gives it (Show Me).
     let name: (Bool) -> Void
-    /// Flags the tutor's move at this index, or clears its flag.
     let flag: (Int, Turn.Flag?) -> Void
     let open: () -> Void
     /// The tutor's move the pointer is over, whose flag shows.
@@ -1223,7 +1222,6 @@ nonisolated private struct Rise: TextRenderer {
     }
 }
 
-/// Plays the rise once, as the words arrive; Reduce Motion shows them at once.
 /// A blur for a card on its way out, so it softens instead of leaving as a sharp copy of itself.
 private struct Soft: ViewModifier {
     let radius: CGFloat
@@ -1253,6 +1251,7 @@ struct Shimmer: ViewModifier {
     }
 }
 
+/// Plays the rise once, as the words arrive; Reduce Motion shows them at once.
 struct Rising: ViewModifier {
     @State private var elapsed = 0.0
     @Environment(\.accessibilityReduceMotion) private var reduce

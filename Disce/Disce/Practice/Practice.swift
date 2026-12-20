@@ -66,7 +66,6 @@ final class Practice {
     private(set) var answeredToday = 0
     /// Cold answers in a row that didn't have the idea.
     private(set) var missesInRow = 0
-    /// The cards of those misses.
     private var missedRow: [Card] = []
     /// Cold answers in the book's terms since practice opened: every third, from the first, the tutor pushes back on.
     private(set) var rightCold = 0
@@ -98,7 +97,6 @@ final class Practice {
             .compactMap { memories[$0.id].map(FSRS.due) }.filter { $0 > .now }.min()
     }
 
-    /// Reads the cards from every book again and plans today's session.
     func reload() async {
         let jobs = library.books.map { ($0, library.fileURL($0)) }
         let marks = library.root.appending(path: "Marks")

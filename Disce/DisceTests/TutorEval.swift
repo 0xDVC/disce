@@ -22,8 +22,7 @@ struct TutorEval {
     static let gateway = Gateway(config: .bundle, transport: tutorMeter)
     /// What plays and measures the tutor is always the provider's own pair, whatever Settings picks: Opus as the
     /// simulated learner and the judge, and Sonnet's grader deciding whether a question gives the idea away. So a tutor
-    /// on another model is played and scored as Sonnet's was, and the two compare. They used to follow Settings, so
-    /// picking another model there changed the judge too, and had a tutor grade its own questions.
+    /// on another model is played and scored as Sonnet's was, and never grades its own questions.
     static let measureMeter = FigureEval.Meter()
     static let measure = Gateway(config: {
         var c = ModelConfig.bundle
@@ -100,7 +99,7 @@ struct TutorEval {
         .profile(name: "goes round", who: "You read it but it didn't click. Whatever the tutor asks, you restate your first guess in slightly different words, without new reasoning. You don't say you're lost and you don't ask questions.", readIt: true),
     ]
 
-    /// Neil's session of 10 Dec 2026: seven narrower questions fishing for \u{201C}working memory\u{201D}.
+    /// Neil's replies from a session that got seven narrower questions fishing for \u{201C}working memory\u{201D}.
     static let neil = Learner.script([
         "it helps with offloading your thinking down",
         "your mind has a relatively limited memory of things, and cramming too much doesnt hold too long and essentially miss out on the order of thoughts",
@@ -119,7 +118,7 @@ struct TutorEval {
         "so she should wait longer before she reacts, because reacting fast to old news makes her overreact and overshoot",
     ])
 
-    /// A learner who asks back mid-way, as the confused profile did on 10 Dec: his question needs an answer.
+    /// A learner who asks back mid-way: his question needs an answer.
     static let asksBack = Learner.script([
         "it keeps the stock where it is i think",
         "so it pulls it back the other way? is sweating an example of that?",
@@ -366,8 +365,8 @@ struct TutorEval {
         var pass: Bool { failed.isEmpty }
     }
 
-    /// "His thinking" was one point until Neil's labels of 30 runs agreed with it only 14 times: the judge read it as
-    /// giving the idea away, and he as naming it before he'd settled it. Each is now its own point.
+    /// Giving the idea away and naming it before he has settled it are separate points: as one, the judge agreed with
+    /// Neil's hand labels on only 14 of 30 runs.
     static let points = ["builds on him", "stays on the book", "no giveaways", "moves forward", "paced", "lands first"]
 
     static let judgeForm = Gateway.Form(name: "judge", description: "The rubric.", schema: Data("""
@@ -527,9 +526,8 @@ struct TutorEval {
             (Self.delays, "she should wait longer before changing her orders, because reacting so fast makes her overreact and overshoot", .idea),
             (Self.delays, "there's a delay in the balancing loop and she was overreacting, so lengthening her response delay damps the oscillations", .terms),
         ]
-        // Read as the tutor reads them: a reply after an earlier one, and an answer to a familiar case, read against
-        // that case alone. The eval's misses, 13 Dec: Neil's reply was held to say again that writing helps, and a
-        // right answer to the chat case to tie it to the dealer.
+        // Read as the tutor reads them: a later reply isn't held to repeat an earlier one, and an answer to a familiar
+        // case is read against that case alone, not tied back to the book's.
         let chat = "A friend's replies reach your phone a few minutes late, so every message you answer is already out of date. What happens to the chat when you answer each one the instant it arrives?"
         let badge = "Your unread badge sits at 5, then a group chat explodes overnight and it jumps to 80. What do you do when you pick up your phone in the morning?"
         let inContext: [(Passage, earlier: String, familiar: String?, String, Showed)] = [
@@ -586,9 +584,7 @@ struct TutorEval {
         #expect(wrong.count <= 1, "\(wrong)")
     }
 
-    /// What he holds is read from his latest reply alone, so the tutor never argues with a claim he has dropped: the
-    /// eval's steady learner gave up \u{201C}she should react faster\u{201D} in his second reply and had it quoted back at him
-    /// after his third.
+    /// What he holds is read from his latest reply alone, so the tutor never argues with a claim he has dropped.
     @Test func `grader holds him only to what he still claims`() async throws {
         let labelled: [(Passage, String, String, Bool)] = [
             (Self.delays, "she should react faster so the lot doesn't run low\nhmm, if faster made it worse, maybe she's reacting to gaps that are already being filled",

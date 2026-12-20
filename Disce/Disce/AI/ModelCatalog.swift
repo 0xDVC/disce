@@ -15,10 +15,9 @@ final class ModelCatalog {
         let input: Double
         let output: Double
         let added: Date
-        /// Whether its quick replies ask it to think briefly: it thinks at length unless told otherwise, and an endpoint
-        /// Disce can reach takes the request. Gemini 4 Neon thought through 912 of a grade's 1,024 tokens, and the grade
-        /// was cut off. Claude decides for itself how long to think, and Sonnet thought for none of a grade, so it keeps
-        /// the setting the tutor was measured at.
+        /// Whether its quick replies ask it to think briefly: set when it thinks at length unless told otherwise and an
+        /// endpoint Disce can reach takes the request. Left alone, Gemini 4 Neon thinks through most of a grade's 1,024
+        /// tokens and the grade is cut off. Claude decides for itself, so it keeps the setting the tutor was measured at.
         let thinkBriefly: Bool
     }
 

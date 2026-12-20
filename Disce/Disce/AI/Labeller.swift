@@ -2,7 +2,6 @@ import Foundation
 
 /// What an answer showed about a concept, against the book's passage: the evidence a rung moves on.
 nonisolated enum Showed: String, Codable, Sendable, CaseIterable {
-    /// The idea isn't there.
     case missing
     /// The idea, in his own words.
     case idea

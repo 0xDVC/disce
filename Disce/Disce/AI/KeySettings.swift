@@ -133,8 +133,7 @@ struct KeySettings: View {
         }
         .onChange(of: quick) { verify(.quick) }
         .onChange(of: careful) { verify(.careful) }
-        // A quick model picked before Disce knew to ask, or one OpenRouter has since changed, is set right once the
-        // list loads.
+        // The saved think-briefly setting follows OpenRouter's list once it loads, in case the model has changed.
         .onChange(of: catalog.model(chosen(.quick))?.thinkBriefly) { _, now in
             guard let now, now != thinkBriefly else { return }
             thinkBriefly = now
