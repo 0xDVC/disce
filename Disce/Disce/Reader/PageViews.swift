@@ -92,6 +92,15 @@ struct PDFPageView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSView {
         let view = PagedPDFView()
+        // PDFKit runs Vision's document recognition on every page it shows, for Live Text in scanned pages and to
+        // find form fields: two to three cores for some seconds after each turn, though Disce takes no scanned books
+        // and fills no forms. PDFView's switch for it is private, so it's set only where it exists; were a later
+        // macOS to drop it, PDFKit would just analyse pages again. Private, it suits only the Mac app downloaded
+        // from GitHub: App Store Connect reads selector names out of every upload and turns away builds that name a
+        // private one (ITMS-90338, guideline 2.5.1), so an iPad, iPhone or Mac App Store build must leave it out.
+        if view.responds(to: Selector(("setDocumentAnalysisEnabled:"))) {
+            view.setValue(false, forKey: "documentAnalysisEnabled")
+        }
         view.document = model.pdf
         view.autoScales = true
         view.displaysPageBreaks = true

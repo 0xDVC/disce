@@ -64,6 +64,8 @@ Unreleased to the version and date, and copy that section into the update's note
   worked through with you come back more often than ideas you only read.
 
 ### Changed
+- Turning the pages of a PDF takes a tenth of the work it did, and a book open for a while holds about half the
+  memory. macOS was reading every page you reached as if it were a scan, for text and form fields Disce never uses.
 - A book's window is titled with the book, not the chapter, so the Window menu and Mission Control name the books
   you have open.
 - After a jump, Back sits at the page's foot with the page it returns to ("↺ 35"), always in view, as in Books.
