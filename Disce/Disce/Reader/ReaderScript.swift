@@ -10,6 +10,9 @@ const root = document.documentElement;
 const css = document.createElementNS('http://www.w3.org/1999/xhtml', 'style');
 (document.head || root).appendChild(css);
 const GAP = 64;
+/* A paged book's margins lie outside the web view, so each column keeps a strip at its right for note marks; Swift
+   moves the page right by half of it (in `PageArea`'s padding) to keep the margins even. */
+const STRIP = 24;
 let S = {layout: 'two', size: 17, serif: true, lh: 1.45, bg: '#fff', fg: '#111', link: '#c64f3c', sel: 'rgba(10,132,255,.26)',
   marks: {key: '#ffdc00', question: '#8db9ff', example: '#83df76', disagree: '#ff94b4'},
   dots: {key: '#efd039', question: '#95b9ff', example: '#99dc82', disagree: '#ff9bb4'}};
@@ -66,6 +69,7 @@ function sheet() {
   html.paged{height:100vh!important;overflow:hidden!important}
   html.paged body{height:100vh!important;overflow:visible!important;box-sizing:border-box;padding:0!important;
     column-count:${cols};column-gap:${GAP}px;column-fill:auto}
+  html.paged body>*{margin-right:${STRIP}px!important}
   html.scroll body{box-sizing:border-box;max-width:calc(36em + 16%);padding:76px 8% 48px!important;margin:0 auto!important}
   .disce-show{all:unset;box-sizing:border-box;display:inline-block;position:relative;width:.92em;height:.92em;margin-left:.25em;
     vertical-align:middle;border-radius:50%;background:${S.link};cursor:default;opacity:0;transform:scale(.5);
@@ -384,12 +388,19 @@ function drawBands() {
       bands.appendChild(d);
     }
     if (!m.note || !head) continue;
-    // Over the first line's start, a little outside it; inside it where a page's edge would cut it off.
-    const left = head.left - o.left, top = head.top - o.top;
-    const edge = paged() && ((left % step()) + step()) % step() < 12, high = paged() && head.top < 9;
+    // In the margin right of the text, level with the first line, as Books marks a note.
+    let right;
+    if (paged()) {
+      const cols = columns(), w = (innerWidth - (cols - 1) * GAP) / cols, pitch = w + GAP;
+      right = Math.floor((head.left - o.left) / pitch) * pitch + w - STRIP;
+    } else {
+      const n = m.r.startContainer, block = (n.nodeType === 1 ? n : n.parentElement).closest('p,li,dd,blockquote,div,section,body');
+      right = block.getBoundingClientRect().right - o.left - parseFloat(getComputedStyle(block).paddingRight);
+    }
+    const top = head.top - o.top + (head.height - 15) / 2;
     const b = document.createElementNS(x, 'button');
     b.className = 'disce-note'; b.dataset.id = m.id; b.title = 'Open Note'; b.setAttribute('aria-label', 'Open Note');
-    b.style.cssText = `left:${edge ? left : left - 10}px;top:${high ? top : top - 9}px;background:${S.dots[m.color]}`;
+    b.style.cssText = `left:${right + (paged() ? 6 : 10)}px;top:${top}px;background:${S.dots[m.color]}`;
     notes.appendChild(b);
   }
 }

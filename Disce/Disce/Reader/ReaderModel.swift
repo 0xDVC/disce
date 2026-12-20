@@ -1713,10 +1713,12 @@ final class ReaderModel {
                     drawn.append(a)
                 }
             }
-            // A highlight with a note is marked where it starts, over its first line's corner.
+            // A highlight with a note is marked in the margin right of the page's text, level with its first line,
+            // as Books marks a note.
             if !h.note.isEmpty, let first = drawn.first, let page = first.page {
-                let d: CGFloat = 11, b = first.bounds
-                let a = MarkAnnotation(CGRect(x: b.minX - d * 0.65, y: b.maxY - d * 0.4, width: d, height: d),
+                let d: CGFloat = 13, b = first.bounds
+                let right = page.selection(for: page.bounds(for: .cropBox))?.bounds(for: page).maxX ?? b.maxX
+                let a = MarkAnnotation(CGRect(x: max(right, b.maxX) + 8, y: b.midY - d / 2, width: d, height: d),
                                        color: h.meaning.nsColor, marker: true)
                 page.addAnnotation(a)
                 drawn.append(a)
@@ -1797,7 +1799,12 @@ final class ReaderModel {
         // Looked up here: PDFKit doesn't find annotations it doesn't show, and it shows none of these.
         let q = v.convert(p, to: page)
         for (id, drawn) in pdfMarks {
-            if let hit = drawn.first(where: { $0.page === page && $0.bounds.contains(q) }) { return (id, pdfRect(hit)) }
+            // A note's mark is small, so it takes a click a little way outside it too.
+            let hit = drawn.first { a in
+                let slack: CGFloat = (a as? MarkAnnotation)?.marker == true ? -6 : 0
+                return a.page === page && a.bounds.insetBy(dx: slack, dy: slack).contains(q)
+            }
+            if let hit { return (id, pdfRect(hit)) }
         }
         return nil
     }

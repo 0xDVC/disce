@@ -689,7 +689,10 @@ struct PageArea: View {
                 Group {
                     if model.pdf != nil { PDFPageView(model: model, top: bar) } else { BookWebView(model: model) }
                 }
-                .padding(.horizontal, side)
+                // Each column keeps a strip at its right for note marks (STRIP in the page's script), so the page
+                // moves right by half of it to keep the text centred.
+                .padding(.leading, side + (paged ? 12 : 0))
+                .padding(.trailing, side - (paged ? 12 : 0))
                 .padding(.top, paged ? max(0, bar - 4) : 0)
                 // PDFKit sets a two-page spread on its view's bottom edge with nothing under it, where it would stand
                 // on the window's rounded edge and look cut off; lifted, it keeps a few points of paper below.
@@ -703,8 +706,9 @@ struct PageArea: View {
                     TurnZone(dir: -1, model: model, shown: pointing && (model.spine > 0 || model.page > 0))
                         .frame(width: side, height: geo.size.height)
                     // Turned past the last page, the book is finished, so this arrow is always there.
+                    // It stops where the page does, so a note's mark at the page's right edge takes its own clicks.
                     TurnZone(dir: 1, model: model, shown: pointing)
-                        .frame(width: side, height: geo.size.height).offset(x: geo.size.width - side)
+                        .frame(width: side - 12, height: geo.size.height).offset(x: geo.size.width - side + 12)
                 }
                 if paged, model.invite == nil, model.justMarked == nil, model.endAt == nil, stopped == nil {
                     PageFoot(model: model, detail: pointing)

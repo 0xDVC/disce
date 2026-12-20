@@ -66,6 +66,8 @@ Unreleased to the version and date, and copy that section into the update's note
   worked through with you come back more often than ideas you only read.
 
 ### Changed
+- A highlight with a note shows a mark in the margin beside its first line, as in Books, where it's easy to spot;
+  clicking the mark opens the note. It used to be a small dot on the first word, in the highlight's own colour.
 - Turning the pages of a PDF takes a tenth of the work it did, and a book open for a while holds about half the
   memory. macOS was reading every page you reached as if it were a scan, for text and form fields Disce never uses.
 - A book's window is titled with the book, not the chapter, so the Window menu and Mission Control name the books
