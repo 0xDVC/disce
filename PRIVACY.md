@@ -29,3 +29,8 @@ A report never holds a book's title or words, your highlights, notes, questions 
 
 Reports go to the server that sends your test builds, under the key in your invite link, so they can be fixed. Without
 an invite link, they stay on your Mac. Disce keeps at most 50 waiting to be sent.
+
+The server files each report as an issue on Disce's GitHub repository, which is private: the people who work on Disce
+can read it. The issue holds everything above, and also your name as your invite gave it. The same problem met again,
+by you or another tester, adds a line to its issue with your name, the version of Disce and of macOS, the time and the
+page, instead of opening a new one.
