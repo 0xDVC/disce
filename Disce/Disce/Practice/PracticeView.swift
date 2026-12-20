@@ -103,6 +103,17 @@ struct PracticeSpace: View {
             try? await Task.sleep(for: .milliseconds(170))
             typing = true
         }
+        // A highlight removed from the sidebar mid-practice: its card goes, and the next one comes up if it was showing.
+        .onChange(of: model.marks.map(\.id)) { old, new in
+            let gone = Set(old).subtracting(new)
+            guard !gone.isEmpty else { return }
+            practice.drop(highlights: Set(gone.map(\.uuidString)))
+            guard session?.card.id != practice.queue.first?.id else { return }
+            session?.end()
+            session = practice.queue.first.map(practice.tutor)
+            answer = ""
+            started = .now
+        }
         // The book's words come up: the page turns, and the field lets go.
         .onChange(of: session?.shown == true) { _, shown in
             guard shown else { return }

@@ -241,6 +241,15 @@ final class Practice {
         }
     }
 
+    /// Highlights removed while practice is open take their cards with them: none is asked or counted as due.
+    func drop(highlights ids: Set<String>) {
+        func gone(_ c: Card) -> Bool { if case .highlight = c.source { ids.contains(c.id) } else { false } }
+        let before = queue.count
+        queue.removeAll(where: gone)
+        total -= before - queue.count
+        cards.removeAll(where: gone)
+    }
+
     /// The first passage still to be read again in this book's chapters set aside: where Read It Again goes.
     func readAgain(in book: String) -> Card? {
         let ids = Set(waiting.filter { $0.book == book }.flatMap(\.missed.keys))
