@@ -123,6 +123,11 @@ struct GatewayTests {
         let t = try #require(await Gateway(config: confirmed, transport: ok).tutor(.pushback, concept: "c", question: "q",
             passage: passage, said: [answer], missing: "", world: nil))
         #expect(t.say == "Are you sure? A loss can also come from a noisy wireless link, not a crowded one.")
+        // One that quotes him back before its point runs past 28 words, and still passes.
+        let long = "You say a loss means the link is crowded, but losses can also come from a noisy wireless link, so what would you expect the sender to do on that kind of link?"
+        let quoting = Fake(org: "org-zdr", reply: ["say": long, "quote": ""])
+        #expect(await Gateway(config: confirmed, transport: quoting).tutor(.pushback, concept: "c", question: "q",
+            passage: passage, said: [answer], missing: "", world: nil)?.say == "Are you sure? " + long)
 
         // A verdict, two asks, and the book's own words all give the game away.
         for say in ["That is right, but why would the window shrink?", "What is lost, and why does it matter?",

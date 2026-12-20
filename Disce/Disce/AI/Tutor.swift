@@ -165,7 +165,9 @@ nonisolated extension Grounding {
             // Code says \u{201C}Are you sure?\u{201D}; the model gives the one point to weigh, as a statement or one question.
             let body = say.replacingOccurrences(of: #"^(?i)are you sure\?\s*"#, with: "", options: .regularExpression)
             let n = body.split(separator: " ").count
-            guard (4...28).contains(n), body.filter({ $0 == "?" }).count <= 1, !body.dropLast().contains("?"),
+            // Room to quote his words back before the point, as a counter has: at 28, a third of the model's
+            // pushbacks ran a few words over, and one card in nine lost its \u{201C}Are you sure?\u{201D}.
+            guard (4...40).contains(n), body.filter({ $0 == "?" }).count <= 1, !body.dropLast().contains("?"),
                   body.firstMatch(of: /(?i)\band (what|how|why|which|where|who|when|does|do|is|are)\b/) == nil,
                   body.firstMatch(of: /(?i)\b(correct|right|wrong|good|great|well done)\b/) == nil,
                   !echoes(body, passage) else { return nil }
