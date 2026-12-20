@@ -132,6 +132,7 @@ Unreleased to the version and date, and copy that section into the update's note
 - The end of practice gives a best day of two hours or more in hours, such as "14 h", not "840 min".
 
 ### Fixed
+- Edit › Undo (⌘Z) brings back a highlight you removed, also after the Highlight Removed notice has gone.
 - A PDF's cover in the library is the page as the reader shows it, without what its crop box leaves out, such as
   arXiv's stamp down the side.
 - Selecting or clicking a highlight that runs from the foot of one page onto the next, side by side, puts its bar

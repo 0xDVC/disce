@@ -1078,12 +1078,25 @@ final class ReaderModel {
         saveMarks()
         let gone = removed?.id
         Task { try? await Task.sleep(for: .seconds(5)); if removed?.id == gone { removed = nil } }
+        // Edit › Undo (⌘Z) brings it back too, after the notice has gone. The page and the sidebar each answer ⌘Z
+        // with their own undo manager (a web view keeps one of its own), so it goes on each.
+        if let h = removed, let page = (web ?? pdfView) {
+            let managers = [page.undoManager, page.window?.undoManager].compactMap { $0 }
+            for (i, undo) in managers.enumerated() where !managers[..<i].contains(where: { $0 === undo }) {
+                undo.registerUndo(withTarget: self) { $0.restore(h) }
+                undo.setActionName("Remove Highlight")
+            }
+        }
     }
 
     func undoRemove() {
-        guard let h = removed else { return }
+        if let h = removed { restore(h) }
+    }
+
+    private func restore(_ h: Highlight) {
+        if removed?.id == h.id { removed = nil }
+        guard !marks.contains(where: { $0.id == h.id }) else { return }
         marks.append(h)
-        removed = nil
         saveMarks()
         logEvent(.highlighted, at: Position(spine: h.spine, offset: h.start), ref: h.id, ["meaning": h.meaning.rawValue, "text": h.text])
     }
