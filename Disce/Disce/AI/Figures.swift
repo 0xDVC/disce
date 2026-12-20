@@ -483,7 +483,11 @@ actor FigureWriter {
                           let written = await attempt(r, { try await self.write(pick, in: chunk, level: r.level, for: r.reader) }) else { return }
                     let (figure, problems) = written
                     saved = Self.load(folder, book: r.book)
-                    if let figure { saved[key]?.figures.append(figure) } else { saved[key]?.failed[pick.id] = problems }
+                    if let figure { saved[key]?.figures.append(figure) } else {
+                        saved[key]?.failed[pick.id] = problems
+                        // How many problems, not what they say: the check quotes the figure, which quotes the book.
+                        await MainActor.run { Reports.shared.note("figure failed its check", "\(problems.count) problems") }
+                    }
                     store(saved, book: r.book)
                     if figure != nil { await MainActor.run { NotificationCenter.default.post(name: .disceFigures, object: r.book) } }
                 }

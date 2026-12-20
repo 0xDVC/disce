@@ -44,6 +44,7 @@ struct KeySettings: View {
     @AppStorage(ModelConfig.thinkBrieflyKey) private var thinkBriefly = false
     @AppStorage(FigureWriter.key) private var showMe = false
     @AppStorage(ConceptWriter.key) private var concepts = false
+    @AppStorage(Reports.consentKey) private var reports: String?
     @State private var key = Keychain.key(ModelConfig.bundle.provider) ?? ""
     @State private var checks: [Row: Check] = [:]
     /// How many checks each row has started, so a result that arrives after he changed the row again is dropped.
@@ -117,6 +118,15 @@ struct KeySettings: View {
                         .foregroundStyle(.secondary)
                 }
                 .font(.callout)
+            }
+            Section {
+                Toggle("Send problem reports", isOn: Binding(get: { reports == "send" }, set: {
+                    reports = $0 ? "send" : "dont"
+                    if $0 { Reports.shared.flush() }
+                }))
+            } footer: {
+                Text("When something goes wrong, Disce sends what went wrong, the page, the version of Disce and macOS, and the last few things you did. Never your books, highlights, notes or answers.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

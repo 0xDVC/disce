@@ -14,6 +14,7 @@ struct LibraryView: View {
     @State private var newName = ""
     /// A tester's first launch asks for their invite here, over the library.
     @ObservedObject private var updates = Updates.shared
+    @AppStorage(Reports.consentKey) private var reportsConsent: String?
 
     private var adding: Bool { library.importing > 0 }
 
@@ -95,6 +96,8 @@ struct LibraryView: View {
         } message: { Text(library.error ?? "") }
         .onAppear { library.opener = { openWindow(value: $0) } }
         .sheet(isPresented: $updates.asking) { InviteSheet() }
+        // Asked once, after the invite: two sheets can't stand at once.
+        .sheet(isPresented: Binding(get: { reportsConsent == nil && !updates.asking }, set: { _ in })) { ReportsSheet() }
     }
 
     /// No books yet: one thing to do, said once, with a button for it. The window is the drop target; while a file is

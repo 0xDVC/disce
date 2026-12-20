@@ -763,10 +763,14 @@ final class ReaderModel {
                     bookmarks[i].prefix = f["prefix"] as? String
                 }
             }
-            lost.formUnion((m["lost"] as? [String] ?? []).compactMap(UUID.init))
+            let missing = (m["lost"] as? [String] ?? []).compactMap(UUID.init)
+            if !missing.isEmpty { Reports.shared.note("highlight not found", "epub", page: spine, in: self) }
+            lost.formUnion(missing)
             if !fixes.isEmpty { saveMarks(redraw: false); saveBookmarks() }
         case "showMe":
             if let id = m["id"] as? String { openShowMe(id) }
+        case "error":
+            Reports.shared.note("page script error", "\(m["message"] as? String ?? "?") (line \(m["line"] as? Int ?? 0))", page: spine, in: self)
         case "deselect":
             // A click on the page, away from any words or card, puts away whatever was open on it.
             selection = nil
@@ -1716,7 +1720,11 @@ final class ReaderModel {
         pdfMarks = [:]
         var moved = false
         for i in marks.indices {
-            guard let h = pdfPlace(marks[i]), let sel = pdfSelection(h) else { lost.insert(marks[i].id); continue }
+            guard let h = pdfPlace(marks[i]), let sel = pdfSelection(h) else {
+                lost.insert(marks[i].id)
+                Reports.shared.note("highlight not found", "pdf", page: marks[i].spine, in: self)
+                continue
+            }
             if h != marks[i] { marks[i] = h; moved = true }
             var drawn: [PDFAnnotation] = []
             for line in sel.selectionsByLine() {

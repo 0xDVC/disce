@@ -10,6 +10,12 @@ Unreleased to the version and date, and copy that section into the update's note
 
 ## [Unreleased]
 
+### Added
+- Problem reports. The first time Disce opens, it asks whether it may send a report when something goes
+  wrong, including problems you might not notice, such as a highlight it can't find on its page. Reports say what
+  went wrong and where, never your books, highlights, notes or answers. Change it any time in Settings, and see
+  PRIVACY.md for exactly what's sent.
+
 ### Fixed
 - A right first answer in practice gets its "Are you sure?" every time it's due, instead of now and then going
   straight to the book's words.

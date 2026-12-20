@@ -227,6 +227,8 @@ actor Gateway {
         let (data, response) = try await transport.send(request)
         guard (200..<300).contains(response.statusCode) else {
             let error = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? [String: Any]
+            let status = response.statusCode, host = endpoint.host
+            await MainActor.run { Reports.shared.note("model request failed", "\(host) \(status)") }
             throw Refusal.http(response.statusCode, error?["message"] as? String ?? "")
         }
         return (data, response)

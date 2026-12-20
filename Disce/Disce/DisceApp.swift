@@ -47,6 +47,9 @@ private struct Gone: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = Updates.shared
+        // Subscribed at launch, so macOS can hand over a crash or a hang from last time.
+        _ = Reports.shared
+        Reports.shared.flush()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {

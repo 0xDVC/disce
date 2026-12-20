@@ -6,6 +6,10 @@ nonisolated let readerScript = #"""
 if (window.disce) return;
 const T = window.disce = {};
 const post = m => window.webkit.messageHandlers.disce.postMessage(m);
+/* A script error on the page is a bug the reader may never see: Swift reports it, by its message and line, never
+   the page's words. */
+addEventListener('error', e => post({type: 'error', message: String(e.message).slice(0, 200), line: e.lineno || 0}));
+addEventListener('unhandledrejection', e => post({type: 'error', message: String(e.reason).slice(0, 200), line: 0}));
 const root = document.documentElement;
 const css = document.createElementNS('http://www.w3.org/1999/xhtml', 'style');
 (document.head || root).appendChild(css);
