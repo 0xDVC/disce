@@ -240,7 +240,8 @@ final class Library {
             record = BookRecord(id: id, title: title, author: attrs[PDFDocumentAttribute.authorAttribute] as? String ?? "",
                                 kind: .pdf, file: "\(id).pdf", added: .now)
             if let page = doc.page(at: 0) {
-                let thumb = page.thumbnail(of: CGSize(width: 400, height: 600), for: .mediaBox)
+                // The page as a viewer shows it: the crop box, not the printer's sheet with its trim marks and stamps.
+                let thumb = page.thumbnail(of: CGSize(width: 400, height: 600), for: .cropBox)
                 if let tiff = thumb.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
                     coverData = (png, "png")
                 }

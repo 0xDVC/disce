@@ -132,6 +132,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - The end of practice gives a best day of two hours or more in hours, such as "14 h", not "840 min".
 
 ### Fixed
+- A PDF's cover in the library is the page as the reader shows it, without what its crop box leaves out, such as
+  arXiv's stamp down the side.
 - Selecting or clicking a highlight that runs from the foot of one page onto the next, side by side, puts its bar
   and card beside the words you clicked. They opened below the window, where the bar took no clicks and the card's
   note and buttons were out of sight.
