@@ -43,17 +43,14 @@ private struct Gone: View {
     }
 }
 
-/// Finder's Open With and double-click arrive here, and so do disce:// links, such as a tester's Turn On Updates.
+/// Finder's Open With and double-click arrive here.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = Updates.shared
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        let links = urls.filter { $0.scheme == "disce" }
-        links.forEach(Updates.shared.connect)
-        let files = urls.filter { $0.scheme != "disce" }
-        if !files.isEmpty { Library.shared.add(files) }
+        Library.shared.add(urls)
     }
 }
 

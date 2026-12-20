@@ -12,6 +12,8 @@ struct LibraryView: View {
     @State private var atTop = true
     @Environment(\.openWindow) private var openWindow
     @State private var newName = ""
+    /// A tester's first launch asks for their invite here, over the library.
+    @ObservedObject private var updates = Updates.shared
 
     private var adding: Bool { library.importing > 0 }
 
@@ -92,6 +94,7 @@ struct LibraryView: View {
             Button("OK") { library.error = nil }
         } message: { Text(library.error ?? "") }
         .onAppear { library.opener = { openWindow(value: $0) } }
+        .sheet(isPresented: $updates.asking) { InviteSheet() }
     }
 
     /// No books yet: one thing to do, said once, with a button for it. The window is the drop target; while a file is

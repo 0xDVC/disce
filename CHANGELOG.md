@@ -40,8 +40,9 @@ Unreleased to the version and date, and copy that section into the update's note
   models, a model as you pick it. A row that fails says why, such as a spent usage limit.
 - Show Me says when it stops: a note at the page's foot gives the reason, such as a key out of credit, with a
   link to Settings, and Settings keeps the time and reason under the Show Me switch. Fixing the key starts it again.
-- Testers get each new test build as an update: Turn On Updates on their tester page points Disce at it, and
-  Disce › Check for Updates… then offers every build with what's new in it.
+- Testers get each new test build as an update: on first launch Disce asks for the link from their invite, and
+  from then on offers every build with what's new in it. Disce › Check for Updates… asks for the link until it has
+  one.
 - Right-click a figure to highlight it, add a note, ask about it, or copy its picture, in EPUBs and PDFs. The
   highlight lies on the figure's caption and is listed with your others; Ask looks at the figure itself.
 - Right-click inside a code listing to take the whole listing: highlight it, ask about it or copy it in one go.
