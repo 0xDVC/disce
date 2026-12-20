@@ -243,6 +243,21 @@ struct EPUBTests {
         #expect(chapter["Water from the flame."] == "Lecture II")
         // The book's usual shape is untouched: Stocks is a section of chapter two's file, so it stays in A Zoo.
         #expect(try EPUBBook(data: book()).passages().first { squash($0.text) == "Stocks" }?.chapter == "A Zoo")
+
+        // A practice card from a highlight names the same chapter, not the file's last one.
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appending(path: "candle.epub")
+        try zip([("mimetype", "application/epub+zip"), ("META-INF/container.xml", container), ("OEBPS/package.opf", opf),
+                 ("OEBPS/nav.xhtml", nav), ("OEBPS/all.xhtml", all)]).write(to: file)
+        let start = b.plainText(0).text.range(of: "A candle burns.").location
+        let h = Highlight(spine: 0, start: start, end: start + 15, text: "A candle burns.", meaning: .key,
+                          created: .distantPast)
+        try JSONEncoder().encode([h]).write(to: dir.appending(path: "c.json"))
+        let r = BookRecord(id: "c", title: "Candle", author: "", kind: .epub, file: "candle.epub", added: .now)
+        let card = Practice.cards([(r, file)], marks: dir, concepts: dir).first { $0.id == h.id.uuidString }
+        #expect(card?.context == "Lecture I")
     }
 
     @Test func `a proceedings paper takes the page numbers printed on it, even when its PDF labels every page empty`() {

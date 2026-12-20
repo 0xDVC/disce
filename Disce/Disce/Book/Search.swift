@@ -104,27 +104,33 @@ nonisolated extension EPUBBook {
         var lastPage: String?
         for s in files?.clamped(to: spine.indices) ?? spine.indices {
             let t = plainText(s)
-            // The entry that opens this file names it; a file with none belongs to the one before. A book that keeps
-            // several chapters in one file (Project Gutenberg's do) points its contents at their places in it, so a
-            // chapter as high in the contents as the file's first starts where its id is. A section deeper than
-            // that stays in its chapter.
-            let opening = contents.first { !$0.detected && $0.spine == s }
-            let starts = contents.compactMap { e -> (at: Int, entry: ContentsEntry)? in
-                guard !e.detected, e.spine == s, let opening, e.depth <= opening.depth, case .id(let id) = e.target,
-                      let at = t.ids[id] else { return nil }
-                return (at, e)
-            }
+            let chapter = chapters(s, t)
             let cuts = [0] + t.blocks + [t.text.length]
             for (a, b) in zip(cuts, cuts.dropFirst()) where b > a {
                 let piece = t.text.substring(with: NSRange(location: a, length: b - a))
                 guard piece.contains(where: { !$0.isWhitespace }) else { continue }
-                let head = starts.last { $0.at <= a }?.entry ?? opening ?? contents.last { !$0.detected && $0.spine < s }
+                let head = chapter(a)
                 out.append(Passage(spine: s, start: a, text: piece, chapter: head?.title ?? title, chapterKey: head?.id ?? -1,
                                    page: t.pages.last { $0.offset <= a }?.label ?? lastPage))
             }
             lastPage = t.pages.last?.label ?? lastPage
         }
         return out
+    }
+
+    /// The chapter each place in spine file `s` (whose text is `t`) belongs to. The entry that opens the file names it;
+    /// a file with none belongs to the one before. A book that keeps several chapters in one file (Project
+    /// Gutenberg's do) points its contents at their places in it, so a chapter as high in the contents as the file's
+    /// first starts where its id is. A section deeper than that stays in its chapter.
+    func chapters(_ s: Int, _ t: BookText) -> (Int) -> ContentsEntry? {
+        let opening = contents.first { !$0.detected && $0.spine == s }
+        let starts = contents.compactMap { e -> (at: Int, entry: ContentsEntry)? in
+            guard !e.detected, e.spine == s, let opening, e.depth <= opening.depth, case .id(let id) = e.target,
+                  let at = t.ids[id] else { return nil }
+            return (at, e)
+        }
+        let before = contents.last { !$0.detected && $0.spine < s }
+        return { a in starts.last { $0.at <= a }?.entry ?? opening ?? before }
     }
 
     /// A print page number typed into search ("24", "xi").

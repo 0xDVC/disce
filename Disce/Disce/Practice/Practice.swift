@@ -369,7 +369,7 @@ final class Practice {
                 out += Deck.cards(book: r.id, boxes: book.boxes(), highlights: highlights) { h in
                     if texts[h.spine] == nil { texts[h.spine] = book.plainText(h.spine) }
                     let page = texts[h.spine]?.pages.last { $0.offset <= h.start }?.label
-                    let chapter = book.contents.last { !$0.detected && $0.spine <= h.spine }?.title ?? book.title
+                    let chapter = texts[h.spine].flatMap { book.chapters(h.spine, $0)(h.start) }?.title ?? book.title
                     return [chapter, page.map { "page \($0)" }].compactMap { $0 }.joined(separator: " \u{00B7} ")
                 }
             case .pdf:
