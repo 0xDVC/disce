@@ -17,6 +17,8 @@ Unreleased to the version and date, and copy that section into the update's note
   PRIVACY.md for exactly what's sent.
 
 ### Fixed
+- A PDF zoomed in fades out under the window's title and buttons as it scrolls, as a book in Scroll does. Its words
+  ran on behind them.
 - A book's long title in the window's title bar stops short of the search, bookmark and Aa buttons. Its end ran
   under them.
 - Adding several files that can't be opened at once lists each by name with its reason. Only one reason showed,

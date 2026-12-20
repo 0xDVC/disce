@@ -723,7 +723,10 @@ struct PageArea: View {
                 // without covering the last line; it nearly matches the margin above.
                 .padding(.bottom, paged ? 44 : model.pdf != nil && model.settings.layout == .two ? 12 : 0)
 
-                if model.settings.layout == .scroll && !fullScreen { BarFade(paper: model.paper) }
+                // A zoomed PDF page scrolls under the bar too, in every layout.
+                if (model.settings.layout == .scroll || (model.pdf != nil && model.pdfZoom > 1.01)) && !fullScreen {
+                    BarFade(paper: model.paper)
+                }
 
                 if paged {
                     TurnZone(dir: -1, model: model, shown: pointing && (model.spine > 0 || model.page > 0))
