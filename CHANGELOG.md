@@ -17,6 +17,8 @@ Unreleased to the version and date, and copy that section into the update's note
   PRIVACY.md for exactly what's sent.
 
 ### Fixed
+- Adding several files that can't be opened at once lists each by name with its reason. Only one reason showed,
+  for one of them, without saying which.
 - A right first answer in practice gets its "Are you sure?" every time it's due, instead of now and then going
   straight to the book's words.
 - Practice no longer quits Disce after you've paged backwards in a PDF, as "Recall where you left off" could.

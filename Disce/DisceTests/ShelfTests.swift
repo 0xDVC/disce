@@ -6,6 +6,22 @@ import Testing
 
 /// What the library makes of a file it's given.
 struct ImportTests {
+    /// Three files that can't be read, added together: each is named with its own reason.
+    @Test func everyFileThatFailsIsNamed() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let files = ["notes.txt", "fake.epub", "broken.pdf"].map { dir.appending(path: $0) }
+        try Data("not a book".utf8).write(to: files[0])
+        try Data("not a book".utf8).write(to: files[1])
+        try Data("%PDF-1.5\n1 0 obj".utf8).write(to: files[2])
+        let library = Library(root: dir.appending(path: "Library"))
+        library.add(files)
+        while library.importing > 0 { try await Task.sleep(for: .milliseconds(20)) }
+        let said = try #require(library.error)
+        for f in files { #expect(said.contains(f.lastPathComponent)) }
+    }
+
     /// A PDF whose crop box leaves out a black band at the sheet's left, as arXiv's side stamp or printers' marks are
     /// left out. Its cover is the page the reader sees, so it has none of the band.
     @Test func aPDFCoverIsThePageInsideItsCropBox() async throws {

@@ -115,7 +115,11 @@ final class Library {
                     pending.append(record.id)
                     flush()
                 } catch {
-                    self.error = (error as? LocalizedError)?.errorDescription ?? ImportError.damaged.errorDescription
+                    // Several files can fail at once: each says which it was, and none hides another.
+                    let why = (error as? LocalizedError)?.errorDescription ?? ImportError.damaged.errorDescription ?? ""
+                    let name = url.lastPathComponent
+                    let line = why.contains(name) ? why : "\u{201C}\(name)\u{201D}: \(why)"
+                    self.error = [self.error, line].compactMap { $0 }.joined(separator: "\n\n")
                 }
             }
         }
