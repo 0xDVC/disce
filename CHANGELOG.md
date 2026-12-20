@@ -11,6 +11,7 @@ Unreleased to the version and date, and copy that section into the update's note
 ## [Unreleased]
 
 ### Added
+- Right-click a highlight in the sidebar's list to remove it, as bookmarks there already could be.
 - Rename… in a book's menu (⋯ or right-click) changes the title the library and the reader show.
 - Moving the pointer over a page brings out arrows at its sides that turn it, as in Books, and its foot adds the
   book's length ("12 of 213") and how many pages are left in the chapter. Two pages side by side each show their

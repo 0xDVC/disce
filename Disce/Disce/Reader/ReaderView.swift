@@ -235,6 +235,7 @@ struct SidebarView: View {
                                     MarkRow(mark: h, lost: model.lost.contains(h.id), page: model.page(of: h),
                                             serif: model.settings.serif, rule: h.id != model.marks.first?.id)
                                         .tag(Item.mark(h.id))
+                                        .contextMenu { Button("Remove Highlight", role: .destructive) { model.remove(h.id) } }
                                 }
                             }
                         }
