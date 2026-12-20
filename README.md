@@ -21,3 +21,13 @@ Run the `Disce` scheme. Run the tests with `xcodebuild -scheme Disce test`.
 To make a DMG others can download, run `scripts/release.sh <version> <build number>`. It builds without an Anthropic key, so readers add their own in Disce › Settings, and it notarises the DMG when `DEVELOPER_ID` is set.
 
 Books are copied into the app's sandboxed library (`~/Library/Containers/com.neilohene.disce`) and never leave the Mac.
+
+## License
+
+Disce is free software under the [GNU General Public License, version 3](LICENSE). You may use, study, change and
+share it; anyone who ships a changed Disce must share its source under the same license.
+
+Copyright © 2026 Neil Ohene.
+
+The tutor follows the rules of Jane Street's [socratic-tutor skill](https://github.com/janestreet/agent_skills/tree/master/socratic-tutor)
+(MIT, © Jane Street). Updates use [Sparkle](https://github.com/sparkle-project/Sparkle) (MIT).
