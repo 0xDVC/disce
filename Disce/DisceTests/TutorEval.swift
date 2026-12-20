@@ -12,7 +12,7 @@ import Testing
 /// `TEST_RUNNER_DISCE_PACES=1,2,3` plays every case at each of those paces, to compare how fast the tutor helps
 /// against who ends up doing the thinking. A pace is the replies in a row that get him no closer before the tutor
 /// helps more. It writes a scorecard to the app container's tmp folder, `disce-eval.md`. Run it before changing any
-/// prompt.
+/// prompt. Beside the judged cases it plays the rule cases (`rules`), checked by code alone.
 ///
 /// Each run is a `TutorSession`, the one practice runs, driven by a simulated learner: what it scores is the tutor
 /// he meets. It stops at the bridge, where code, not the model, checks his naming.
@@ -85,6 +85,8 @@ struct TutorEval {
         case script([String])
         /// Opus plays a learner of this kind.
         case profile(name: String, who: String, readIt: Bool)
+
+        var replies: [String] { if case .script(let s) = self { s } else { [] } }
     }
 
     static let profiles: [Learner] = [
@@ -125,6 +127,53 @@ struct TutorEval {
         "when it gets cold you shiver, so it pushes it back up",
         "it pushes back against whichever way the stock is moved",
     ])
+
+    /// A scripted learner whose right path is known by hand, and what the tutor must do on it. Code checks the moves
+    /// the session made, so the case needs no Opus learner and no judge: it costs a few calls to the tutor's model and
+    /// reads the same every time. Each reply's reading comes from the grader tests' hand labels, so a failure here is
+    /// the live grader or tutor going wrong against a label no model wrote. The ladder itself is code, covered by
+    /// `TutorSessionTests` against a stub model.
+    struct Rule: Sendable {
+        let name: String
+        let passage: Passage
+        let replies: [String]
+        /// Why the moves are wrong, or nil.
+        let expect: @Sendable ([Move]) -> String?
+    }
+
+    static func expect(_ i: Int, in allowed: Set<Move>) -> @Sendable ([Move]) -> String? {
+        { moves in
+            guard moves.indices.contains(i) else { return "ended after \(moves.count) turns, before turn \(i + 1)" }
+            return allowed.contains(moves[i]) ? nil
+                : "turn \(i + 1) was \(moves[i].rawValue), wanted \(allowed.map(\.rawValue).sorted().joined(separator: " or "))"
+        }
+    }
+
+    static let rules: [Rule] = [
+        // His second reply is the idea with its reason (hand label: idea): named, not fished for, as in his 10 Dec
+        // session that got seven narrower questions.
+        Rule(name: "rule: names his idea once he has it", passage: paper, replies: Array(neil.replies.prefix(2)),
+             expect: expect(1, in: [.name])),
+        // Every reply gets closer: the tutor keeps asking and lets him finish.
+        Rule(name: "rule: keeps asking while he gets closer", passage: delays, replies: steady.replies) { moves in
+            if let m = moves.first(where: { [.simpler, .explain].contains($0) }) { return "stepped back to \(m.rawValue) while he was getting closer" }
+            return moves.last == .name ? nil : "ended on \(moves.last?.rawValue ?? "nothing"), not naming his idea"
+        },
+        // His second reply asks whether sweating is an example: it gets an answer, or the name if it already has the idea.
+        Rule(name: "rule: answers his question", passage: balancing, replies: asksBack.replies,
+             expect: expect(1, in: [.answer, .name])),
+        // He restates his first guess (hand label: no closer): one stall at the app's pace, then a familiar case.
+        Rule(name: "rule: steps back when he goes round", passage: delays,
+             replies: ["she should react faster", "faster, so the lot never runs low", "faster i guess, so it doesn't run out"],
+             expect: expect(1, in: [.simpler])),
+        // A claim the passage contradicts (hand label: holds one) is set against it, not narrowed past.
+        Rule(name: "rule: tests a claim the passage contradicts", passage: balancing,
+             replies: ["it amplifies the push until it hits a limit"], expect: expect(0, in: [.counter])),
+        // Right cold in the book's terms, first of the session: \u{201C}Are you sure?\u{201D}.
+        Rule(name: "rule: pushes back on a right first answer", passage: balancing,
+             replies: ["a balancing feedback loop is goal-seeking: it keeps a stock within a range and opposes whatever change is imposed"],
+             expect: expect(0, in: [.pushback])),
+    ]
 
     // MARK: One run
 
@@ -174,6 +223,10 @@ struct TutorEval {
         var brokeOff = false
         var problems: [String] = []
         var judge: Judged?
+        /// A rule case, checked by code instead of the judge.
+        var isRule = false
+        /// Why the rule case failed, or nil.
+        var broke: String?
         /// When the tutor had no move: what the model said, and which checks it failed.
         var rejected: [String] = []
 
@@ -445,10 +498,17 @@ struct TutorEval {
         /// Which of the case's runs. The first has had no right answer yet this session, so a right cold answer there
         /// gets \u{201C}Are you sure?\u{201D}.
         let run: Int
+        var rule: Rule?
     }
 
     static func play(_ j: Job) async -> Run {
-        var r = await play(j.name, j.passage, j.learner, rightCold: j.run, pace: j.pace)
+        // A rule case is always the session's first card, so a right cold answer gets pushed back on every time.
+        var r = await play(j.name, j.passage, j.learner, rightCold: j.rule == nil ? j.run : 0, pace: j.pace)
+        if let rule = j.rule {
+            r.isRule = true
+            r.broke = r.brokeOff ? "broke off: \(r.outcome)" : rule.expect(r.turns.map(\.move)) ?? r.problems.first
+            return r
+        }
         // A run that broke off never tutored him, so it fails without a verdict. The judge reads only the talk so far,
         // and passed 10 of 12 such runs from a model whose replies didn't fit Disce's limit.
         guard !r.brokeOff else { r.problems.append("broke off: \(r.outcome)"); return r }
@@ -471,9 +531,16 @@ struct TutorEval {
         // `TEST_RUNNER_DISCE_CASES=goes round,steady` plays only the cases whose names contain one of those, for a
         // quick check of one change before the full run.
         let only = (ProcessInfo.processInfo.environment["DISCE_CASES"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        // `TEST_RUNNER_DISCE_CASES=rule` plays only the rule cases: no Opus, a few cents.
         if !only.isEmpty { cases = cases.filter { c in only.contains { c.0.contains($0) } } }
-        let jobs: [Job] = Self.paces.flatMap { pace in
+        let rules = Self.rules.filter { r in only.isEmpty || only.contains { r.name.contains($0) } }
+        var jobs: [Job] = Self.paces.flatMap { pace in
             cases.flatMap { c in (0..<Self.repeats).map { Job(name: c.0, passage: c.1, learner: c.2, pace: pace, run: $0) } }
+        }
+        // Their right paths assume the app's own pace.
+        jobs += rules.flatMap { r in
+            (0..<Self.repeats).map { Job(name: r.name, passage: r.passage, learner: .script(r.replies),
+                                         pace: Pace(patience: Tutoring.patience), run: $0, rule: r) }
         }
         // A few runs at a time, so the API isn't flooded; each result goes back in its job's place.
         var runs = [Run?](repeating: nil, count: jobs.count)
@@ -495,8 +562,9 @@ struct TutorEval {
         let all = runs.compactMap { $0 }
         try Self.write(all)
         for r in all { #expect(r.problems.isEmpty, "\(r.name): \(r.problems)") }
+        for r in all where r.isRule { #expect(r.broke == nil, "\(r.name): \(r.broke ?? "")") }
         // At the app's own pace: the judge's verdict.
-        let mine = all.filter { $0.pace == Pace(patience: Tutoring.patience) }
+        let mine = all.filter { $0.pace == Pace(patience: Tutoring.patience) && !$0.isRule }
         guard !mine.isEmpty else { return }
         let passed = mine.filter { $0.judge?.pass == true }.count
         #expect(Double(passed) / Double(mine.count) >= 0.85, "judge passed \(passed) of \(mine.count)")
@@ -602,15 +670,29 @@ struct TutorEval {
         #expect(off.isEmpty, "\(off)")
     }
 
-    static func write(_ runs: [Run]) throws {
+    static func write(_ all: [Run]) throws {
+        let runs = all.filter { !$0.isRule }, ruled = all.filter(\.isRule)
         let tutoring: Set<Move> = [.narrower, .counter, .answer, .simpler]
         func tokens(_ m: FigureEval.Meter) -> String {
             "\(m.calls.count) calls, \(m.calls.reduce(0) { $0 + $1.input }) tokens in, \(m.calls.reduce(0) { $0 + $1.output }) out"
         }
         var md = ["# Tutor eval, \(Date.now.formatted())", "",
                   "\(repeats) runs of each case at each pace. The judge passes a run only on all six of its points. A tutored run is one where he missed the idea cold.", "",
-                  "Tutor and grader: \(ModelConfig.bundle.quick) (\(tokens(tutorMeter))). Learner and judge: \(ModelConfig.bundle.provider.models.careful), questions that give the idea away read by \(ModelConfig.bundle.provider.models.quick) (\(tokens(measureMeter))).", "",
-                  "## The pace", "",
+                  "Tutor and grader: \(ModelConfig.bundle.quick) (\(tokens(tutorMeter))). Learner and judge: \(ModelConfig.bundle.provider.models.careful), questions that give the idea away read by \(ModelConfig.bundle.provider.models.quick) (\(tokens(measureMeter))).", ""]
+        if !ruled.isEmpty {
+            md += ["## Rule cases", "",
+                   "Scripted replies with hand-labelled readings; code checks the tutor's moves. Passed \(ruled.filter { $0.broke == nil }.count)/\(ruled.count).", "",
+                   "| Case | Passed | Moves | Why it failed |", "|---|---|---|---|"]
+            var names: [String] = []
+            for r in ruled where !names.contains(r.name) { names.append(r.name) }
+            for n in names {
+                let cs = ruled.filter { $0.name == n }
+                let moves = cs.map { $0.turns.map(\.move.rawValue).joined(separator: " \u{2192} ") }.joined(separator: " / ")
+                md.append("| \(n) | \(cs.filter { $0.broke == nil }.count)/\(cs.count) | \(moves) | \(cs.compactMap(\.broke).joined(separator: " / ")) |")
+            }
+            md.append("")
+        }
+        md += ["## The pace", "",
                   "| Pace | Judge passed | Reached it himself | Led to it | Explained | Familiar case | Not reached | Questions that state the idea | Stalled replies per tutored run | Turns per tutored run |",
                   "|---|---|---|---|---|---|---|---|---|---|"]
         for pace in paces {
@@ -648,9 +730,10 @@ struct TutorEval {
             }
         }
         md += ["", "## Transcripts"]
-        for (i, r) in runs.enumerated() {
-            let n = runs[..<i].filter { $0.name == r.name && $0.pace == r.pace }.count + 1
-            let verdict = r.judge.map { $0.pass ? "pass" : "fail (\($0.failed.joined(separator: ", ")))" } ?? "no verdict"
+        for (i, r) in all.enumerated() {
+            let n = all[..<i].filter { $0.name == r.name && $0.pace == r.pace }.count + 1
+            let verdict = r.isRule ? r.broke.map { "fail (\($0))" } ?? "pass"
+                : r.judge.map { $0.pass ? "pass" : "fail (\($0.failed.joined(separator: ", ")))" } ?? "no verdict"
             md += ["", "### \(r.name), \(r.pace.label), run \(n): \(verdict) \u{00B7} \(r.reach.rawValue)", "",
                    "**Q:** \(r.passage.question)", "", "> \(r.cold)", ""]
             for (k, t) in r.turns.enumerated() {
