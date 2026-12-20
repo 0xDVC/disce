@@ -36,6 +36,10 @@ struct PracticeTests {
         #expect(paced.has(p(38, 0)))
         // Passed over at any pace is what practice says waits for the reading.
         #expect(Reading([.init(from: p(36, 0), to: p(36, 0), seconds: 12, chars: 1_500)], pdf: true, paced: false).has(p(36, 0)))
+        // Paged back from 40 to 36: the pages were passed over, and checking them doesn't stop the app.
+        let back = Reading([.init(from: p(40, 0), to: p(36, 0), seconds: 5, chars: 7_500)], pdf: true, paced: false)
+        #expect(back.has(p(38, 0)))
+        #expect(!back.has(p(41, 0)))
     }
 
     @Test func `a chapter set aside comes back only through reading done after it, and each missed question once`() {
