@@ -10,6 +10,8 @@ Unreleased to the version and date, and copy that section into the update's note
 
 ## [Unreleased]
 
+## [0.3] - 2026-12-20
+
 ### Added
 - Right-click a highlight in the sidebar's list to remove it, as bookmarks there already could be.
 - Rename… in a book's menu (⋯ or right-click) changes the title the library and the reader show.
@@ -284,6 +286,7 @@ Unreleased to the version and date, and copy that section into the update's note
 - A reading calendar, a local event log of reading, and sounds.
 - A light and dark app icon, and Dark Mode.
 
-[Unreleased]: https://github.com/0xDVC/disce/compare/fc9bf53...HEAD
+[Unreleased]: https://github.com/0xDVC/disce/compare/v0.3-build145...HEAD
+[0.3]: https://github.com/0xDVC/disce/compare/fc9bf53...v0.3-build145
 [0.2]: https://github.com/0xDVC/disce/compare/ea74c57...fc9bf53
 [0.1]: https://github.com/0xDVC/disce/commits/ea74c57
