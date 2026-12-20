@@ -125,6 +125,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - The end of practice gives a best day of two hours or more in hours, such as "14 h", not "840 min".
 
 ### Fixed
+- Closing a book's window gives back the memory it used. Before, every book you had closed stayed in memory
+  until you quit Disce, about 60 MB each.
 - A PDF added before Disce set aside meaningless titles, such as "true", takes its file's name, as in Books, when
   you add the file again.
 - Justified text no longer opens wide gaps between words. Disce now tells each page the book's language, so long

@@ -1000,15 +1000,18 @@ private extension Int {
     func clamped(_ lo: Int, _ hi: Int) -> Int { Swift.max(lo, Swift.min(hi, self)) }
 }
 
-/// Runs something once the pointer has rested for a while; each move puts it off again.
+/// Runs something once the pointer has rested for a while; each move puts it off again. A task, not a
+/// DispatchWorkItem: a cancelled work item stayed queued holding its action, and with it the page and its book, so a
+/// closed reader window never let go of its book.
 @MainActor private final class Rest {
-    private var work: DispatchWorkItem?
+    private var work: Task<Void, Never>?
 
     func after(_ seconds: TimeInterval, _ action: @escaping @MainActor () -> Void) {
         work?.cancel()
-        let w = DispatchWorkItem { MainActor.assumeIsolated { action() } }
-        work = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: w)
+        work = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { action() }
+        }
     }
 
     func cancel() { work?.cancel(); work = nil }
