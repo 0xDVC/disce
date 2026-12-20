@@ -51,12 +51,16 @@ targets:
         DisceOpenRouterKey: $(DISCE_OPENROUTER_KEY)
         DisceZeroRetentionOrg: $(DISCE_ZERO_RETENTION_ORG)
         DisceAllowThirtyDayRetention: $(DISCE_ALLOW_30_DAY_RETENTION)
-        # Sparkle: where updates are announced, the key their signatures must match, and checks once a day without
-        # asking first. The installer runs as Sparkle's own service, since a sandboxed app can't replace itself.
-        SUFeedURL: $(DISCE_FEED_URL)
+        # Sparkle: the key every update's signature must match, and checks once a day without asking first. There's
+        # no feed here: each tester's comes from their page (Updates.swift). The installer runs as Sparkle's own
+        # service, since a sandboxed app can't replace itself.
         SUPublicEDKey: $(DISCE_SPARKLE_PUBLIC_KEY)
         SUEnableAutomaticChecks: true
         SUEnableInstallerLauncherService: true
+        # disce://updates?feed=…, the Turn On Updates button on a tester's page.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.neilohene.disce
+            CFBundleURLSchemes: [disce]
         CFBundleDocumentTypes:
           - CFBundleTypeName: EPUB Book
             CFBundleTypeRole: Viewer

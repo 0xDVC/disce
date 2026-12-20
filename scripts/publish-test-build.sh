@@ -6,7 +6,11 @@
 # Run it where gh is signed in, after scripts/release.sh made the DMG from this checkout's HEAD. HEAD must be pushed,
 # and the build number must be its commit count (git rev-list --count HEAD), as release.sh was given.
 # The release is tagged v<version>-build<build>, and its notes list the CHANGELOG entries added since the last test
-# build. A test build isn't a release: CHANGELOG.md keeps its Unreleased, and Check for Updates doesn't offer it.
+# build. A test build isn't a release: CHANGELOG.md keeps its Unreleased.
+#
+# With DISCE_SPARKLE_KEY set (the Amp secret: the update key's private half), the DMG is also signed for Sparkle and
+# the signature goes in the notes, hidden. The tester server (updates/) offers only signed builds, so testers whose
+# Disce has updates turned on get this one at their next check. Signing needs OpenSSL 3, as the orb has.
 set -euo pipefail
 
 usage='usage: scripts/publish-test-build.sh <dmg> <version> <build number>'
@@ -36,9 +40,21 @@ entries() {
     END { flush() }'
 }
 
+# Sparkle checks an update's EdDSA signature over the whole DMG against the public key built into Disce.
+signature=
+if [ -n "${DISCE_SPARKLE_KEY:-}" ]; then
+  { printf '\x30\x2e\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x70\x04\x22\x04\x20'; printf %s "$DISCE_SPARKLE_KEY" | base64 -d; } |
+    openssl pkey -inform DER -out "$work/key.pem"
+  sig=$(openssl pkeyutl -sign -rawin -inkey "$work/key.pem" -in "$asset" | base64 | tr -d '\n')
+  rm "$work/key.pem"
+  signature="<!-- sparkle:edSignature=\"$sig\" length=\"$(wc -c < "$asset" | tr -d ' ')\" -->"
+else
+  echo "No DISCE_SPARKLE_KEY: the build goes on GitHub unsigned, and testers won't see it." >&2
+fi
+
 prev=$(git describe --tags --abbrev=0 --match 'v*-build*' HEAD^ 2>/dev/null || true)
 {
-  echo "A test build of Disce $version, made from ${commit:0:7}. Test builds don't come through Check for Updates: download each one here."
+  echo "A test build of Disce $version, made from ${commit:0:7}."
   echo
   echo "## Install"
   echo
@@ -56,6 +72,7 @@ prev=$(git describe --tags --abbrev=0 --match 'v*-build*' HEAD^ 2>/dev/null || t
   fi
   echo
   echo "SHA-256: \`$(shasum -a 256 "$asset" | cut -d' ' -f1)\`"
+  [ -z "$signature" ] || echo "$signature"
 } > "$work/notes.md"
 
 gh release create "v$version-build$build" "$asset" --target "$commit" --prerelease \
