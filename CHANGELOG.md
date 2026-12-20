@@ -132,6 +132,7 @@ Unreleased to the version and date, and copy that section into the update's note
 - The end of practice gives a best day of two hours or more in hours, such as "14 h", not "840 min".
 
 ### Fixed
+- Words highlighted from inside a quotation show in practice with one closing quotation mark, not two or three.
 - A practice card from a book that keeps many chapters in one file, as Project Gutenberg's do, names the chapter
   its words are in. It named the file's last chapter, such as CHAPTER X. for a line from Chapter I.
 - Edit › Undo (⌘Z) brings back a highlight you removed, also after the Highlight Removed notice has gone.

@@ -126,6 +126,16 @@ struct PracticeTests {
         #expect(c.cue == "\u{201C}\(h.text)\u{201D}")
         #expect(c.prompt == Deck.why)
     }
+
+    @Test func `words cut from a quotation are quoted once, and a whole quotation keeps its marks`() {
+        func cue(_ text: String) -> String {
+            Deck.cards(book: "b", boxes: [], highlights: [Highlight(spine: 0, start: 0, end: 1, text: text, meaning: .key)]) { _ in "" }[0].cue
+        }
+        #expect(cue("might like you the best of the party.\u{201D}") == "\u{201C}might like you the best of the party.\u{201D}")
+        #expect(cue("\u{201C}But, my dear, you must") == "\u{201C}But, my dear, you must\u{201D}")
+        #expect(cue("He said \u{201C}stop\u{201D}") == "\u{201C}He said \u{201C}stop\u{201D}\u{201D}")
+        #expect(cue("\u{201C}Stop,\u{201D} he said") == "\u{201C}\u{201C}Stop,\u{201D} he said\u{201D}")
+    }
 }
 
 private func said(_ card: String, _ r: Rating, day d: Double, help: Help = .none, book: String = "b",

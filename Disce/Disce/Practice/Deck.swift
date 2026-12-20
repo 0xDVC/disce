@@ -61,7 +61,7 @@ nonisolated enum Deck {
         let fromMarks = highlights.map { h in
             let words = h.text.trimmingCharacters(in: .whitespacesAndNewlines)
             let note = h.note.trimmingCharacters(in: .whitespacesAndNewlines)
-            let cue = "\u{201C}\(words)\u{201D}"
+            let cue = "\u{201C}\(Self.unquoted(words))\u{201D}"
             let prompt: String
             switch h.meaning {
             case .key: prompt = Self.why
@@ -84,6 +84,16 @@ nonisolated enum Deck {
             }
             return key(a) < key(b)
         }
+    }
+
+    /// Words taken from inside a quotation, ready for the card's own quotation marks: a mark at either end that has
+    /// no partner in the words goes, so `the party.”` doesn't show as `“the party.””`. A whole quotation keeps its own.
+    static func unquoted(_ words: String) -> String {
+        var w = Substring(words)
+        let open = w.filter { $0 == "\u{201C}" }.count, close = w.filter { $0 == "\u{201D}" }.count
+        if close > open, w.last == "\u{201D}" { w = w.dropLast() }
+        if open > close, w.first == "\u{201C}" { w = w.dropFirst() }
+        return String(w)
     }
 
     /// Asked of an idea shown whole: understanding it, not remembering it.
