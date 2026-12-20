@@ -11,6 +11,7 @@ struct LibraryView: View {
     /// The shelf is scrolled to its top. Scrolled down, the covers pass under the title band, so the title steps away.
     @State private var atTop = true
     @Environment(\.openWindow) private var openWindow
+    @State private var newName = ""
 
     private var adding: Bool { library.importing > 0 }
 
@@ -56,6 +57,14 @@ struct LibraryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .frame(minWidth: 520, minHeight: 380)
         .navigationTitle("Library")
+        // The book goes in with the alert: closing it clears `renaming` before Rename's action runs.
+        .alert("Rename Book", isPresented: Binding(get: { library.renaming != nil }, set: { if !$0 { library.renaming = nil } }),
+               presenting: library.renaming) { id in
+            TextField("Name", text: $newName)
+            Button("Rename") { library.rename(id, to: newName) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .onChange(of: library.renaming) { _, id in newName = id.flatMap { library.record($0)?.title } ?? "" }
         .quietTitle(Text("Library"), shown: atTop || library.books.isEmpty)
         .boundless()
         .toolbar {
@@ -217,6 +226,7 @@ struct BookActions: View {
 
     var body: some View {
         Button("Open") { open(book.id) }
+        Button("Rename\u{2026}") { Library.shared.renaming = book.id }
         Button(book.finished == nil ? "Mark as Finished" : "Mark as Still Reading") {
             withAnimation(.smooth(duration: 0.3)) { Library.shared.setFinished(book.id, book.finished == nil) }
         }

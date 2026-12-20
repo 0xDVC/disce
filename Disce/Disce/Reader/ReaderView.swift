@@ -12,6 +12,9 @@ struct ReaderView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.controlActiveState) private var active
 
+    /// The book's name as the library has it now, so a rename reaches a window already open.
+    private var title: String { Library.shared.record(model.record.id)?.title ?? model.record.title }
+
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
             SidebarView(model: model, pane: $pane)
@@ -28,11 +31,11 @@ struct ReaderView: View {
                 .scaleEffect(model.receded ? 0.96 : 1)
                 .blur(radius: model.receded ? 8 : 0)
                 // The book's title, as in Books, so the Window menu and Mission Control name books, not chapters.
-                .navigationTitle(model.record.title)
+                .navigationTitle(title)
                 // With the sidebar hidden, the window buttons and the sidebar button sit over the page, so the title
                 // keeps clear of them on both sides and stays centred. In full screen the bar is a window of its own
                 // that slides down over the page, so the title goes in it, as Books' does.
-                .quietTitle(Text(model.record.title), shown: !fullScreen, clear: columns == .detailOnly ? 200 : 110)
+                .quietTitle(Text(title), shown: !fullScreen, clear: columns == .detailOnly ? 200 : 110)
                 // Practice takes over the page, not the window: the Contents sidebar stays live beside it, and
                 // choosing anything there gives the page back at that place.
                 .overlay {
@@ -70,7 +73,7 @@ struct ReaderView: View {
                     // rides in it, between the spacers and on no platter, as Books' does.
                     if fullScreen {
                         ToolbarItem {
-                            Text(model.record.title).font(.system(size: 13, weight: .semibold))
+                            Text(title).font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: 360)
                         }
                         .sharedBackgroundVisibility(.hidden)

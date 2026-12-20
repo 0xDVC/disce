@@ -11,6 +11,7 @@ Unreleased to the version and date, and copy that section into the update's note
 ## [Unreleased]
 
 ### Added
+- Rename… in a book's menu (⋯ or right-click) changes the title the library and the reader show.
 - Moving the pointer over a page brings out arrows at its sides that turn it, as in Books, and its foot adds the
   book's length ("12 of 213") and how many pages are left in the chapter. Two pages side by side each show their
   own printed page number.
@@ -124,6 +125,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - The end of practice gives a best day of two hours or more in hours, such as "14 h", not "840 min".
 
 ### Fixed
+- A PDF added before Disce set aside meaningless titles, such as "true", takes its file's name, as in Books, when
+  you add the file again.
 - Justified text no longer opens wide gaps between words. Disce now tells each page the book's language, so long
   words break at line ends as they do in Books.
 - The bar over selected words no longer shows the line beneath it, bent by the glass, behind its labels.

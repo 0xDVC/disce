@@ -136,6 +136,18 @@ final class Library {
         save()
     }
 
+    /// The book whose name is being changed: Rename… in its menu sets it, and the library window asks for the name.
+    var renaming: String?
+
+    /// A book's name as he gives it. A PDF can carry a junk title (\u{201C}true\u{201D}), and one added before
+    /// import learnt to set those aside kept it, with nothing left in the file to name it by. Blank leaves it as it was.
+    func rename(_ id: String, to title: String) {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, let i = books.firstIndex(where: { $0.id == id }), books[i].title != t else { return }
+        books[i].title = t
+        save()
+    }
+
     /// Mark as Finished, or back to Still Reading.
     func setFinished(_ id: String, _ on: Bool) {
         guard let i = books.firstIndex(where: { $0.id == id }), (books[i].finished != nil) != on else { return }
@@ -165,7 +177,14 @@ final class Library {
         let (id, made, passages) = try await Task.detached(priority: .userInitiated) {
             try Self.prepare(url, root: root, known: known)
         }.value
-        guard var record = made else { return self.record(id)! }
+        guard var record = made else {
+            // A book added before junk titles were set aside still says "true"; adding its file again names it as
+            // Books does, after the file.
+            if let r = self.record(id), r.kind == .pdf, Self.junk(r.title) {
+                rename(id, to: url.deletingPathExtension().lastPathComponent)
+            }
+            return self.record(id)!
+        }
         if let existing = self.record(id) { return existing }
         record.added = .now
         // The new cover grows into the grid and the others make room (LibraryView gives the tile its transition).
@@ -175,6 +194,11 @@ final class Library {
         let indexURL = indexURL(record)
         Task.detached(priority: .utility) { SearchIndex.save(to: indexURL, passages) }
         return record
+    }
+
+    nonisolated static func junk(_ title: String) -> Bool {
+        let t = title.trimmingCharacters(in: .whitespaces).lowercased()
+        return t.count < 3 || ["true", "false", "untitled", "null"].contains(t) || t.hasPrefix("microsoft word")
     }
 
     /// Reads a file, works out what book it is and copies it and its cover into the library folder, off the main
@@ -213,9 +237,7 @@ final class Library {
             let attrs = doc.documentAttributes ?? [:]
             // Some PDFs carry junk for a title ("true", "Untitled", "Microsoft Word - ch1.doc"); the file's name says more.
             let given = (attrs[PDFDocumentAttribute.titleAttribute] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
-            let junk = given.count < 3 || ["true", "false", "untitled", "null"].contains(given.lowercased())
-                || given.lowercased().hasPrefix("microsoft word")
-            let title = junk ? name : given
+            let title = junk(given) ? name : given
             passages = { PDFDocument(data: data).map { pdfPassages($0, title: title) } ?? [] }
             record = BookRecord(id: id, title: title, author: attrs[PDFDocumentAttribute.authorAttribute] as? String ?? "",
                                 kind: .pdf, file: "\(id).pdf", added: .now)
