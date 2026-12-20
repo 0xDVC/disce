@@ -35,7 +35,7 @@ struct ReaderView: View {
                 // With the sidebar hidden, the window buttons and the sidebar button sit over the page, so the title
                 // keeps clear of them on both sides and stays centred. In full screen the bar is a window of its own
                 // that slides down over the page, so the title goes in it, as Books' does.
-                .quietTitle(Text(title), shown: !fullScreen, clear: columns == .detailOnly ? 200 : 110)
+                .quietTitle(Text(title), shown: !fullScreen, clear: columns == .detailOnly ? 200 : 140)
                 // Practice takes over the page, not the window: the Contents sidebar stays live beside it, and
                 // choosing anything there gives the page back at that place.
                 .overlay {

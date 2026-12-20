@@ -17,6 +17,8 @@ Unreleased to the version and date, and copy that section into the update's note
   PRIVACY.md for exactly what's sent.
 
 ### Fixed
+- A book's long title in the window's title bar stops short of the search, bookmark and Aa buttons. Its end ran
+  under them.
 - Adding several files that can't be opened at once lists each by name with its reason. Only one reason showed,
   for one of them, without saying which.
 - A right first answer in practice gets its "Are you sure?" every time it's due, instead of now and then going
