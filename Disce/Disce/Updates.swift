@@ -8,7 +8,7 @@ import SwiftUI
 /// key (a developer's own), Disce never asks or checks, so it can't offer an update it couldn't verify.
 final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate {
     static let shared = Updates()
-    private static let feedKey = "UpdateFeed"
+    private nonisolated static let feedKey = "UpdateFeed"
     private static let askedKey = "UpdateFeedAsked"
 
     private(set) var controller: SPUStandardUpdaterController!
