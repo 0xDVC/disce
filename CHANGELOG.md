@@ -132,6 +132,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - The end of practice gives a best day of two hours or more in hours, such as "14 h", not "840 min".
 
 ### Fixed
+- A picture an EPUB sizes for a wide screen, such as the illustrations in Project Gutenberg's books, fits its page
+  with its whole caption. It ran on over the next page's words.
 - Note on words you hadn't highlighted, then closing it without writing anything, leaves the words as they were.
   Before, it kept a highlight with no note, which you hadn't asked for.
 - Highlights in some PDFs, such as Inference Engineering, sit on their words. On pages that don't start at the

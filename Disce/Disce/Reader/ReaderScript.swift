@@ -54,6 +54,9 @@ function sheet() {
   body :is(sup,.en-ref,[role~="doc-noteref"]) a,body a[role~="doc-noteref"],body sup a *{color:${S.link}!important}
   img,svg,video{max-width:100%!important;height:auto;max-height:${paged() ? 'calc(100vh - 2em)' : '80vh'}!important;object-fit:contain;break-inside:avoid}
   figure,table{break-inside:avoid}
+  /* A box the book sizes in pixels for a wide screen, such as a figure 550px wide, stays within its column instead
+     of running on over the next one's words. */
+  body :is(div,figure,section,aside,blockquote,p){max-width:100%!important}
   ::selection{background:${S.sel}}
   .disce-bands,.disce-notes{position:absolute!important;left:0;top:0;width:0;height:0;margin:0;padding:0;pointer-events:none}
   .disce-bands{z-index:-1}
@@ -69,7 +72,7 @@ function sheet() {
   html.paged{height:100vh!important;overflow:hidden!important}
   html.paged body{height:100vh!important;overflow:visible!important;box-sizing:border-box;padding:0!important;
     column-count:${cols};column-gap:${GAP}px;column-fill:auto}
-  html.paged body>*{margin-right:${STRIP}px!important}
+  html.paged body>*{margin-right:${STRIP}px!important;max-width:calc(100% - ${STRIP}px)!important}
   html.scroll body{box-sizing:border-box;max-width:calc(36em + 16%);padding:76px 8% 48px!important;margin:0 auto!important}
   .disce-show{all:unset;box-sizing:border-box;display:inline-block;position:relative;width:.92em;height:.92em;margin-left:.25em;
     vertical-align:middle;border-radius:50%;background:${S.link};cursor:default;opacity:0;transform:scale(.5);
