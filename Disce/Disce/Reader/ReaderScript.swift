@@ -21,6 +21,9 @@ let S = {layout: 'two', size: 17, serif: true, lh: 1.45, bg: '#fff', fg: '#111',
   marks: {key: '#ffdc00', question: '#8db9ff', example: '#83df76', disagree: '#ff94b4'},
   dots: {key: '#efd039', question: '#95b9ff', example: '#99dc82', disagree: '#ff9bb4'}};
 let page = 0, pages = 1, started = false, lastOffset = 0, pin = null;
+/* The word the page was last sent to or kept at. While it's on screen it stays the place, not the page's first word,
+   which comes before it: a page laid out again (fonts arriving, a resize, practice over it) then goes back to it. */
+let aim = -1;
 let anchorOffs = [], breaks = [], hlRanges = [];
 /* How far across the laid-out chapter reaches, in points from its first page's left edge. */
 let extent = 0;
@@ -207,18 +210,19 @@ function go(t) {
   if (t.kind === 'end') { if (paged()) { page = pages - 1; show(false); } else scrollPage(document.body.scrollHeight); }
   else if (t.kind === 'start') { page = 0; show(false); scrollPage(0); }
   else {
-    const o = resolve(t); goOffset(o);
+    const o = resolve(t); goOffset(o); aim = o;
     // Headings from the contents, and bookmarks (a spot with no length); not highlights, which open their card.
     const s = t.kind === 'anchor' && spots.get(t.value);
     if (t.kind === 'id' || t.kind === 'text' || (s && s[0] === s[1])) land(o);
   }
 }
 function report() {
-  const off = firstVisible(); lastOffset = off; told = page;
+  const off = firstVisible(), end = firstHidden(off); told = page;
+  lastOffset = aim >= off && aim < end ? aim : off;
   let entry = -1, best = -1;
   for (const [id, o] of anchorOffs) if (o <= off && o >= best) { entry = id; best = o; }
   if (pin !== null) entry = pin;
-  const full = fullText(), end = firstHidden(off);
+  const full = fullText();
   post({type: 'place', offset: off, end, page, pages, entry, label: labelAt(off),
         quote: full.slice(off, off + QUOTE), prefix: full.slice(Math.max(0, off - CTX), off), ...foot(off, end)});
 }
@@ -239,7 +243,7 @@ function foot(off, end) {
   }
   return {cols, last, left: Math.max(0, at - (page + 1) * cols), inFile: isFinite(next)};
 }
-function keep(fn) { const o = lastOffset; fn(); apply(); goOffset(o); report(); }
+function keep(fn) { const o = lastOffset; fn(); apply(); goOffset(o); aim = o; report(); }
 /* The printed page a character is on, from the book's own page breaks. */
 function labelAt(o) { let label = null; for (const [b, l] of breaks) { if (b <= o) label = l; else break; } return label; }
 

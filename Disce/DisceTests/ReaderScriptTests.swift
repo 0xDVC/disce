@@ -1,0 +1,85 @@
+import Testing
+import WebKit
+@testable import Disce
+
+/// The page script in a real web view, as a book's window runs it.
+@MainActor
+struct ReaderScriptTests {
+    final class Page: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+        let web: WKWebView
+        let window: NSWindow
+        private(set) var place: Int?
+        private(set) var end: Int?
+        private var ready: CheckedContinuation<Void, Never>?
+
+        init(_ html: String, size: CGSize) async {
+            let config = WKWebViewConfiguration()
+            config.userContentController.addUserScript(WKUserScript(source: readerScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+            web = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: config)
+            window = NSWindow(contentRect: CGRect(origin: CGPoint(x: 40, y: 40), size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            super.init()
+            config.userContentController.add(self, name: "disce")
+            window.contentView = web
+            window.orderFrontRegardless()
+            await withCheckedContinuation { c in
+                ready = c
+                web.loadHTMLString(html, baseURL: nil)
+            }
+        }
+
+        func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+            guard let body = m.body as? [String: Any] else { return }
+            switch body["type"] as? String {
+            case "ready": ready?.resume(); ready = nil
+            case "place": place = body["offset"] as? Int; end = body["end"] as? Int
+            default: break
+            }
+        }
+
+        func js(_ s: String) async { _ = try? await web.evaluateJavaScript(s + "; 1") }
+        func resize(_ size: CGSize) async {
+            window.setContentSize(size)
+            // The page reflows once the window stops moving: 150 ms, then its fade.
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        func close() { window.close() }
+    }
+
+    static let settings = ##"{"layout":"two","size":17,"serif":true,"lh":1.45,"bg":"#fff","fg":"#111","link":"#c64f3c","sel":"#00f","marks":{},"dots":{}}"##
+    static let body = (0..<400).map {
+        "<p>\($0). Elizabeth walked on alone, and her thoughts were of the letter, which she read again and again, \(String(repeating: "and so on ", count: $0 % 7))</p>"
+    }.joined()
+
+    /// A book opens at the word he left off at, and once the page is laid out again (its fonts arrive a moment after
+    /// it opens), that word is still on screen: not the first word of the page it first fell on, a page earlier.
+    @Test func openingAtAWordKeepsItThroughTheNextLayout() async throws {
+        let page = await Page("<html><body>\(Self.body)</body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'offset', value: 40000}})")
+        try await Task.sleep(for: .milliseconds(300))
+        await page.resize(CGSize(width: 520, height: 420))
+        let (from, to) = (try #require(page.place), try #require(page.end))
+        #expect(from <= 40000 && 40000 < to)
+    }
+
+    /// Making the window smaller and back, as practice taking over the page or a drag of its corner does, leaves the
+    /// reader on the page he was reading, however many times: each reflow keeps his place, not the start of the
+    /// page it fell on, which is earlier.
+    @Test func resizingBackKeepsThePage() async throws {
+        let size = CGSize(width: 900, height: 700)
+        let page = await Page("<html><body>\(Self.body)</body></html>", size: size)
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'offset', value: 40000}})")
+        try await Task.sleep(for: .milliseconds(300))
+        let before = try #require(page.place)
+        #expect(before > 30000)
+
+        for shrunk in [CGSize(width: 900, height: 520), CGSize(width: 700, height: 700), CGSize(width: 760, height: 610)] {
+            await page.resize(shrunk)
+            await page.resize(size)
+        }
+        #expect(page.place == before)
+    }
+}

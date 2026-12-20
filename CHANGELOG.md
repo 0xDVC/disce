@@ -17,6 +17,8 @@ Unreleased to the version and date, and copy that section into the update's note
   PRIVACY.md for exactly what's sent.
 
 ### Fixed
+- A book reopens on the page you left it at, and stays on it when its window is resized or practice opens over
+  it. It slipped back a page each time.
 - Removing a highlight while you practise takes its card out of the session. Practice still asked about it.
 - Closing a search brings Contents back at the chapter you're reading. It came back at the top of the book.
 - A PDF zoomed in fades out under the window's title and buttons as it scrolls, as a book in Scroll does. Its words
