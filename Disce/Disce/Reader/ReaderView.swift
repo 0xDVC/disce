@@ -279,9 +279,14 @@ struct SidebarView: View {
                 .padding(.bottom, 8)
             }
             .onAppear { if let c = model.currentEntry { proxy.scrollTo(Item.entry(c), anchor: .center) } }
-            // Contents opens at the current chapter, not at the last list's scroll position.
+            // Contents opens at the current chapter, not at the last list's scroll position, also when a search closes.
             .onChange(of: pane) {
                 if pane == .contents, let c = model.currentEntry { proxy.scrollTo(Item.entry(c), anchor: .center) }
+            }
+            .onChange(of: showingResults) {
+                guard !showingResults, pane == .contents, let c = model.currentEntry else { return }
+                // The list is rebuilt for its new id; its rows exist on the next turn of the run loop.
+                DispatchQueue.main.async { proxy.scrollTo(Item.entry(c), anchor: .center) }
             }
             .onChange(of: model.currentHit) { if let h = model.currentHit { proxy.scrollTo(Item.hit(h)) } }
             // Reading on into the next section brings its row into view, as Preview does: only as far as needed,
