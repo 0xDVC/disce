@@ -414,11 +414,16 @@ document.addEventListener('click', e => {
 }, true);
 /* A range's or an element's box, in the page's coordinates. */
 /* Where words sit on this page: the union of their line boxes, leaving out empty boxes and any on the pages either
-   side (a triple-click's range runs on into the next page's first paragraph, laid out off screen). */
-const box = r => {
-  const q = [...r.getClientRects()].filter(x => x.width > 1 && x.height > 1
+   side (a triple-click's range runs on into the next page's first paragraph, laid out off screen). Words that run
+   from the foot of one page side by side onto the top of the next keep to one page: the one with the point clicked,
+   else the one they end on. Both together would make a box the height of the window, with no room above or below
+   it for the capsule or a card. */
+const box = (r, at) => {
+  let q = [...r.getClientRects()].filter(x => x.width > 1 && x.height > 1
     && x.right > 0 && x.left < innerWidth && x.bottom > 0 && x.top < innerHeight);
   if (!q.length) { const b = r.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; }
+  const ref = (at && q.find(x => at[0] >= x.left && at[0] <= x.right && at[1] >= x.top && at[1] <= x.bottom)) || q[q.length - 1];
+  q = q.filter(x => x.left < ref.right && x.right > ref.left);
   const l = Math.min(...q.map(x => x.left)), t = Math.min(...q.map(x => x.top));
   return [l, t, Math.max(...q.map(x => x.right)) - l, Math.max(...q.map(x => x.bottom)) - t];
 };
@@ -661,7 +666,7 @@ function sel(fromMouse) {
   const s = getSelection();
   if (!s.rangeCount || s.isCollapsed || !s.toString().trim()) {
     if (fromMouse) for (const [id, r] of hlRanges) for (const q of r.getClientRects())
-      if (mx >= q.left && mx <= q.right && my >= q.top && my <= q.bottom) return post({type: 'tapHighlight', id, rect: box(r)});
+      if (mx >= q.left && mx <= q.right && my >= q.top && my <= q.bottom) return post({type: 'tapHighlight', id, rect: box(r, [mx, my])});
     return post({type: 'deselect'});
   }
   const r = s.getRangeAt(0);
@@ -690,7 +695,7 @@ document.addEventListener('contextmenu', e => {
   }
   for (const [id, r] of hlRanges) for (const q of r.getClientRects())
     if (e.clientX >= q.left && e.clientX <= q.right && e.clientY >= q.top && e.clientY <= q.bottom)
-      return post({type: 'context', id, rect: box(r), x: e.clientX, y: e.clientY});
+      return post({type: 'context', id, rect: box(r, [e.clientX, e.clientY]), x: e.clientX, y: e.clientY});
   const s = getSelection();
   // A right click in a code listing, with nothing selected, takes the whole listing: code is asked about, copied
   // and highlighted as one piece.

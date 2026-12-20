@@ -132,6 +132,9 @@ Unreleased to the version and date, and copy that section into the update's note
 - The end of practice gives a best day of two hours or more in hours, such as "14 h", not "840 min".
 
 ### Fixed
+- Selecting or clicking a highlight that runs from the foot of one page onto the next, side by side, puts its bar
+  and card beside the words you clicked. They opened below the window, where the bar took no clicks and the card's
+  note and buttons were out of sight.
 - A picture an EPUB sizes for a wide screen, such as the illustrations in Project Gutenberg's books, fits its page
   with its whole caption. It ran on over the next page's words.
 - Note on words you hadn't highlighted, then closing it without writing anything, leaves the words as they were.

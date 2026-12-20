@@ -1720,8 +1720,10 @@ struct PageLayer: View {
                     removal: .scale(scale: 0.97, anchor: above ? .bottom : .top).combined(with: .opacity)
                         .animation(.easeOut(duration: 0.1))))
                 .id(PageSelectionKey(s))
+                // Kept inside the layer: past its edge it would still draw, but take no clicks. Words that fill the
+                // page from top to foot get it over their last line.
                 .position(x: clamp(s.rect.midX, 150, size.width - 150),
-                          y: above ? s.rect.minY - 8 - h / 2 : s.rect.maxY + 8 + h / 2)
+                          y: above ? s.rect.minY - 8 - h / 2 : min(s.rect.maxY + 8 + h / 2, size.height - h / 2 - 4))
         }
         if let ref = model.openMark, let h = model.mark(ref.id) {
             let r = model.markRect
