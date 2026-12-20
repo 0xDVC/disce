@@ -1,5 +1,7 @@
 # Disce
 
+> The goal isn’t to make learning effortless. It’s to make the effort worthwhile.
+
 *Disce* is Latin for "learn!".
 
 A personal reading and learning app for the Mac (iPad and iPhone later). Layer 1 is the reader: open an EPUB or PDF, read it in pages or scroll, and highlight passages with a meaning and a note. Practice and the AI disce come in later layers.
