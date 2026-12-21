@@ -67,6 +67,8 @@ final class Practice {
     /// Cold answers in a row that didn't have the idea.
     private(set) var missesInRow = 0
     private var missedRow: [Card] = []
+    /// The grader's reason for each miss in the row.
+    private var missedWhy: [String: String] = [:]
     /// Cold answers in the book's terms since practice opened: every third, from the first, the tutor pushes back on.
     private(set) var rightCold = 0
     /// The chapter this session just set aside, and the questions he missed there: the space offers to read it again.
@@ -81,10 +83,22 @@ final class Practice {
     /// A miss on one gets the tutor, never another trip back: rereading again adds little.
     private(set) var retests: Set<String> = []
 
+    /// What a missed answer needs from the reread, in a line: the claim the passage contradicts, else what it left out.
+    static func why(_ v: Verdict) -> String? {
+        let wrong = (v.wrong ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let missing = v.missing.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !wrong.isEmpty { return "You said \u{201C}\(wrong)\u{201D}. Read what the book says instead." }
+        if !missing.isEmpty { return "Read for \(missing.prefix(1).lowercased() + missing.dropFirst())." }
+        return nil
+    }
+
     struct SentBack: Equatable {
         let title: String
         /// In reading order: the first is where he goes back to.
         let missed: [Card]
+        /// What each cold answer lacked or got wrong, by card, as the grader read it: what to read for. None when he
+        /// rated himself.
+        var why: [String: String] = [:]
     }
 
     private let log = EventLog.shared
@@ -120,6 +134,7 @@ final class Practice {
         sentBack = nil
         missesInRow = 0
         missedRow = []
+        missedWhy = [:]
         answers = log.answers()
         // A chapter set aside waits until he reads it again: each of its cards comes back once real reading since
         // has passed over it, and the ones he missed come first. Once every passage he missed has been read again,
@@ -210,6 +225,7 @@ final class Practice {
         let counts = missedCold && !retests.contains(c.id)
         missesInRow = counts ? missesInRow + 1 : 0
         missedRow = counts ? missedRow + [c] : []
+        if !counts { missedWhy = [:] } else if case .model(let v, _, _)? = graded, let why = Self.why(v) { missedWhy[c.id] = why }
         // Two cold misses from one chapter in a run of misses: he doesn't have it yet, and more questions there would
         // only ask him to guess. The rest of that chapter waits until he has read it again, and the questions he
         // missed go back with him, to read for.
@@ -227,7 +243,8 @@ final class Practice {
                     data: ["title": title, "missed": places.mapValues { [$0.spine, $0.offset] }])
             waiting.append(EventLog.Aside(at: .now, book: c.book, chapter: chapter, title: title, missed: places))
             held.formUnion(cards.filter { Self.chapter($0) == chapter }.map(\.id))
-            sentBack = SentBack(title: title, missed: missed)
+            sentBack = SentBack(title: title, missed: missed, why: missedWhy.filter { id, _ in missed.contains { $0.id == id } })
+            missedWhy = [:]
             missesInRow = 0
             missedRow = []
             return

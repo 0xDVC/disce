@@ -380,6 +380,9 @@ private struct HoldToShow: View {
 private struct ReadAgainStep: View {
     let sent: Practice.SentBack
     let go: (Card) -> Void
+    /// The reasons come in one after another once the questions are up, so each is read with its question.
+    @State private var told = false
+    @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
         ScrollView {
@@ -394,11 +397,20 @@ private struct ReadAgainStep: View {
                     .padding(.top, 10)
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 20) {
-                    ForEach(sent.missed) { c in
+                    ForEach(Array(sent.missed.enumerated()), id: \.element.id) { i, c in
                         VStack(alignment: .leading, spacing: 6) {
                             Text(c.cue)
                                 .font(.system(size: 18, design: .serif)).lineSpacing(3)
                                 .fixedSize(horizontal: false, vertical: true)
+                            // Why it goes back: what his answer lacked, as the grader read it. Something to read for.
+                            if let why = sent.why[c.id] {
+                                Text(why)
+                                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .opacity(told ? 1 : 0)
+                                    .offset(y: told || reduce ? 0 : 4)
+                                    .animation(.spring(response: 0.4, dampingFraction: 1).delay(0.3 + Double(i) * 0.12), value: told)
+                            }
                             Button(c.page.map { "Page \($0)" } ?? "Open in Book") { go(c) }
                                 .buttonStyle(.coralLink).font(.system(size: 12))
                                 .focusEffectDisabled()
@@ -414,6 +426,7 @@ private struct ReadAgainStep: View {
             .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .onAppear { told = true }
     }
 }
 
