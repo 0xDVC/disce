@@ -30,6 +30,7 @@ Unreleased to the version and date, and copy that section into the update's note
   PRIVACY.md for exactly what's sent.
 
 ### Fixed
+- A PDF in a dark theme no longer flashes white pages as you scroll, open it, change the layout, resize or zoom.
 - A PDF read in Scroll opens at the top of the page you were on, instead of a screen back at the foot of the page
   before.
 - Rename Book's Rename button waits for a name, instead of closing on a blank one and keeping the old name.

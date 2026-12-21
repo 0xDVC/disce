@@ -99,6 +99,18 @@ struct PDFPageView: NSViewRepresentable {
         if view.responds(to: Selector(("setDocumentAnalysisEnabled:"))) {
             view.setValue(false, forKey: "documentAnalysisEnabled")
         }
+        // While it draws a page, PDFKit shows a picture of it it made itself, as printed: on dark pages, white
+        // paper flashed up as each page scrolled in or the layout changed. Without the pictures it shows the page's
+        // colour, which `paper` sets to the theme's. Private too, so set only where it exists.
+        let pictures = Selector(("enableBackgroundImages:"))
+        if view.responds(to: pictures), let m = class_getInstanceMethod(PDFView.self, pictures) {
+            typealias Enable = @convention(c) (AnyObject, Selector, Bool) -> Void
+            unsafeBitCast(method_getImplementation(m), to: Enable.self)(view, pictures, false)
+        }
+        // The pages take the window's colours before PDFKit draws any: set later, by `tint`, a dark window first
+        // showed them white.
+        (model.pdf as? ThemedDocument)?.look = (model.settings.theme, model.dark)
+        view.paper(model.settings.theme, dark: model.dark)
         view.document = model.pdf
         view.autoScales = true
         view.displaysPageBreaks = true
@@ -360,7 +372,14 @@ final class PagedPDFView: PDFView {
     func tint(_ theme: ReaderSettings.Theme, dark: Bool) {
         guard let doc = document as? ThemedDocument, doc.look.theme != theme || doc.look.dark != dark else { return }
         doc.look = (theme, dark)
+        paper(theme, dark: dark)
         repaint()
+    }
+
+    /// The colour PDFKit fills a page with until its drawing comes: the theme's paper.
+    func paper(_ theme: ReaderSettings.Theme, dark: Bool) {
+        guard responds(to: Selector(("setPageColor:"))) else { return }
+        setValue(NSColor(theme.background(dark: dark)), forKey: "pageColor")
     }
 
     /// Draws the pages again, and the strip's pictures of them: after a theme change, or highlights coming or going,
