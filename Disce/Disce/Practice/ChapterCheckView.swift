@@ -469,6 +469,6 @@ private struct IdeaRow: View {
 struct PressRow: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.primary.opacity(configuration.isPressed ? 0.06 : 0)))
+            .background(RoundedRectangle(cornerRadius: Corner.row, style: .continuous).fill(.primary.opacity(configuration.isPressed ? 0.06 : 0)))
     }
 }

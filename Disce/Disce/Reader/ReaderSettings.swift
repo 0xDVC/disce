@@ -168,7 +168,7 @@ struct TypePopover: View {
     private var themes: some View {
         HStack(spacing: 8) {
             ForEach(ReaderSettings.Theme.allCases, id: \.self) { theme in
-                let tile = RoundedRectangle(cornerRadius: 10, style: .continuous)
+                let tile = RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
                 let design: Font.Design = settings.serif ? .serif : .default
                 Button { settings.theme = theme } label: {
                     VStack(spacing: 1) {
@@ -214,7 +214,7 @@ private struct FontRow: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 32)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.primary.opacity(hover ? 0.06 : 0)))
+            .background(RoundedRectangle(cornerRadius: Corner.row, style: .continuous).fill(.primary.opacity(hover ? 0.06 : 0)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

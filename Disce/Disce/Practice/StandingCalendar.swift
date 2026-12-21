@@ -172,7 +172,7 @@ struct StandingCalendar<Detail: View>: View {
                     .font(.system(size: 11)).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
             .fixedSize()
             .offset(x: min(point.x + 14, width - 140), y: max(point.y - 54, -10))
             .allowsHitTesting(false)

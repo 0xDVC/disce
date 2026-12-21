@@ -22,6 +22,18 @@ struct CoralLink: ButtonStyle {
     }
 }
 
+/// Corners, four kinds and no others, so a card's buttons and rows follow its edge instead of each picking a curve:
+/// buttons and one-line pills are capsules; anything inside a rounded thing takes its corner less the inset it sits
+/// at, as macOS draws a window's controls.
+enum Corner {
+    /// What floats over the page or the shelf: the note and Ask card, the library's notices.
+    static let panel = 22.0
+    /// Things laid out side by side, and tips of two lines: a practice card, a theme tile, a day's tip.
+    static let card = 12.0
+    /// A row that lights under the pointer, a field.
+    static let row = 8.0
+}
+
 extension ButtonStyle where Self == CoralLink {
     static var coralLink: CoralLink { CoralLink() }
 }

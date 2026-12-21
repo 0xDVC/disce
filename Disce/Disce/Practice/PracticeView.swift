@@ -923,10 +923,10 @@ private struct MemoryCard: View {
         .frame(width: Memories.w, height: Memories.h, alignment: .topLeading)
         .background(alignment: .leading) { Rectangle().fill(color).frame(width: 4) }
         .background(.background)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.primary.opacity(0.07), lineWidth: 0.5))
+        .clipShape(RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(.primary.opacity(0.07), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.14), radius: 6, y: 2)
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
         .help(card.answer)
     }
 }

@@ -62,7 +62,7 @@ private struct Notice<Buttons: View>: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 8) { buttons }.fixedSize()
+                HStack(spacing: 8) { buttons }.fixedSize().buttonBorderShape(.capsule)
             }
             if let failure {
                 Text(failure).font(.system(size: 11)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
@@ -70,7 +70,7 @@ private struct Notice<Buttons: View>: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
     }
 }
 

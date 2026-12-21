@@ -294,7 +294,7 @@ private struct ModelPicker: View {
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
-            .background(.quaternary, in: .rect(cornerRadius: 7))
+            .background(.quaternary, in: .rect(cornerRadius: Corner.row))
             .padding([.horizontal, .top], 10)
             .padding(.bottom, 6)
             HStack {
@@ -386,7 +386,7 @@ private struct ModelPicker: View {
             // The row under the pointer lights up, as in a menu, so it's plain which one a click picks.
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(.quaternary.opacity(hovered == m.id ? 1 : 0), in: .rect(cornerRadius: 6))
+            .background(.quaternary.opacity(hovered == m.id ? 1 : 0), in: .rect(cornerRadius: Corner.row))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

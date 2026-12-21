@@ -1019,7 +1019,7 @@ private struct PageSlider: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
-        .glassEffect(.regular, in: .rect(cornerRadius: 12))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
         .frame(maxWidth: 220)
         .fixedSize(horizontal: false, vertical: true)
         .allowsHitTesting(false)
@@ -1407,8 +1407,8 @@ struct NoteCard: View {
         }
         .padding(14)
         // Heavily frosted, so the book's words never ghost through behind the note.
-        .background(model.paper.opacity(0.9), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(model.paper.opacity(0.9), in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
         .shadow(color: .black.opacity(0.12), radius: 20, y: 10)
         .onAppear {
             note = mark.note
@@ -1437,7 +1437,7 @@ struct AskCard: View {
     private var turns: [AskTurn] { model.talks[mark.id] ?? [] }
     private var busy: Bool { model.thinking == mark.id }
     private var answered: Int { turns.filter { !$0.answer.isEmpty }.count }
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 22, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Corner.panel, style: .continuous) }
 
     /// The passage stays pinned at the top and the composer at the bottom, as a conversation in Messages does; the
     /// exchange scrolls between them and softens under each edge instead of being cut off by a line.
@@ -1520,7 +1520,7 @@ struct AskCard: View {
             Text(t.question)
                 .font(.system(size: 13.5)).lineSpacing(2)
                 .padding(.horizontal, 12).padding(.vertical, 7)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: Corner.panel - 8, style: .continuous))
                 .frame(maxWidth: 300, alignment: .trailing)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             if t.failed && !ModelConfig.hasKey {
@@ -1576,7 +1576,7 @@ struct AskCard: View {
                     }
                     .padding(.horizontal, 11).padding(.vertical, 9)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: Corner.panel - 8, style: .continuous))
                     .padding(.top, 8)
                     .transition(.opacity.combined(with: .offset(y: 4)))
                 }
@@ -1646,7 +1646,7 @@ struct AskCard: View {
         }
         .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 6)
         // Concentric with the card: its 22pt corner less the 8pt it sits in.
-        .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: Corner.panel - 8, style: .continuous))
         .padding(8)
     }
 
@@ -1669,7 +1669,7 @@ private struct Row<Label: View>: View {
             label.padding(.horizontal, 8).padding(.vertical, 7)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(over ? AnyShapeStyle(.quaternary.opacity(0.6)) : AnyShapeStyle(.clear),
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            in: RoundedRectangle(cornerRadius: Corner.row, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

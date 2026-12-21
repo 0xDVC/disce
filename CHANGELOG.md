@@ -61,6 +61,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - Practice no longer quits Disce after you've paged backwards in a PDF, as "Recall where you left off" could.
 
 ### Changed
+- Cards, buttons and rows share one set of corners: buttons and labels are fully rounded, and what sits inside a
+  card follows its curve.
 - Disce looks for a new test build every hour instead of once a day, so it offers one soon after it's out.
 - Settings says less: a short line under each setting, for what it costs or what it sends.
 - On first launch, the invite and problem reports questions wait in cards at the foot of the library instead of
