@@ -21,6 +21,8 @@ Unreleased to the version and date, and copy that section into the update's note
   PRIVACY.md for exactly what's sent.
 
 ### Fixed
+- On the pages before a file's first chapter, such as a book's title page, Contents no longer marks the last
+  chapter of that file.
 - Adding a book again just after removing it brings it back where you were reading. Undo then put a second copy
   of it on the shelf.
 - Opening practice no longer lays the book out again behind it, so its lines break where they did when you come

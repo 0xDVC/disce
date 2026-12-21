@@ -792,7 +792,9 @@ final class ReaderModel {
             currentEntry = c
         } else {
             chosen = nil
-            currentEntry = contents.last(where: { $0.spine <= spine })?.id
+            // The page says it's before every entry in its file (-1), as on a title page ahead of a chapter's
+            // heading: he is still in the section an earlier file began, not in the file's last one.
+            currentEntry = contents.last(where: { fromPage == nil ? $0.spine <= spine : $0.spine < spine })?.id
         }
         writeConceptsAhead()
         writeFiguresAhead()
