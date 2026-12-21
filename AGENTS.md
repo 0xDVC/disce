@@ -1,5 +1,9 @@
 # Disce
 
+- Before adding a sheet, alert or other modal, ask why it has to be one (modalzmodalzmodalz.com). Prefer a card or
+  row inline, a popover or side pane, or acting at once with Undo instead of asking "Are you sure?". Never open one
+  the reader didn't ask for, and never one from another or one with steps. A modal that remains does one thing, is
+  short, and closes with Escape and a labelled button.
 - Every commit that changes what a reader notices (a feature, a fix, a change in behaviour) adds a line to
   `CHANGELOG.md` under **Unreleased**, in the right group (Added, Changed, Fixed, Removed, Security), in the same
   commit. Write it as the reader notices it. Commits that change nothing visible, such as tests, need no entry.
