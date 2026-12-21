@@ -187,10 +187,14 @@ struct PDFPageView: NSViewRepresentable {
             scroll.contentInsets = inset
         }
         if view.displayMode != mode {
+            // The new layout rescales the pages as it settles, as an opening window does, and Scroll lost the page:
+            // it landed a screen back, at the foot of the page before.
+            let here = view.currentPage
             view.displayMode = mode
             // Two pages make one spread, as a printed book lies open: no gap between them and no card for each.
             view.displaysPageBreaks = mode != .twoUp
             view.autoScales = true
+            if let here { view.go(to: here); view.opening = here }
         }
         view.tint(model.settings.theme, dark: model.dark)
     }
@@ -699,9 +703,10 @@ final class PagedPDFView: PDFView {
         super.setFrameSize(size)
     }
 
-    /// The page the book opens on. The window grows from nothing as it opens, and PDFKit, which scales the pages to
-    /// fit it, loses the page as they grow: Scroll reopened a screen back, at the foot of the page before. So the
-    /// view goes there again each time it's laid out, until the reader moves the page or the window has settled.
+    /// The page the book opens on, or was on when the layout changed. The window grows from nothing as it opens, a new
+    /// layout rescales the pages, and PDFKit, which scales them to fit, loses the page as they settle: Scroll landed a
+    /// screen back, at the foot of the page before. So the view goes there again each time it's laid out, until the
+    /// reader moves the page or the pages have settled.
     var opening: PDFPage? {
         didSet { if opening != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.opening = nil } } }
     }
