@@ -98,7 +98,7 @@ private struct InviteCard: View {
 
     var body: some View {
         if on {
-            Notice(title: "Test builds are on", detail: "Disce looks for a new build once a day.") { EmptyView() }
+            Notice(title: "Test builds are on", detail: "Disce tells you when there\u{2019}s a new build.") { EmptyView() }
                 .task {
                     try? await Task.sleep(for: .seconds(4))
                     updates.asked()
@@ -130,7 +130,7 @@ private struct InviteCard: View {
         .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty || checking)
     }
 
-    /// The server is asked before the card says yes, so a mistyped link is caught here and not a day later.
+    /// The server is asked before the card says yes, so a mistyped link is caught here and not later.
     private func turnOn(_ link: String) {
         guard !checking, !link.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         checking = true

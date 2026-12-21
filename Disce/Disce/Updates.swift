@@ -5,7 +5,7 @@ import SwiftUI
 /// Test builds reach testers through their own feed, named by the link in their invite. On first launch the library
 /// asks for that link once, in a card that leaves the shelf usable, or offers it with one button when the tester page
 /// opened Disce; Disce › Check for Updates… asks again until it has one. With the feed kept, Sparkle checks it
-/// once a day and offers each new build with its notes, and Check for Updates… asks now. In a build without the
+/// once an hour while it runs and offers each new build with its notes, and Check for Updates… asks now. In a build without the
 /// update key (a developer's own), Disce never asks or checks, so it can't offer an update it couldn't verify.
 final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate {
     static let shared = Updates()
