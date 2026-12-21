@@ -52,6 +52,45 @@ struct ImportTests {
         let edge = try #require(cover.colorAt(x: 2, y: cover.pixelsHigh / 2)?.usingColorSpace(.deviceRGB))
         #expect(edge.brightnessComponent > 0.9)
     }
+
+    /// Remove asks nothing, so Undo has to bring the book back whole: its file, cover and dates.
+    /// It lasts until Disce quits.
+    @Test func undoPutsARemovedBookBackUntilQuit() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let data = NSMutableData()
+        var media = CGRect(x: 0, y: 0, width: 300, height: 400)
+        let ctx = CGContext(consumer: CGDataConsumer(data: data)!, mediaBox: &media, nil)!
+        let font = CTFontCreateWithName("Times-Roman" as CFString, 14, nil)
+        let words = NSAttributedString(string: "Words a reader can select.", attributes: [.init(kCTFontAttributeName as String): font])
+        ctx.beginPDFPage(nil)
+        CTFrameDraw(CTFramesetterCreateFrame(CTFramesetterCreateWithAttributedString(words), CFRange(),
+                                             CGPath(rect: CGRect(x: 40, y: 200, width: 200, height: 100), transform: nil), nil), ctx)
+        ctx.endPDFPage()
+        ctx.closePDF()
+        let file = dir.appending(path: "paper.pdf")
+        try (data as Data).write(to: file)
+        let library = Library(root: dir.appending(path: "Library"))
+        let record = try await library.importFile(file)
+        let cover = try #require(library.coverURL(record))
+
+        library.remove(record.id)
+        #expect(library.record(record.id) == nil)
+        #expect(!FileManager.default.fileExists(atPath: library.fileURL(record).path))
+        library.restore()
+        #expect(library.record(record.id) == record)
+        #expect(FileManager.default.fileExists(atPath: library.fileURL(record).path))
+        #expect(FileManager.default.fileExists(atPath: cover.path))
+        #expect(Library(root: library.root).record(record.id) == record)
+
+        // Removed, then Disce quits: the next launch can't bring it back, and leaves nothing of it behind.
+        library.remove(record.id)
+        let next = Library(root: library.root)
+        next.restore()
+        #expect(next.record(record.id) == nil)
+        #expect(!FileManager.default.fileExists(atPath: library.root.appending(path: "Removed").path))
+    }
 }
 
 /// Which book faces him after the turning shelf changes. Ids are last read first.

@@ -233,8 +233,15 @@ struct BookActions: View {
             withAnimation(.smooth(duration: 0.3)) { Library.shared.setFinished(book.id, book.finished == nil) }
         }
         Divider()
-        Button("Remove from Library", role: .destructive) { Library.shared.remove(book.id) }
+        Button("Remove from Library", role: .destructive) {
+            withAnimation(.smooth(duration: 0.3)) { Library.shared.remove(book.id) }
+            let undo = undoManager ?? NSApp.keyWindow?.undoManager
+            undo?.registerUndo(withTarget: Library.shared) { l in withAnimation(.smooth(duration: 0.3)) { l.restore() } }
+            undo?.setActionName("Remove from Library")
+        }
     }
+
+    @Environment(\.undoManager) private var undoManager
 }
 
 /// A quiet ⋯ beside a book's name that opens `BookActions` as a menu.

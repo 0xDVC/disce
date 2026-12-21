@@ -1,25 +1,44 @@
 import SwiftUI
 
 /// What the library has to say, at the foot of its window, never in front of the shelf: the invite and the problem
-/// reports question on first launch. Each is a small card that waits to be answered while the shelf stays usable,
-/// instead of a sheet that blocks the window until it is.
+/// reports question on first launch, and Undo after a book is removed. Each is a small card that waits to be answered
+/// while the shelf stays usable, instead of a sheet that blocks the window until it is.
 struct LibraryNotices: View {
     @ObservedObject private var updates = Updates.shared
     @AppStorage(Reports.consentKey) private var consent: String?
+    @State private var library = Library.shared
+    /// The removal whose Undo card has timed out: ⌘Z still brings it back.
+    @State private var faded: String?
+    @Environment(\.undoManager) private var undoManager
+
+    private var removal: BookRecord? { library.removed.flatMap { $0.id == faded ? nil : $0 } }
 
     var body: some View {
         VStack(spacing: 8) {
             if updates.asking, Updates.signed { InviteCard().transition(Self.arrive) }
             if consent == nil { ReportsCard().transition(Self.arrive) }
+            if let r = removal { RemovedCard(book: r, undo: undo).id(r.id).transition(Self.arrive) }
         }
         .frame(width: 480)
         .padding(.bottom, 20)
         .animation(.smooth(duration: 0.35), value: updates.asking)
         .animation(.smooth(duration: 0.35), value: consent)
+        .animation(.smooth(duration: 0.35), value: removal?.id)
+        .task(id: library.removed?.id) {
+            // A book removed again after Undo is a new removal, with its own card.
+            faded = nil
+            guard let id = library.removed?.id, (try? await Task.sleep(for: .seconds(8))) != nil else { return }
+            faded = id
+        }
     }
 
     /// Rises a little from the foot of the window as it fades in.
     private static let arrive = AnyTransition.opacity.combined(with: .offset(y: 12))
+
+    /// Undo from the card takes the menu's Undo with it, so ⌘Z doesn't try to bring the book back twice.
+    private func undo() {
+        if let u = undoManager, u.canUndo, u.undoActionName == "Remove from Library" { u.undo() } else { library.restore() }
+    }
 }
 
 /// The card's look: a rounded pane of glass, its text at the left, its buttons at the right.
@@ -123,6 +142,17 @@ private struct InviteCard: View {
                 failure = error.localizedDescription
             }
             checking = false
+        }
+    }
+}
+
+private struct RemovedCard: View {
+    let book: BookRecord
+    let undo: () -> Void
+
+    var body: some View {
+        Notice(title: "Removed \u{201C}\(book.title)\u{201D}", detail: nil) {
+            Button("Undo", action: undo)
         }
     }
 }

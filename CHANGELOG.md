@@ -11,6 +11,7 @@ Unreleased to the version and date, and copy that section into the update's note
 ## [Unreleased]
 
 ### Added
+- Remove from Library can be undone, with ⌘Z or the Undo card that shows for a few seconds, until Disce quits.
 - A tester page's Open in Disce link fills in the invite, so there's no link to paste.
 - Problem reports. The first time Disce opens, it asks whether it may send a report when something goes
   wrong, including problems you might not notice, such as a highlight it can't find on its page. Reports say what

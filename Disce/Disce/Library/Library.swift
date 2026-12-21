@@ -95,6 +95,8 @@ final class Library {
             UserDefaults.standard.set(true, forKey: dated)
             save()
         }
+        // Undo for a removal lasts until Disce quits.
+        try? FileManager.default.removeItem(at: root.appending(path: "Removed"))
         // An index outlives its book only if the app quit mid-removal or mid-build; clear those out.
         let keep = Set(books.map { "\($0.id).sqlite" })
         for f in (try? FileManager.default.contentsOfDirectory(at: root.appending(path: "Index"), includingPropertiesForKeys: nil)) ?? []
@@ -164,14 +166,32 @@ final class Library {
         save()
     }
 
+    /// The book removed last, set aside until the next removal or launch, so Undo can put it back as it was.
+    private(set) var removed: BookRecord?
+    private var aside: URL { root.appending(path: "Removed") }
+
+    /// Takes a book off the shelf without asking: Undo, not a confirmation, catches a slip.
     func remove(_ id: String) {
         guard let r = record(id) else { return }
-        try? FileManager.default.removeItem(at: fileURL(r))
-        if let c = coverURL(r) { try? FileManager.default.removeItem(at: c) }
-        try? FileManager.default.removeItem(at: indexURL(r))
+        try? FileManager.default.removeItem(at: aside)
+        try? FileManager.default.createDirectory(at: aside, withIntermediateDirectories: true)
+        for url in files(r) { try? FileManager.default.moveItem(at: url, to: aside.appending(path: url.lastPathComponent)) }
         books.removeAll { $0.id == id }
+        removed = r
         save()
     }
+
+    /// Puts the book removed last back, with its file, cover and search index.
+    func restore() {
+        guard let r = removed else { return }
+        for url in files(r) { try? FileManager.default.moveItem(at: aside.appending(path: url.lastPathComponent), to: url) }
+        try? FileManager.default.removeItem(at: aside)
+        books.append(r)
+        removed = nil
+        save()
+    }
+
+    private func files(_ r: BookRecord) -> [URL] { [fileURL(r), indexURL(r)] + [coverURL(r)].compactMap { $0 } }
 
     // MARK: - Import
 
