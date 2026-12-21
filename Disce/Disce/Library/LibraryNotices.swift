@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// What the library has to say, at the foot of its window, never in front of the shelf: the invite and the problem
-/// reports question on first launch, and Undo after a book is removed. Each is a small card that waits to be answered
+/// reports question on first launch, a new build when one is out, and Undo after a book is removed. Each is a small card that waits to be answered
 /// while the shelf stays usable, instead of a sheet that blocks the window until it is.
 struct LibraryNotices: View {
     @ObservedObject private var updates = Updates.shared
@@ -17,12 +17,14 @@ struct LibraryNotices: View {
         VStack(spacing: 8) {
             if updates.asking, Updates.signed { InviteCard().transition(Self.arrive) }
             if consent == nil { ReportsCard().transition(Self.arrive) }
+            if let build = updates.waiting { UpdateCard(build: build).transition(Self.arrive) }
             if let r = removal { RemovedCard(book: r, undo: undo).id(r.id).transition(Self.arrive) }
         }
         .frame(width: 480)
         .padding(.bottom, 20)
         .animation(.smooth(duration: 0.35), value: updates.asking)
         .animation(.smooth(duration: 0.35), value: consent)
+        .animation(.smooth(duration: 0.35), value: updates.waiting)
         .animation(.smooth(duration: 0.35), value: removal?.id)
         .task(id: library.removed?.id) {
             // A book removed again after Undo is a new removal, with its own card.
@@ -142,6 +144,18 @@ private struct InviteCard: View {
                 failure = error.localizedDescription
             }
             checking = false
+        }
+    }
+}
+
+/// A new build, found by the hourly check: Update shows its notes and installs it, Later leaves it until Disce next opens.
+private struct UpdateCard: View {
+    let build: String
+
+    var body: some View {
+        Notice(title: "\(build) is ready", detail: "A new test build. Update to keep testing the latest.") {
+            Button("Later") { Updates.shared.later() }
+            Button("Update\u{2026}") { Updates.shared.install() }.buttonStyle(.borderedProminent)
         }
     }
 }

@@ -11,6 +11,8 @@ Unreleased to the version and date, and copy that section into the update's note
 ## [Unreleased]
 
 ### Added
+- A new test build waits in a card at the foot of the library, with Update and Later, instead of a window in
+  front of what you're reading.
 - Books on the turning shelf look like books: as one turns away it shows its page edges or its spine, light
   slides across its cover, and its shadow falls the way it turns.
 - Show Answer on a question you haven't tried is held for a moment, not clicked, so seeing the answer is a choice

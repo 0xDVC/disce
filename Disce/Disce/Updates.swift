@@ -5,9 +5,10 @@ import SwiftUI
 /// Test builds reach testers through their own feed, named by the link in their invite. On first launch the library
 /// asks for that link once, in a card that leaves the shelf usable, or offers it with one button when the tester page
 /// opened Disce; Disce › Check for Updates… asks again until it has one. With the feed kept, Sparkle checks it
-/// once an hour while it runs and offers each new build with its notes, and Check for Updates… asks now. In a build without the
+/// once an hour while it runs. A build an hourly check finds waits in a card at the foot of the library instead of a window
+/// in front of the reader, and Update there, or Check for Updates…, shows its notes and installs it. In a build without the
 /// update key (a developer's own), Disce never asks or checks, so it can't offer an update it couldn't verify.
-final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate {
+final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate {
     static let shared = Updates()
     private nonisolated static let feedKey = "UpdateFeed"
     private static let askedKey = "UpdateFeedAsked"
@@ -19,10 +20,12 @@ final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate {
     /// An invite link that arrived by opening a `disce://invite?link=…` link from the tester's page: the card offers
     /// it with one button instead of a field to paste into. Never turned on unasked, since any page can open the link.
     @Published private(set) var offered: String?
+    /// A new build the hourly check found, such as "Disce 0.3 (170)", until he updates or sets it aside.
+    @Published private(set) var waiting: String?
 
     private override init() {
         super.init()
-        controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: nil)
+        controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: self)
         guard Self.signed else { return }
         if Self.feed != nil { start() } else if !UserDefaults.standard.bool(forKey: Self.askedKey) { asking = true }
     }
@@ -99,6 +102,28 @@ final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate {
         if first { start() }
         controller.updater.checkForUpdatesInBackground()
     }
+
+    /// Update on the card: Sparkle's window, with the build's notes and Install Update.
+    func install() { controller.checkForUpdates(nil) }
+    /// Later on the card: it goes until Disce next opens and finds the build again.
+    func later() { waiting = nil }
+
+    // Gentle reminders: Sparkle leaves a build its hourly check found to the library's card, and keeps its own window
+    // for when he asks.
+    var supportsGentleScheduledUpdateReminders: Bool { true }
+
+    func standardUserDriverShouldHandleShowingScheduledUpdate(_ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool) -> Bool {
+        false
+    }
+
+    func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
+        guard !handleShowingUpdate else { return }
+        waiting = "Disce \(update.displayVersionString) (\(update.versionString))"
+    }
+
+    func standardUserDriverDidReceiveUserAttention(forUpdate update: SUAppcastItem) { waiting = nil }
+
+    func standardUserDriverWillFinishUpdateSession() { waiting = nil }
 
     nonisolated func feedURLString(for updater: SPUUpdater) -> String? {
         UserDefaults.standard.string(forKey: Self.feedKey)
