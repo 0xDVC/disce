@@ -32,6 +32,7 @@ Unreleased to the version and date, and copy that section into the update's note
   PRIVACY.md for exactly what's sent.
 
 ### Fixed
+- A click on a note card's blank space, such as the gap above its buttons, no longer closes the card.
 - Switching a PDF to Scroll keeps you on the page you were on, instead of a screen back at the foot of the page
   before.
 - A PDF in a dark theme no longer flashes white pages as you scroll, open it, change the layout, resize or zoom.

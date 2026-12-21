@@ -18,6 +18,7 @@ struct BookWebView: NSViewRepresentable {
         let hits = HitFrames()
         let layer = LayerHost(rootView: AnyView(PageLayer(model: model, hits: hits)))
         layer.hits = hits
+        web.floating = layer
         // The layer lies over the page in the page's own coordinates. A PDF runs up under the title bar, and the
         // title bar's safe area would push the layer's drawing down by its height while its hit areas stayed put.
         layer.safeAreaRegions = []
@@ -31,7 +32,7 @@ struct BookWebView: NSViewRepresentable {
         return box
     }
 
-    private func makeWeb(context: Context) -> WKWebView {
+    private func makeWeb(context: Context) -> BookWeb {
         let config = WKWebViewConfiguration()
         if let scheme = model.scheme { config.setURLSchemeHandler(scheme, forURLScheme: "book") }
         let content = config.userContentController
@@ -252,11 +253,21 @@ final class LayerHost: NSHostingView<AnyView> {
 /// go to the page as usual.
 final class BookWeb: WKWebView {
     weak var model: ReaderModel?
+    weak var floating: LayerHost?
     private enum Axis { case none, across, down }
     private var axis = Axis.none
     private var moved = CGSize.zero
     private var turned = false
     private var samples: [(t: TimeInterval, dx: CGFloat)] = []
+
+    // A click on a card's plain parts, its padding or the gap above its buttons, is one SwiftUI has no use for, and
+    // AppKit hands it on to the page beneath, which took it as a click away and closed the card. It belongs to the card.
+    override func mouseDown(with e: NSEvent) { if !onLayer(e) { super.mouseDown(with: e) } }
+    override func mouseUp(with e: NSEvent) { if !onLayer(e) { super.mouseUp(with: e) } }
+    private func onLayer(_ e: NSEvent) -> Bool {
+        guard let floating, let box = floating.superview else { return false }
+        return floating.hitTest(box.convert(e.locationInWindow, from: nil)) != nil
+    }
 
     override func scrollWheel(with e: NSEvent) {
         guard let model, model.settings.layout != .scroll, e.hasPreciseScrollingDeltas,
