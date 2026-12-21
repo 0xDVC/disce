@@ -106,7 +106,7 @@ struct PDFPageView: NSViewRepresentable {
         view.model = model
         model.pdfView = view
         model.drawPDFMarks()
-        if let p = model.record.position, let page = model.pdf?.page(at: p.spine) { view.go(to: page) }
+        if let p = model.record.position, let page = model.pdf?.page(at: p.spine) { view.go(to: page); view.opening = page }
         let center = NotificationCenter.default
         context.coordinator.observers.append(center.addObserver(forName: .PDFViewPageChanged, object: view, queue: .main) { [weak model] _ in
             MainActor.assumeIsolated { model?.pdfPageChanged() }
@@ -575,6 +575,7 @@ final class PagedPDFView: PDFView {
     /// A page turned by a key or a click: the spreads slide a whole width, as a swipe that let go would, so every
     /// way of turning moves the page the same way. A key pressed mid-slide lands that turn and starts the next.
     func turn(_ dir: Int) {
+        opening = nil
         guard paged, scaleFactor <= scaleFactorForSizeToFit * 1.01,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             if dir > 0, !canGoToNextPage { model?.reachedEnd() }
@@ -602,6 +603,7 @@ final class PagedPDFView: PDFView {
     /// A trackpad swipe over the pages, caught at the window, since PDFKit's inner scroll view takes scroll events
     /// before this view sees them. False hands the event on to PDFKit as usual.
     func swipe(_ e: NSEvent) -> Bool {
+        opening = nil
         guard paged, e.hasPreciseScrollingDeltas, !(e.phase.isEmpty && e.momentumPhase.isEmpty),
               scaleFactor <= scaleFactorForSizeToFit * 1.01 else { return false }
         // After the fingers lift, the spring owns the page; the trackpad's momentum is not more swiping.
@@ -677,6 +679,22 @@ final class PagedPDFView: PDFView {
         if stage != nil { link?.invalidate(); link = nil; removeStage() }
         super.setFrameSize(size)
     }
+
+    /// The page the book opens on. The window grows from nothing as it opens, and PDFKit, which scales the pages to
+    /// fit it, loses the page as they grow: Scroll reopened a screen back, at the foot of the page before. So the
+    /// view goes there again each time it's laid out, until the reader moves the page or the window has settled.
+    var opening: PDFPage? {
+        didSet { if opening != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.opening = nil } } }
+    }
+
+    override func layout() {
+        super.layout()
+        if let p = opening, bounds.width > 0 { super.go(to: p) }
+    }
+
+    override func go(to page: PDFPage) { opening = nil; super.go(to: page) }
+    override func go(to selection: PDFSelection) { opening = nil; super.go(to: selection) }
+    override func go(to destination: PDFDestination) { opening = nil; super.go(to: destination) }
 }
 
 /// A PDF page drawn in the reader's theme. A PDF can't be restyled, so each piece of page PDFKit draws is drawn

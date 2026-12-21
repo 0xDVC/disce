@@ -21,6 +21,8 @@ Unreleased to the version and date, and copy that section into the update's note
   PRIVACY.md for exactly what's sent.
 
 ### Fixed
+- A PDF read in Scroll opens at the top of the page you were on, instead of a screen back at the foot of the page
+  before.
 - Rename Book's Rename button waits for a name, instead of closing on a blank one and keeping the old name.
 - Ask says why it can't answer when the API key is the trouble, such as a key for another account, and links to
   Settings, instead of "Couldn't answer this from the book just now."
