@@ -84,6 +84,15 @@ struct ImportTests {
         #expect(FileManager.default.fileExists(atPath: cover.path))
         #expect(Library(root: library.root).record(record.id) == record)
 
+        // Removed, then added again from the same file: it comes back as it was, where he was reading, and once,
+        // however Undo is pressed after.
+        library.setPosition(record.id, Position(spine: 3, offset: 0), progress: 0.4)
+        library.remove(record.id)
+        let again = try await library.importFile(file)
+        library.restore()
+        #expect(library.books.filter { $0.id == record.id }.count == 1)
+        #expect(again.position == Position(spine: 3, offset: 0) && again.progress == 0.4)
+
         // Removed, then Disce quits: the next launch can't bring it back, and leaves nothing of it behind.
         library.remove(record.id)
         let next = Library(root: library.root)

@@ -196,10 +196,13 @@ final class Library {
     // MARK: - Import
 
     func importFile(_ url: URL) async throws -> BookRecord {
-        let root = root, known = Set(books.map(\.id))
+        // The book set aside by the last removal counts as known, so adding it again doesn't copy it in afresh.
+        let root = root, known = Set(books.map(\.id) + [removed?.id].compactMap { $0 })
         let (id, made, passages) = try await Task.detached(priority: .userInitiated) {
             try Self.prepare(url, root: root, known: known)
         }.value
+        // Added again after a removal, it comes back as Undo would bring it: where he was reading, and only once.
+        if id == removed?.id { restore() }
         guard var record = made else {
             // A PDF already in the library under a junk title ("true") takes its file's name, as Books does.
             if let r = self.record(id), r.kind == .pdf, Self.junk(r.title) {
