@@ -57,6 +57,10 @@ targets:
         SUPublicEDKey: $(DISCE_SPARKLE_PUBLIC_KEY)
         SUEnableAutomaticChecks: true
         SUEnableInstallerLauncherService: true
+        # A tester page's Open in Disce: disce://invite?link=<page> fills in the invite (Updates.offer).
+        CFBundleURLTypes:
+          - CFBundleURLName: com.neilohene.disce.invite
+            CFBundleURLSchemes: [disce]
         CFBundleDocumentTypes:
           - CFBundleTypeName: EPUB Book
             CFBundleTypeRole: Viewer

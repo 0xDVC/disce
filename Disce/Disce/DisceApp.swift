@@ -43,7 +43,7 @@ private struct Gone: View {
     }
 }
 
-/// Finder's Open With and double-click arrive here.
+/// Finder's Open With and double-click arrive here, and so does a tester page's Open in Disce link.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = Updates.shared
@@ -53,7 +53,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        Library.shared.add(urls)
+        for url in urls where url.scheme == "disce" { Updates.shared.offer(url) }
+        Library.shared.add(urls.filter { $0.isFileURL })
     }
 }
 

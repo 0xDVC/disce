@@ -11,8 +11,8 @@ a key.
 
 ## Problem reports
 
-The first time Disce opens, it asks whether to send problem reports. Nothing is sent until you choose **Send Reports**,
-and you can turn them off in Settings at any time.
+The first time Disce opens, a card at the foot of the library asks whether to send problem reports. Nothing is sent
+until you choose **Send**, and you can turn them off in Settings at any time.
 
 A report is sent when something goes wrong, including problems Disce notices that you might not: a crash or a freeze,
 a highlight it can't find on its page, an error in the page's script, a Show Me figure that fails its check, or a

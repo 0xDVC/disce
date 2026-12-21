@@ -11,6 +11,7 @@ Unreleased to the version and date, and copy that section into the update's note
 ## [Unreleased]
 
 ### Added
+- A tester page's Open in Disce link fills in the invite, so there's no link to paste.
 - Problem reports. The first time Disce opens, it asks whether it may send a report when something goes
   wrong, including problems you might not notice, such as a highlight it can't find on its page. Reports say what
   went wrong and where, never your books, highlights, notes or answers. Change it any time in Settings, and see
@@ -32,6 +33,10 @@ Unreleased to the version and date, and copy that section into the update's note
 - A right first answer in practice gets its "Are you sure?" every time it's due, instead of now and then going
   straight to the book's words.
 - Practice no longer quits Disce after you've paged backwards in a PDF, as "Recall where you left off" could.
+
+### Changed
+- On first launch, the invite and problem reports questions wait in cards at the foot of the library instead of
+  sheets that block it, so the shelf stays usable until you answer.
 
 ## [0.3] - 2026-12-20
 

@@ -2,10 +2,11 @@ import Combine
 import Sparkle
 import SwiftUI
 
-/// Test builds reach testers through their own feed, named by the link in their invite. On first launch Disce asks
-/// for that link once; Disce › Check for Updates… asks again until it has one. With the feed kept, Sparkle checks it
-/// once a day and offers each new build with its notes, and Check for Updates… asks now. In a build without the update
-/// key (a developer's own), Disce never asks or checks, so it can't offer an update it couldn't verify.
+/// Test builds reach testers through their own feed, named by the link in their invite. On first launch the library
+/// asks for that link once, in a card that leaves the shelf usable, or offers it with one button when the tester page
+/// opened Disce; Disce › Check for Updates… asks again until it has one. With the feed kept, Sparkle checks it
+/// once a day and offers each new build with its notes, and Check for Updates… asks now. In a build without the
+/// update key (a developer's own), Disce never asks or checks, so it can't offer an update it couldn't verify.
 final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate {
     static let shared = Updates()
     private nonisolated static let feedKey = "UpdateFeed"
@@ -13,8 +14,11 @@ final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate {
 
     private(set) var controller: SPUStandardUpdaterController!
     @Published private(set) var canCheck = false
-    /// The invite sheet is up.
+    /// The library's invite card is up.
     @Published var asking = false
+    /// An invite link that arrived by opening a `disce://invite?link=…` link from the tester's page: the card offers
+    /// it with one button instead of a field to paste into. Never turned on unasked, since any page can open the link.
+    @Published private(set) var offered: String?
 
     private override init() {
         super.init()
@@ -40,8 +44,24 @@ final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate {
         if Self.feed == nil { asking = true } else { controller.checkForUpdates(nil) }
     }
 
-    /// Asked once on launch: closing the sheet, either way, means not asking on launch again.
-    func asked() { UserDefaults.standard.set(true, forKey: Self.askedKey) }
+    /// Asked once on launch: closing the card, either way, means not asking on launch again.
+    func asked() {
+        UserDefaults.standard.set(true, forKey: Self.askedKey)
+        asking = false
+        offered = nil
+    }
+
+    /// The tester page's \u{201C}Open in Disce\u{201D}: `disce://invite?link=<their page>`. The library comes forward with
+    /// the invite in its card.
+    func offer(_ url: URL) {
+        guard Self.signed, url.host == "invite",
+              let link = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "link" })?.value,
+              Self.feed(from: link) != nil else { return }
+        offered = link
+        asking = true
+        NSApp.activate()
+        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("library") == true }?.makeKeyAndOrderFront(nil)
+    }
 
     enum LinkError: LocalizedError {
         case notInvite, unknown, offline
@@ -85,85 +105,6 @@ final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate {
     }
 }
 
-/// The invite sheet, laid out like a system alert: the app's icon, what it's for in a line, the link, two buttons.
-/// The server is asked before the sheet says yes, so a mistyped link is caught here and not a day later.
-struct InviteSheet: View {
-    @ObservedObject private var updates = Updates.shared
-    @State private var link = ""
-    @State private var checking = false
-    @State private var failure: String?
-    @State private var on = false
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64)
-            Text(on ? "Updates Are On" : "Get Test Builds")
-                .font(.system(size: 15, weight: .semibold))
-                .padding(.top, 12)
-            Text(on ? "Disce looks for a new build once a day. Check for Updates\u{2026} in the Disce menu looks now."
-                    : "Paste the link from your invite, and Disce will offer each new build as it\u{2019}s ready.")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
-            if !on {
-                TextField("Invite link", text: $link, prompt: Text(verbatim: "https://\u{2026}/t/\u{2026}"))
-                    .textFieldStyle(.roundedBorder)
-                    .labelsHidden()
-                    // Never disabled while checking: that takes the caret away, and a wrong link should be one retype.
-                    .onSubmit(turnOn)
-                    .onChange(of: link) { failure = nil }
-                    .padding(.top, 16)
-                Text(failure ?? " ")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(minHeight: 22, alignment: .top)
-                    .padding(.top, 6)
-            }
-            HStack(spacing: 8) {
-                if on {
-                    Button { dismiss() } label: { Text("Done").frame(maxWidth: .infinity) }
-                        .keyboardShortcut(.defaultAction)
-                } else {
-                    Button { dismiss() } label: { Text("Not Now").frame(maxWidth: .infinity) }
-                        .keyboardShortcut(.cancelAction)
-                    Button(action: turnOn) {
-                        // The label keeps its width while the spinner stands in, so the buttons don't shift.
-                        Text("Turn On").opacity(checking ? 0 : 1)
-                            .overlay { if checking { ProgressView().controlSize(.small) } }
-                            .frame(maxWidth: .infinity)
-                    }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty || checking)
-                }
-            }
-            .controlSize(.large)
-            .padding(.top, on ? 20 : 4)
-        }
-        .padding(20)
-        .frame(width: 300)
-        .onDisappear { updates.asked() }
-    }
-
-    private func turnOn() {
-        guard !checking, !link.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        checking = true
-        Task {
-            do {
-                try await updates.turnOn(link)
-                withAnimation(.easeOut(duration: 0.2)) { on = true }
-            } catch {
-                failure = error.localizedDescription
-            }
-            checking = false
-        }
-    }
-}
-
 /// Disce menu: Check for Updates…, under About Disce.
 struct CheckForUpdatesCommand: View {
     @ObservedObject private var updates = Updates.shared
@@ -171,7 +112,7 @@ struct CheckForUpdatesCommand: View {
 
     var body: some View {
         Button("Check for Updates\u{2026}") {
-            // The invite sheet hangs from the library, so bring it forward first.
+            // The invite card stands in the library, so bring it forward first.
             if !updates.hasFeed { openWindow(id: "library") }
             updates.check()
         }
