@@ -21,6 +21,7 @@ Unreleased to the version and date, and copy that section into the update's note
   PRIVACY.md for exactly what's sent.
 
 ### Fixed
+- Rename Book's Rename button waits for a name, instead of closing on a blank one and keeping the old name.
 - Ask says why it can't answer when the API key is the trouble, such as a key for another account, and links to
   Settings, instead of "Couldn't answer this from the book just now."
 - On the pages before a file's first chapter, such as a book's title page, Contents no longer marks the last

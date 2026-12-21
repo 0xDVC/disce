@@ -62,6 +62,7 @@ struct LibraryView: View {
                presenting: library.renaming) { id in
             TextField("Name", text: $newName)
             Button("Rename") { library.rename(id, to: newName) }
+                .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Cancel", role: .cancel) {}
         }
         .onChange(of: library.renaming) { _, id in newName = id.flatMap { library.record($0)?.title } ?? "" }
