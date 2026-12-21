@@ -80,8 +80,8 @@ struct KeySettings: View {
                         Text(why).foregroundStyle(.red)
                     }
                     Text(openRouter
-                         ? "The key stays in this Mac\u{2019}s Keychain. Every request asks OpenRouter for an endpoint that keeps nothing you send. Without a key, practice falls back to rating yourself."
-                         : "The key stays in this Mac\u{2019}s Keychain and goes only to Anthropic, with one section of the book at a time. Without a key, practice falls back to rating yourself.")
+                         ? "Kept in your Keychain. OpenRouter gets the book a section at a time, and is asked to keep none of it."
+                         : "Kept in your Keychain. Anthropic gets the book a section at a time.")
                         .foregroundStyle(.secondary)
                     Button(openRouter ? "Get a key at openrouter.ai" : "Get a key at console.anthropic.com") {
                         openURL(URL(string: openRouter ? "https://openrouter.ai/settings/keys" : "https://console.anthropic.com/settings/keys")!)
@@ -93,18 +93,13 @@ struct KeySettings: View {
             Section {
                 model(.quick)
                 model(.careful)
-            } footer: {
-                if openRouter {
-                    Text("Only models with an endpoint that keeps nothing and can fill in Disce\u{2019}s forms are listed.")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
             }
             Section {
                 Toggle("Write practice questions as I read", isOn: $concepts)
                     // Open books start writing from where they are.
                     .onChange(of: concepts) { NotificationCenter.default.post(name: .disceConcepts, object: nil) }
             } footer: {
-                Text("Disce finds the ideas in each section of the chapter you\u{2019}re in and the next, and writes practice questions on them. Each section is one request to the careful model, sent while you read. Off, practice keeps the questions already written and your highlights.")
+                Text("One request for each section, sent while you read.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section {
@@ -116,7 +111,7 @@ struct KeySettings: View {
                     if showMe, let stop = ShowMeStatus.shared.stop {
                         Text("Stopped at \(stop.at.formatted(date: .omitted, time: .shortened)): \(stop.why)").foregroundStyle(.red)
                     }
-                    Text("For the idea a section is about, Disce writes a figure you can work, about a quarter of an hour of reading ahead of you and pitched at your level. A coral mark beside the passage opens it. Each figure is one long request to the careful model, so it costs more than Ask.")
+                    Text("One long request for each figure, so it costs more than Ask.")
                         .foregroundStyle(.secondary)
                     if showMe { ShowMeQueue().padding(.top, 12) }
                 }
@@ -128,7 +123,7 @@ struct KeySettings: View {
                     if $0 { Reports.shared.flush() }
                 }))
             } footer: {
-                Text("When something goes wrong, Disce sends what went wrong, the page, the version of Disce and macOS, and the last few things you did. Never your books, highlights, notes or answers.")
+                Text("Never includes your books, highlights, notes or answers.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
@@ -342,7 +337,9 @@ private struct ModelPicker: View {
         case .loaded:
             let models = found
             if models.isEmpty {
-                ContentUnavailableView.search(text: search)
+                ContentUnavailableView("No Results", systemImage: "magnifyingglass",
+                                       description: Text("Disce lists only models that keep nothing you send and can fill in its forms."))
+                    .frame(maxHeight: .infinity)
             } else {
                 // A stack rather than a List: a List's rows don't hear the pointer inside a popover.
                 ScrollViewReader { proxy in

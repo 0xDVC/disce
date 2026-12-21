@@ -56,6 +56,7 @@ Unreleased to the version and date, and copy that section into the update's note
 - Practice no longer quits Disce after you've paged backwards in a PDF, as "Recall where you left off" could.
 
 ### Changed
+- Settings says less: a short line under each setting, for what it costs or what it sends.
 - On first launch, the invite and problem reports questions wait in cards at the foot of the library instead of
   sheets that block it, so the shelf stays usable until you answer.
 
