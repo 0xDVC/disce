@@ -289,6 +289,51 @@ extension Notification.Name {
     }
 
     var stop: Stop?
+
+    /// What the writer is asking the model for, by book, while a request is out: Settings shows it with how long it
+    /// has been, since a request reports nothing until it's answered.
+    enum Work: Equatable {
+        case planning(sections: Int)
+        case writing(mechanism: String, id: String)
+    }
+    struct Now: Equatable {
+        let work: Work
+        let since: Date
+    }
+    var now: [String: Now] = [:]
+
+    /// Show Me's requests for a book and what they took: OpenRouter says what each cost; Anthropic gives tokens only.
+    struct Spent: Codable, Equatable {
+        var requests = 0
+        var tokens = 0
+        var cost = 0.0
+        /// Requests OpenRouter priced. Fewer than `requests` and the cost is a floor.
+        var priced = 0
+    }
+    private(set) var spent: [String: Spent] = [:]
+    /// Bumped each time a book's plans or figures are saved, so a view reading the saved file reads it again.
+    var saves = 0
+
+    private var ledger: URL { FigureWriter.shared.folder.appending(path: "spent.json") }
+
+    private init() {
+        spent = (try? Data(contentsOf: ledger)).flatMap { try? JSONDecoder().decode([String: Spent].self, from: $0) } ?? [:]
+    }
+
+    func add(book: String, tokens: Int, cost: Double?) {
+        var s = spent[book] ?? Spent()
+        s.requests += 1
+        s.tokens += tokens
+        if let cost { s.cost += cost; s.priced += 1 }
+        spent[book] = s
+        try? FileManager.default.createDirectory(at: ledger.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(spent).write(to: ledger, options: .atomic)
+    }
+}
+
+/// The book Show Me's requests are for, carried with the writer's work so the gateway can count them against it.
+nonisolated enum ShowMeBook {
+    @TaskLocal static var id: String?
 }
 
 /// Writes Show Me figures as he reads, when he has turned them on: for the sections within reach of his place, the
@@ -426,7 +471,16 @@ actor FigureWriter {
         guard !running.contains(r.book) else { return }
         running.insert(r.book)
         defer { running.remove(r.book) }
-        while let r = latest.removeValue(forKey: r.book) { await write(r) }
+        while let r = latest.removeValue(forKey: r.book) {
+            await ShowMeBook.$id.withValue(r.book) { await write(r) }
+            // Inside the loop, so a request that arrives while this waits is still taken up.
+            await doing(r.book, nil)
+        }
+    }
+
+    /// Says what is being asked for now, or nothing.
+    private func doing(_ book: String, _ work: ShowMeStatus.Work?) async {
+        await MainActor.run { ShowMeStatus.shared.now[book] = work.map { .init(work: $0, since: .now) } }
     }
 
     /// Plans every section in reach not planned yet, a few at once, then writes the picks left nearest his place first,
@@ -457,6 +511,7 @@ actor FigureWriter {
         let todo = chunks.filter { saved[$0.key] == nil && Self.earlier($0, in: saved).isEmpty }
         for start in stride(from: 0, to: todo.count, by: Self.planning) {
             guard isOn(), !r.reader.isClosed else { return }
+            await doing(r.book, .planning(sections: min(todo.count, start + Self.planning) - start))
             let plans = await withTaskGroup(of: (String, Plan?).self) { group in
                 for chunk in todo[start..<min(todo.count, start + Self.planning)] {
                     group.addTask { (chunk.key, await self.planned(chunk, for: r)) }
@@ -479,8 +534,9 @@ actor FigureWriter {
                     // A figure the window closed on before its rewrite throws, so it is saved neither written nor
                     // failed, and is written when the book is open again. Once he has moved on, the request from his
                     // new place takes over, so no figure is paid for at a place he has left.
-                    guard isOn(), !r.reader.isClosed, latest[r.book] == nil,
-                          let written = await attempt(r, { try await self.write(pick, in: chunk, level: r.level, for: r.reader) }) else { return }
+                    guard isOn(), !r.reader.isClosed, latest[r.book] == nil else { return }
+                    await doing(r.book, .writing(mechanism: pick.mechanism, id: pick.id))
+                    guard let written = await attempt(r, { try await self.write(pick, in: chunk, level: r.level, for: r.reader) }) else { return }
                     let (figure, problems) = written
                     saved = Self.load(folder, book: r.book)
                     if let figure { saved[key]?.figures.append(figure) } else {
@@ -528,6 +584,7 @@ actor FigureWriter {
     private func store(_ saved: [String: Saved], book: String) {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? JSONEncoder().encode(saved).write(to: Self.file(folder, book: book), options: .atomic)
+        Task { @MainActor in ShowMeStatus.shared.saves += 1 }
     }
 
     /// A section's picks, what the model gave for its call, and each pick dropped with why. A reply that doesn't fill

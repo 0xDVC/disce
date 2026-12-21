@@ -19,6 +19,9 @@ Unreleased to the version and date, and copy that section into the update's note
   the book says otherwise.
 - The tutor's explanations and answers link the page they rest on. Resting the pointer on it shows the book's words;
   clicking opens the page.
+- Settings says where Show Me stands in each book, one line under its switch. Clicking a book shows its planned ideas
+  in reading order, ready, waiting, being written (with how long) or failed, and what its requests cost.
+- The Settings window stays within the screen's height and scrolls when there is more.
 - Remove from Library can be undone, with ⌘Z or the Undo card that shows for a few seconds, until Disce quits.
 - A tester page's Open in Disce link fills in the invite, so there's no link to paste.
 - Problem reports. The first time Disce opens, it asks whether it may send a report when something goes

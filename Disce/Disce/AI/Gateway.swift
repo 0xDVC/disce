@@ -99,6 +99,8 @@ actor Gateway {
         // Parsed into a dictionary they'd come out in hash order, and the grader could decide whether he got closer
         // before labelling what he showed.
         let reply: String?
+        // What the request took, for Show Me's count of what a book has cost.
+        var used: (tokens: Int, cost: Double?) = (0, nil)
         switch config.provider {
         case .anthropic:
             let pictures: [[String: Any]] = images.map {
@@ -111,7 +113,10 @@ actor Gateway {
             let body = try JSONSerialization.data(withJSONObject: head).dropLast()
                 + Data(#","output_config":{"format":{"type":"json_schema","schema":"#.utf8) + form.schema + Data("}}}".utf8)
             let (data, _) = try await send(Self.anthropicMessages, body: body, timeout: timeout)
-            let content = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["content"] as? [[String: Any]]
+            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let usage = json?["usage"] as? [String: Any]
+            used.tokens = ["input_tokens", "output_tokens"].compactMap { usage?[$0] as? Int }.reduce(0, +)
+            let content = json?["content"] as? [[String: Any]]
             reply = content?.first { $0["type"] as? String == "text" }?["text"] as? String
         case .openRouter:
             let pictures: [[String: Any]] = images.map {
@@ -123,6 +128,8 @@ actor Gateway {
                              ["role": "user", "content": images.isEmpty ? words as Any : (pictures + [["type": "text", "text": words]]) as Any]],
                 // Only endpoints that keep nothing, and only ones that hold the reply to the form.
                 "provider": ["zdr": true, "require_parameters": true],
+                // The reply says what the request cost, which Show Me adds up for each book.
+                "usage": ["include": true],
             ]
             // Its thinking counts against the reply's tokens: a model left to think at length, such as Gemini 4 Neon,
             // cuts its grades off before the tutor speaks.
@@ -131,8 +138,15 @@ actor Gateway {
                 + Data(#","response_format":{"type":"json_schema","json_schema":{"name":"\#(form.name)","strict":true,"schema":"#.utf8)
                 + form.schema + Data("}}}".utf8)
             let (data, _) = try await send(Self.openRouterChat, body: body, timeout: timeout)
-            let choices = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["choices"] as? [[String: Any]]
+            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let usage = json?["usage"] as? [String: Any]
+            used = ((usage?["total_tokens"] as? Int) ?? 0, (usage?["cost"] as? NSNumber)?.doubleValue)
+            let choices = json?["choices"] as? [[String: Any]]
             reply = (choices?.first?["message"] as? [String: Any])?["content"] as? String
+        }
+        if let book = ShowMeBook.id {
+            let used = used
+            await MainActor.run { ShowMeStatus.shared.add(book: book, tokens: used.tokens, cost: used.cost) }
         }
         guard let filled = reply.flatMap(Self.object) else { throw Refusal.badReply }
         return filled

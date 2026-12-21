@@ -50,6 +50,8 @@ struct KeySettings: View {
     /// How many checks each row has started, so a result that arrives after he changed the row again is dropped.
     @State private var runs: [Row: Int] = [:]
     @State private var picking: Row?
+    /// The form's own height, once it is laid out.
+    @State private var height: CGFloat?
     @FocusState private var typing: Bool
     @Environment(\.openURL) private var openURL
     private let catalog = ModelCatalog.shared
@@ -116,6 +118,7 @@ struct KeySettings: View {
                     }
                     Text("For the idea a section is about, Disce writes a figure you can work, about a quarter of an hour of reading ahead of you and pitched at your level. A coral mark beside the passage opens it. Each figure is one long request to the careful model, so it costs more than Ask.")
                         .foregroundStyle(.secondary)
+                    if showMe { ShowMeQueue().padding(.top, 12) }
                 }
                 .font(.callout)
             }
@@ -130,7 +133,9 @@ struct KeySettings: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480)
+        // As tall as its settings, up to the screen's height; past that the form scrolls.
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom } action: { height = $1 }
+        .frame(width: 480, height: height.map { min($0, (NSScreen.main?.visibleFrame.height ?? 800) - 40) })
         .fixedSize(horizontal: false, vertical: true)
         .onChange(of: typing) { if !typing { saveKey() } }
         // A check said how the saved key went; once he edits it, it no longer says anything.
