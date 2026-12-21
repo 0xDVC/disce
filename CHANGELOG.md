@@ -17,6 +17,8 @@ Unreleased to the version and date, and copy that section into the update's note
   made after trying. The button fills as you hold it; a click says why, and ⌘Return pressed twice still shows it.
 - Read It Again says what to read for under each missed question: what your answer left out, or the claim of yours
   the book says otherwise.
+- The tutor's explanations and answers link the page they rest on. Resting the pointer on it shows the book's words;
+  clicking opens the page.
 - Remove from Library can be undone, with ⌘Z or the Undo card that shows for a few seconds, until Disce quits.
 - A tester page's Open in Disce link fills in the invite, so there's no link to paste.
 - Problem reports. The first time Disce opens, it asks whether it may send a report when something goes

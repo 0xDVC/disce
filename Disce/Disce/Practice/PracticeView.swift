@@ -374,6 +374,38 @@ private struct HoldToShow: View {
     }
 }
 
+/// Where a tutor's explanation or answer comes from, beside it, as a footnote marks its source: the page, which opens
+/// it. When the book's words aren't on screen with it, pointing at the page shows them, so a claim can be checked
+/// against the book without leaving the question. The tutor's quote is code-checked to be in the passage.
+private struct PageCite: View {
+    let page: String?
+    let quote: String?
+    let open: () -> Void
+    @State private var over = false
+    @State private var showing = false
+
+    var body: some View {
+        Button(page.map { "Page \($0)" } ?? "Open in Book", action: open)
+            .buttonStyle(.coralLink).font(.system(size: 12))
+            .focusEffectDisabled()
+            .onHover { over = $0 }
+            // The words come up after a short rest on the page, so passing over it shows nothing.
+            .task(id: over) {
+                guard quote != nil else { return }
+                if over { try? await Task.sleep(for: .milliseconds(400)) }
+                guard !Task.isCancelled else { return }
+                showing = over
+            }
+            .popover(isPresented: $showing, arrowEdge: .trailing) {
+                Text(quote ?? "")
+                    .font(.system(size: 14, design: .serif)).lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 300, alignment: .leading)
+                    .padding(16)
+            }
+    }
+}
+
 /// Two cold misses in a row: the questions he missed go back to the book with him. Questions met before reading steer
 /// attention to what answers them (the prequestion effect, Carpenter and Toftness), where rereading alone does little;
 /// asked again afterwards, cold, they show whether the reading did it.
@@ -1122,14 +1154,20 @@ private struct CardView: View {
                 Text(t.say).font(.system(size: 15)).lineSpacing(2)
                 HStack(alignment: .top, spacing: 12) {
                     RoundedRectangle(cornerRadius: 1.5).fill(color).frame(width: 3)
-                    Text(t.quote).font(.system(size: 15, design: .serif).italic()).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(t.quote).font(.system(size: 15, design: .serif).italic()).foregroundStyle(.secondary)
+                        PageCite(page: card.page, quote: nil, open: open)
+                    }
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
         } else if t.move == .answer {
             // His question answered in plain type, then the tutor's question in the book's type.
             VStack(alignment: .leading, spacing: 10) {
-                Text(t.told).font(.system(size: 15)).lineSpacing(2).foregroundStyle(now && !shown ? .primary : .secondary)
+                // His question's answer rests on the book's words: the citation shows them.
+                Text(t.told)
+                    .font(.system(size: 15)).lineSpacing(2).foregroundStyle(now && !shown ? .primary : .secondary)
+                if !t.quote.isEmpty { PageCite(page: card.page, quote: t.quote, open: open) }
                 Text(t.say)
                     .font(.system(size: 18, design: .serif)).tracking(-0.1).lineSpacing(2)
                     .foregroundStyle(now && !shown ? .primary : .secondary)
