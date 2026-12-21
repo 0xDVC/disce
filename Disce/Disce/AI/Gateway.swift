@@ -164,6 +164,18 @@ actor Gateway {
         }
     }
 
+    /// Why a request failed, when it's the key or the account and Settings is where to put it right: nil when it may
+    /// work next time, such as no connection.
+    nonisolated static func inSettings(_ error: any Error) -> String? {
+        switch error as? Refusal {
+        case .noKey?, .notConfirmed?, .wrongAccount?: return reason(error)
+        case .http(let code, _)? where [401, 402, 403].contains(code) || brief(error) == "the key is out of credit":
+            let b = brief(error)
+            return b.prefix(1).uppercased() + b.dropFirst() + "."
+        default: return nil
+        }
+    }
+
     /// The same in a few words, to follow \u{201C}Show Me stopped:\u{201D} at the reader's foot.
     nonisolated static func brief(_ error: any Error) -> String {
         guard let refusal = error as? Refusal else { return error is URLError ? "no connection" : "a request failed" }

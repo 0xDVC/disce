@@ -44,6 +44,18 @@ private let answer = "It sends less after something gets lost, like halving how 
 private let confirmed = ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr")
 
 struct GatewayTests {
+    /// Ask that fails on the key says why and sends him to Settings; one that may work next time says nothing more.
+    @Test func `Ask says why when the key is the trouble, and only then`() async throws {
+        let here = Passage(spine: 7, start: 0, text: passage, chapter: "Congestion", chapterKey: 7, page: "263")
+        func ask(_ f: Fake) async -> AskTurn? {
+            await Gateway(config: confirmed, transport: f).ask(.question, question: "Why halve it?",
+                                                               selected: "halves its congestion window", around: [here], before: [])
+        }
+        let other = try #require(await ask(Fake(org: "org-someone-else")))
+        #expect(other.failed && other.why?.contains("another Anthropic account") == true)
+        #expect(await ask(Fake(org: "org-zdr", error: "overloaded")) == nil)
+    }
+
     @Test func `Ask can answer from a chapter he read earlier, and its link says which chapter`() async throws {
         let read = "A cache keeps recent data close to the processor, so most reads never reach main memory."
         let earlier = Passage(spine: 2, start: 40, text: read, chapter: "Caches", chapterKey: 2, page: "40")

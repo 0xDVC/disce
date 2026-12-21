@@ -21,6 +21,8 @@ Unreleased to the version and date, and copy that section into the update's note
   PRIVACY.md for exactly what's sent.
 
 ### Fixed
+- Ask says why it can't answer when the API key is the trouble, such as a key for another account, and links to
+  Settings, instead of "Couldn't answer this from the book just now."
 - On the pages before a file's first chapter, such as a book's title page, Contents no longer marks the last
   chapter of that file.
 - Adding a book again just after removing it brings it back where you were reading. Undo then put a second copy

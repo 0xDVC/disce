@@ -1526,6 +1526,12 @@ struct AskCard: View {
             if t.failed && !ModelConfig.hasKey {
                 SettingsLink { Text("Add a key in Settings to ask the book.") }
                     .buttonStyle(.link).font(.system(size: 13)).padding(.top, 10)
+            } else if t.failed, let why = t.why {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(why).font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    SettingsLink { Text("Open Settings") }.buttonStyle(.link).font(.system(size: 13))
+                }
+                .padding(.top, 10)
             } else if t.failed {
                 Text("Couldn\u{2019}t answer this from the book just now.")
                     .font(.system(size: 13).italic()).foregroundStyle(.tertiary).padding(.top, 10)

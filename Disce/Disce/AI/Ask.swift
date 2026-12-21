@@ -48,6 +48,8 @@ nonisolated struct AskTurn: Identifiable, Codable, Sendable, Equatable {
     var ahead: Signpost?
     /// The model couldn't be used or its reply failed the checks.
     var failed = false
+    /// Why it couldn't be asked, when it's the key or account and Settings can put it right; nil for a passing failure.
+    var why: String?
 }
 
 nonisolated extension Grounding {
@@ -161,8 +163,14 @@ extension Gateway {
             text = request()
         }
         for _ in 0..<2 {
-            guard let data = try? await fill(Self.askForm, tier: .live, system: Self.askRules, text: text,
-                                             images: figure.map { [$0] } ?? []) else { return nil }
+            let data: Data
+            do {
+                data = try await fill(Self.askForm, tier: .live, system: Self.askRules, text: text, images: figure.map { [$0] } ?? [])
+            } catch {
+                // A key that's refused or out of credit fails every time, so it says so rather than \u{201C}just now\u{201D}.
+                guard let why = Self.inSettings(error) else { return nil }
+                return AskTurn(depth: depth, question: question, failed: true, why: why)
+            }
             if let a = Grounding.ask(data, depth: depth, passages: book + back) {
                 return AskTurn(depth: depth, question: question, answer: a.answer, cites: a.cites, beyond: a.beyond)
             }
