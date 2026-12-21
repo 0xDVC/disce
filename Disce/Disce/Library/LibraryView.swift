@@ -392,7 +392,7 @@ private struct Pages: View {
 
 /// A side of the book in perspective: shorter than the cover by `near` top and bottom where it meets it, and by
 /// `inset` at its far edge, which lies deeper.
-private struct Taper: Shape {
+nonisolated private struct Taper: Shape {
     let far: HorizontalEdge
     let near: Double
     let inset: Double
