@@ -32,6 +32,7 @@ Unreleased to the version and date, and copy that section into the update's note
   PRIVACY.md for exactly what's sent.
 
 ### Fixed
+- A book in Scroll reopens where you left it, instead of a line further back each time.
 - A click on a note card's blank space, such as the gap above its buttons, no longer closes the card.
 - Switching a PDF to Scroll keeps you on the page you were on, instead of a screen back at the foot of the page
   before.

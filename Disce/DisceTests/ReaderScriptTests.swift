@@ -82,4 +82,22 @@ struct ReaderScriptTests {
         }
         #expect(page.place == before)
     }
+
+    /// Reopening a book in Scroll lands on the place it saved, and that place is saved again: not the line above it,
+    /// a line further back on every reopen. The place is mid-paragraph, where the line above is close.
+    @Test func reopeningInScrollKeepsThePlace() async throws {
+        let scroll = Self.settings.replacingOccurrences(of: #""layout":"two""#, with: #""layout":"scroll""#)
+        let body = (0..<40).map { "<p>\($0). " + String(repeating: "Elizabeth walked on alone, and her thoughts were of the letter. ", count: 30) + "</p>" }.joined()
+        var place = 40000
+        for i in 0..<3 {
+            let page = await Page("<html><body>\(body)</body></html>", size: CGSize(width: 900, height: 700))
+            await page.js("disce.start({settings: \(scroll), anchors: [], highlights: [], target: {kind: 'offset', value: \(place)}})")
+            try await Task.sleep(for: .milliseconds(300))
+            let saved = try #require(page.place)
+            page.close()
+            // The first opening may settle on the start of the line holding the word; after that it doesn't move.
+            if i > 0 { #expect(saved == place) }
+            place = saved
+        }
+    }
 }
