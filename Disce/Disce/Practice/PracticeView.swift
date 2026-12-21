@@ -15,6 +15,9 @@ struct PracticeSpace: View {
     @State private var goTo: Card?
     /// The book's term he's typing for the underlined phrase, in the bridge.
     @State private var term = ""
+    /// When he last clicked Show Answer on a blank card instead of holding it: the reason shows for a few seconds, and
+    /// ⌘Return pressed again meanwhile shows the answer.
+    @State private var nudged: Date?
     @FocusState private var typing: Bool
 
     /// A chapter read to its end and not yet checked: practice opens on it, before the day's cards.
@@ -205,17 +208,38 @@ struct PracticeSpace: View {
                     }
                 }
             } else {
-                // Check reads what he wrote; with nothing written on a cold card it simply shows the book's words.
-                let empty = answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                HStack(spacing: 10) {
-                    Button(action: leave) { Text("Later").frame(minWidth: 72) }
-                        .buttonStyle(.glass)
-                    Button(action: check) {
-                        Text(empty && session?.turns.isEmpty != false ? "Show Answer" : "Check").frame(minWidth: 120).foregroundStyle(.white)
+                // Check reads what he wrote. With nothing written on a cold card, the book's words come up only when
+                // Show Answer is held: a click says why.
+                let blank = answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && session?.turns.isEmpty != false
+                VStack(spacing: 10) {
+                    if blank, nudged != nil {
+                        Text("Try it first: even a wrong guess helps it stick. Hold to see the answer.")
+                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                            .transition(.opacity.combined(with: .offset(y: 4)))
                     }
-                    .buttonStyle(.glassProminent).tint(.coralFill)
-                    .keyboardShortcut(.return, modifiers: .command)
-                    // Never greyed: a disabled tinted capsule all but vanishes. Check waits on its own.
+                    HStack(spacing: 10) {
+                        Button(action: leave) { Text("Later").frame(minWidth: 72) }
+                            .buttonStyle(.glass)
+                        if blank {
+                            HoldToShow(show: check, clicked: nudge)
+                                .background {
+                                    // From the keyboard: ⌘Return once says why, and again while it shows, shows.
+                                    Button("Show Answer") { nudged != nil ? check() : nudge() }
+                                        .keyboardShortcut(.return, modifiers: .command).opacity(0)
+                                }
+                        } else {
+                            Button(action: check) { Text("Check").frame(minWidth: 120).foregroundStyle(.white) }
+                                .buttonStyle(.glassProminent).tint(.coralFill)
+                                .keyboardShortcut(.return, modifiers: .command)
+                            // Never greyed: a disabled tinted capsule all but vanishes. Check waits on its own.
+                        }
+                    }
+                }
+                .animation(.spring(response: 0.3, dampingFraction: 1), value: nudged)
+                .task(id: nudged) {
+                    guard nudged != nil else { return }
+                    try? await Task.sleep(for: .seconds(5))
+                    nudged = nil
                 }
             }
         }
@@ -281,6 +305,10 @@ struct PracticeSpace: View {
         Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }
     }
 
+    private func nudge() {
+        nudged = .now
+    }
+
     private func go(_ c: Card) {
         goTo = c
         leave()
@@ -290,6 +318,59 @@ struct PracticeSpace: View {
         guard !leaving else { return }
         typing = false
         leaving = true
+    }
+}
+
+/// Show Answer on a blank card, held rather than clicked. Trying to recall before seeing the answer helps it stick
+/// even when the try fails (Kornell, Hays and Bjork, 2009; Richland, Kornell and Kao, 2009), and a click is too easy
+/// to make instead of trying. At rest it is the same tinted capsule as Check. The press is answered at once: the
+/// capsule gives a little and a lighter fill sweeps across it toward the end, so the first press already shows what
+/// holding does. Let go early and the fill springs back from where it got to; held to the end, the trackpad clicks
+/// as the book's words come up.
+private struct HoldToShow: View {
+    let show: () -> Void
+    let clicked: () -> Void
+    /// Long enough to be deliberate, short enough not to punish.
+    static let hold = 0.7
+    @State private var holding = false
+    @State private var pressed: Date?
+
+    var body: some View {
+        Text("Show Answer")
+            .foregroundStyle(.white)
+            .frame(minWidth: 120)
+            .padding(.horizontal, 16)
+            .frame(height: 32)
+            .background(alignment: .leading) {
+                GeometryReader { g in
+                    Rectangle().fill(.white.opacity(0.24))
+                        .frame(width: holding ? g.size.width : 0)
+                        // Fills at the pace of the hold; let go and it returns from where it is, without bounce.
+                        .animation(holding ? .linear(duration: Self.hold) : .spring(response: 0.3, dampingFraction: 1), value: holding)
+                }
+                .clipShape(.capsule)
+            }
+            .contentShape(.capsule)
+            .glassEffect(.regular.tint(.coralFill).interactive(), in: .capsule)
+            .scaleEffect(holding ? 0.97 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 1), value: holding)
+            .onLongPressGesture(minimumDuration: Self.hold, maximumDistance: 24) {
+                pressed = nil
+                NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+                show()
+            } onPressingChanged: { down in
+                holding = down
+                if down { pressed = .now } else if let p = pressed {
+                    pressed = nil
+                    if Date.now.timeIntervalSince(p) < Self.hold { clicked() }
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Show Answer")
+            .accessibilityHint("Hold to see the book\u{2019}s words")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { show() }
+            .help("Hold to see the book\u{2019}s words")
     }
 }
 

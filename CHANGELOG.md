@@ -13,6 +13,8 @@ Unreleased to the version and date, and copy that section into the update's note
 ### Added
 - Books on the turning shelf look like books: as one turns away it shows its page edges or its spine, light
   slides across its cover, and its shadow falls the way it turns.
+- Show Answer on a question you haven't tried is held for a moment, not clicked, so seeing the answer is a choice
+  made after trying. The button fills as you hold it; a click says why, and ⌘Return pressed twice still shows it.
 - Remove from Library can be undone, with ⌘Z or the Undo card that shows for a few seconds, until Disce quits.
 - A tester page's Open in Disce link fills in the invite, so there's no link to paste.
 - Problem reports. The first time Disce opens, it asks whether it may send a report when something goes
