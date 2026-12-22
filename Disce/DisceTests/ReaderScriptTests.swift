@@ -13,6 +13,7 @@ struct ReaderScriptTests {
         private(set) var selected: [Double]?
         private(set) var page: Int?
         private(set) var pages: Int?
+        private(set) var left: Int?
         private(set) var figure: [String: Any]?
         private(set) var lost: [String] = []
         private var ready: CheckedContinuation<Void, Never>?
@@ -39,6 +40,7 @@ struct ReaderScriptTests {
             switch body["type"] as? String {
             case "ready": ready?.resume(); ready = nil
             case "place": place = body["offset"] as? Int; end = body["end"] as? Int; page = body["page"] as? Int; pages = body["pages"] as? Int
+                left = body["left"] as? Int
             case "select": selected = (body["rect"] as? [NSNumber])?.map(\.doubleValue)
             case "figureContext": figure = body
             case "anchors": lost += body["lost"] as? [String] ?? []
@@ -146,6 +148,21 @@ struct ReaderScriptTests {
             if i > 0 { #expect(saved == place) }
             place = saved
         }
+    }
+
+    /// Chosen from Contents, a chapter that starts lower on a page shared with the one before it counts its own pages
+    /// at the foot, not the few lines left of the one above it.
+    @Test func aChapterOpenedFromContentsCountsItsOwnPages() async throws {
+        let body = "<h1 id='a'>Title</h1><p>A short opening.</p><h1 id='b'>Introduction</h1>" + Self.body
+        let page = await Page("<html><body>\(body)</body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("""
+            disce.start({settings: \(Self.settings), anchors: [[1, 'id', 'a', true], [2, 'id', 'b', true]], highlights: [],
+                         entry: 2, target: {kind: 'id', value: 'b'}})
+            """)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(page.page == 0)
+        #expect(try #require(page.left) > 2)
     }
 
     static let pixel = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"

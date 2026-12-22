@@ -235,19 +235,21 @@ function report() {
   lastOffset = aim >= off && aim < end ? aim : off;
   let entry = -1, best = -1;
   for (const [id, o] of anchorOffs) if (o <= off && o >= best) { entry = id; best = o; }
-  if (pin !== null) entry = pin;
+  if (pin !== null) { entry = pin; best = anchorOffs.find(a => a[0] === pin)?.[1] ?? best; }
   const full = fullText();
   post({type: 'place', offset: off, end, page, pages, entry, label: labelAt(off),
-        quote: full.slice(off, off + QUOTE), prefix: full.slice(Math.max(0, off - CTX), off), ...foot(off, end)});
+        quote: full.slice(off, off + QUOTE), prefix: full.slice(Math.max(0, off - CTX), off), ...foot(off, end, best)});
 }
 /* What the foot of a page needs: how many pages sit side by side, the printed page the last words on screen are on
    when the right-hand page holds any, and how many pages are left before the book's next section starts, if it starts
-   in this file. */
-function foot(off, end) {
+   in this file. The section is the one being read, which starts at `from`: a jump to a chapter that begins lower on
+   the page counts on from its own heading, not from the one above it. */
+function foot(off, end, from = off) {
   if (!paged()) return {};
   const cols = columns(), col = step() / cols;
   const last = cols > 1 && firstHidden(off, col) < end ? labelAt(end - 1) : null;
-  const next = Math.min(...anchorOffs.filter(a => a[2] && a[1] > off).map(a => a[1]));
+  const since = Math.max(off, from);
+  const next = Math.min(...anchorOffs.filter(a => a[2] && a[1] > since).map(a => a[1]));
   let at = Math.ceil((extent + GAP - 1) / col);
   if (next < end) at = (page + 1) * cols;
   else if (isFinite(next)) {

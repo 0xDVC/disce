@@ -24,6 +24,7 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A chapter chosen from Contents that starts partway down a page no longer says "Last page in chapter" at the foot; it counts its own pages.
 - What you saved for later is offered when you read past a chapter, even when the next page opens in the following chapter's subsections, and names the chapter you finished.
 - Back (⌘[) over Practice or what you saved now takes you back to the page, instead of moving the hidden page underneath; Add Bookmark (⌘D) waits until the page is showing.
 
