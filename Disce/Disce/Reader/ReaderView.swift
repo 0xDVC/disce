@@ -262,6 +262,8 @@ struct SidebarView: View {
             .overlay {
                 if !showingResults && pane == .marks && model.marks.isEmpty && model.bookmarks.isEmpty {
                     noMarks
+                } else if !showingResults && pane == .contents && model.contents.isEmpty {
+                    noContents
                 } else if showingResults && model.hits.isEmpty && model.pageJump == nil
                             && model.searched == model.query.trimmingCharacters(in: .whitespaces) {
                     ContentUnavailableView.search(text: model.query)
@@ -320,6 +322,24 @@ struct SidebarView: View {
 
     /// No highlights or bookmarks yet, as an empty Apple Music folder says it: no title, a faint highlighter, one
     /// line on how to highlight, and ⌘D as a keycap for bookmarks.
+    /// A PDF made without an outline: say so, rather than leave the sidebar blank, and point to search.
+    private var noContents: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "list.bullet").font(.system(size: 24)).foregroundStyle(.tertiary)
+            Text("This book has no contents.").font(.callout).foregroundStyle(.secondary)
+            HStack(spacing: 5) {
+                Text("\u{2318}F").font(.caption.monospaced()).padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
+                Text("finds a page or a passage").font(.caption)
+            }
+            .foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
     private var noMarks: some View {
         VStack(spacing: 10) {
             Image(systemName: "highlighter").font(.system(size: 24)).foregroundStyle(.tertiary)
