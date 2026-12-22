@@ -64,6 +64,10 @@ struct SettingsWindow: View {
                     ForEach(shown) { p in
                         PageRow(title: p.title, selected: p == page) { go(p); inPages = true }
                     }
+                    // A search that finds nothing says so, as System Settings does, instead of leaving the sidebar blank.
+                    if shown.isEmpty {
+                        Text("No Results").font(.system(size: 13)).foregroundStyle(.secondary).padding(.top, 12)
+                    }
                 }
                 .padding(.horizontal, 10)
                 // The arrow keys go through the pages, as in a list, once one has been clicked.

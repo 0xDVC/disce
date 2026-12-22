@@ -36,6 +36,7 @@ Unreleased to the version and date, and copy that section into the update's note
   PRIVACY.md for exactly what's sent.
 
 ### Fixed
+- A Settings search that finds nothing says No Results instead of leaving the sidebar blank.
 - Turning a page in some PDFs, such as Inference Engineering, no longer slides the words in too low and to the left,
   then jumps them into place.
 - Ask never stops taking questions. After three answers its field turned into a note, so the next thing you sent
