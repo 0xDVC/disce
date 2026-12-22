@@ -36,6 +36,8 @@ Unreleased to the version and date, and copy that section into the update's note
   PRIVACY.md for exactly what's sent.
 
 ### Fixed
+- Turning a page in some PDFs, such as Inference Engineering, no longer slides the words in too low and to the left,
+  then jumps them into place.
 - Ask never stops taking questions. After three answers its field turned into a note, so the next thing you sent
   closed the card and went to the highlight's note. Now everything you send stays in the conversation.
 - Scrolling over an Ask or note card in Scroll no longer moves the page and closes the card.

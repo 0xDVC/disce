@@ -506,7 +506,8 @@ final class PagedPDFView: PDFView {
         ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
         let b = page.bounds(for: displayBox)
         ctx.scaleBy(x: CGFloat(w) / b.width, y: CGFloat(h) / b.height)
-        ctx.translateBy(x: -b.minX, y: -b.minY)
+        // PDFKit draws from the box's corner itself. Moved there again, a page that doesn't start at (0, 0) slid in
+        // off its place and jumped as it landed.
         page.draw(with: displayBox, to: ctx)
         return ctx.makeImage()
     }
