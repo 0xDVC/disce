@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Disce › Settings (⌘,), laid out as the Mac's own System Settings: a sidebar of pages, each with its coloured tile,
+/// Disce › Settings (⌘,), laid out as the Mac's own System Settings: a sidebar of pages
 /// that a search narrows, and the chosen page as a grouped form beside it.
 struct SettingsWindow: View {
     enum Page: String, CaseIterable, Identifiable {
@@ -13,24 +13,6 @@ struct SettingsWindow: View {
             case .practice: "Practice"
             case .showMe: "Show Me"
             case .privacy: "Privacy"
-            }
-        }
-
-        var symbol: String {
-            switch self {
-            case .models: "sparkles"
-            case .practice: "brain.head.profile"
-            case .showMe: "chart.xyaxis.line"
-            case .privacy: "hand.raised.fill"
-            }
-        }
-
-        var tint: Color {
-            switch self {
-            case .models: .purple
-            case .practice: .orange
-            case .showMe: .teal
-            case .privacy: .blue
             }
         }
 
@@ -56,37 +38,27 @@ struct SettingsWindow: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $page) {
-                Section {
-                    ForEach(shown) { p in
-                        Label { Text(p.title) } icon: { Tile(symbol: p.symbol, tint: p.tint) }
-                            .tag(p)
-                    }
+                // Set as a book's Contents sets its chapters.
+                ForEach(shown) { p in
+                    Text(p.title)
+                        .font(.system(size: 13, weight: .medium))
+                        .tracking(-0.08)
+                        .padding(.vertical, 4)
+                        .tag(p)
                 }
             }
             .listStyle(.sidebar)
-            // The book's sidebar's search field: a quiet filled capsule, no border. Esc clears it.
+            // A book's sidebar's search field. Esc clears it.
             .safeAreaInset(edge: .top, spacing: 0) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                SidebarField(text: $search) {
                     TextField("Search", text: $search)
-                        .textFieldStyle(.plain).font(.system(size: 13))
                         .onKeyPress(.escape) { search = ""; return .handled }
-                    if !search.isEmpty {
-                        Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }
-                            .buttonStyle(.plain).help("Clear")
-                    }
                 }
-                .padding(.horizontal, 10)
-                .frame(height: 30)
-                .background(.fill.tertiary, in: Capsule())
-                .padding(.horizontal, 10)
-                .padding(.top, 2)
-                .padding(.bottom, 6)
             }
             // The first page a search finds is the one it shows.
             .onChange(of: search) { if let first = shown.first, !shown.contains(where: { $0 == page }) { page = first } }
             // A Settings window sets its sidebar to 144pt whatever the column asks for, which cuts off the search and
-            // the build; a fixed frame is the one width it keeps.
+            // the pages; a fixed frame is the one width it keeps.
             .frame(width: 215)
             .navigationSplitViewColumnWidth(215)
             .toolbar(removing: .sidebarToggle)
@@ -106,27 +78,14 @@ struct SettingsWindow: View {
     }
 }
 
-/// A page's icon, as System Settings draws one: a white glyph on a small tile of its colour, lit from above.
-private struct Tile: View {
-    let symbol: String
-    let tint: Color
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 20, height: 20)
-            .background(tint.gradient, in: RoundedRectangle(cornerRadius: Corner.icon, style: .continuous))
-    }
-}
-
 /// Practice: questions written ahead, as he reads.
 private struct PracticeSettings: View {
     @AppStorage(ConceptWriter.key) private var concepts = false
 
     var body: some View {
         Form {
-            Section("Questions") {
+            // One switch, so the page's title is its only heading.
+            Section {
                 Toggle(isOn: $concepts) {
                     Text("Write practice questions as I read")
                     Text("One request for each section, sent while you read.")
@@ -183,8 +142,6 @@ private struct PrivacySettings: View {
                     Text("Send problem reports")
                     Text("When something goes wrong, even something you didn\u{2019}t notice.")
                 }
-            } header: {
-                Text("Problem Reports")
             } footer: {
                 Label("Never includes your books, highlights, notes or answers.", systemImage: "info.circle")
                     .font(.callout).foregroundStyle(.secondary)

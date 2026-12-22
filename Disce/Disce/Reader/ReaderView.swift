@@ -325,24 +325,12 @@ struct SidebarView: View {
     /// Search lives at the top of the sidebar only while you're searching: a quiet filled capsule, no border.
     /// Return goes to the next match, Esc closes it; leaving it empty and clicking away closes it too.
     private var field: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+        SidebarField(text: $model.query) {
             TextField("Search in Book", text: $model.query)
-                .textFieldStyle(.plain).font(.system(size: 13))
                 .focused($findFocused)
                 .onSubmit { model.nextHit(1) }
                 .onExitCommand { model.endSearch() }
-            if !model.query.isEmpty {
-                Button { model.query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }
-                    .buttonStyle(.plain).help("Clear")
-            }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 30)
-        .background(.fill.tertiary, in: Capsule())
-        .padding(.horizontal, 10)
-        .padding(.top, 2)
-        .padding(.bottom, 6)
         .onAppear { findFocused = true }
         .onChange(of: findFocused) { if !findFocused && model.query.isEmpty { model.endSearch() } }
     }
@@ -501,6 +489,30 @@ struct SidebarPaneCommands: View {
 
 /// A contents row, after Books: one size, depth shown by indent and weight. The chapter number shares its title's
 /// weight so they read as one phrase; wrapped lines hang under the title; the page sits on the first line.
+/// The search field at the top of a sidebar, a book's or Settings': a quiet filled capsule with no border, a magnifier
+/// before the words and, once there are some, a button to clear them.
+struct SidebarField<Field: View>: View {
+    @Binding var text: String
+    @ViewBuilder var field: Field
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+            field.textFieldStyle(.plain).font(.system(size: 13))
+            if !text.isEmpty {
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }
+                    .buttonStyle(.plain).help("Clear")
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(.fill.tertiary, in: Capsule())
+        .padding(.horizontal, 10)
+        .padding(.top, 2)
+        .padding(.bottom, 6)
+    }
+}
+
 struct ContentsRow: View {
     let entry: ContentsEntry
     let indent: CGFloat
