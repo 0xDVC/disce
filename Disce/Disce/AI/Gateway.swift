@@ -59,15 +59,19 @@ actor Gateway {
     /// One section is a few thousand words; more than this means a caller is sending too much of the book.
     nonisolated static let mostText = 16_000
 
-    static let shared = Gateway(config: .bundle, transport: Network())
+    static let shared = Gateway(config: .bundle, transport: Network(),
+                                record: { await UsageLog.shared.add($0, form: $1, model: $2) })
 
     private(set) var config: ModelConfig
     private let transport: any Transport
+    /// Told what each answered request took, with its form's name and its model.
+    private let record: @Sendable (Spend, String, String) async -> Void
     private var confirmed = false
 
-    init(config: ModelConfig, transport: any Transport) {
+    init(config: ModelConfig, transport: any Transport, record: @escaping @Sendable (Spend, String, String) async -> Void = { _, _, _ in }) {
         self.config = config
         self.transport = transport
+        self.record = record
     }
 
     /// What's saved in Settings takes effect at once; the account is checked again before the next request.
@@ -99,8 +103,7 @@ actor Gateway {
         // Parsed into a dictionary they'd come out in hash order, and the grader could decide whether he got closer
         // before labelling what he showed.
         let reply: String?
-        // What the request took, for Show Me's count of what a book has cost.
-        var used: (tokens: Int, cost: Double?) = (0, nil)
+        let used: Spend
         switch config.provider {
         case .anthropic:
             let pictures: [[String: Any]] = images.map {
@@ -114,8 +117,7 @@ actor Gateway {
                 + Data(#","output_config":{"format":{"type":"json_schema","schema":"#.utf8) + form.schema + Data("}}}".utf8)
             let (data, _) = try await send(Self.anthropicMessages, body: body, timeout: timeout)
             let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            let usage = json?["usage"] as? [String: Any]
-            used.tokens = ["input_tokens", "output_tokens"].compactMap { usage?[$0] as? Int }.reduce(0, +)
+            used = .anthropic(json?["usage"] as? [String: Any], model: model)
             let content = json?["content"] as? [[String: Any]]
             reply = content?.first { $0["type"] as? String == "text" }?["text"] as? String
         case .openRouter:
@@ -128,7 +130,7 @@ actor Gateway {
                              ["role": "user", "content": images.isEmpty ? words as Any : (pictures + [["type": "text", "text": words]]) as Any]],
                 // Only endpoints that keep nothing, and only ones that hold the reply to the form.
                 "provider": ["zdr": true, "require_parameters": true],
-                // The reply says what the request cost, which Show Me adds up for each book.
+                // The reply says what the request cost, which Settings adds up.
                 "usage": ["include": true],
             ]
             // Its thinking counts against the reply's tokens: a model left to think at length, such as Gemini 4 Neon,
@@ -139,14 +141,14 @@ actor Gateway {
                 + form.schema + Data("}}}".utf8)
             let (data, _) = try await send(Self.openRouterChat, body: body, timeout: timeout)
             let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            let usage = json?["usage"] as? [String: Any]
-            used = ((usage?["total_tokens"] as? Int) ?? 0, (usage?["cost"] as? NSNumber)?.doubleValue)
+            used = .openRouter(json?["usage"] as? [String: Any])
             let choices = json?["choices"] as? [[String: Any]]
             reply = (choices?.first?["message"] as? [String: Any])?["content"] as? String
         }
+        // Counted before the reply is read: one that can't be used was paid for too.
+        await record(used, form.name, model)
         if let book = ShowMeBook.id {
-            let used = used
-            await MainActor.run { ShowMeStatus.shared.add(book: book, tokens: used.tokens, cost: used.cost) }
+            await MainActor.run { ShowMeStatus.shared.add(book: book, tokens: used.sent + used.received, cost: used.priced > 0 ? used.cost : nil) }
         }
         guard let filled = reply.flatMap(Self.object) else { throw Refusal.badReply }
         return filled

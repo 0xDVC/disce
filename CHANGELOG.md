@@ -23,6 +23,8 @@ Unreleased to the version and date, and copy that section into the update's note
   clicking opens the page.
 - Settings says where Show Me stands in each book, one line under its switch. Clicking a book shows its planned ideas
   in reading order, ready, waiting, being written (with how long) or failed, and what its requests cost.
+- Usage, a page in Settings, shows what the models have cost today, this week, this month or in all: the requests,
+  the tokens sent and received, and which jobs and models they went on, dearest first.
 - The Settings window stays within the screen's height and scrolls when there is more.
 - Remove from Library can be undone, with ⌘Z or the Undo card that shows for a few seconds, until Disce quits.
 - A tester page's Open in Disce link fills in the invite, so there's no link to paste.
@@ -70,7 +72,7 @@ Unreleased to the version and date, and copy that section into the update's note
   highlight's colour.
 
 ### Changed
-- Settings has a sidebar of pages (Models, Practice, Show Me, Privacy) with a search field at its top. It floats the
+- Settings has a sidebar of pages (Models, Practice, Show Me, Usage, Privacy) with a search field at its top. It floats the
   full height of the window, around the window buttons, as in System Settings, and Back and Forward go through the
   pages you've looked at.
 - Cards, buttons and rows share one set of corners: buttons and labels are fully rounded, and what sits inside a

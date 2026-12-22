@@ -149,7 +149,7 @@ private struct BookQueue: View {
         }
     }
 
-    /// What the book's requests have taken: dollars where OpenRouter priced them, tokens otherwise.
+    /// What the book's requests have taken: dollars where their price is known, tokens otherwise.
     private var cost: String? {
         guard let spent, spent.requests > 0 else { return nil }
         guard spent.priced > 0 else { return "\(spent.tokens.formatted()) tokens so far" }

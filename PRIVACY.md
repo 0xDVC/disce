@@ -9,6 +9,9 @@ With an API key in Settings, Disce sends one section of the book at a time to An
 endpoint that keeps nothing, to write practice questions, answer Ask and write Show Me figures. Nothing is sent without
 a key.
 
+Disce counts each request's tokens and cost for the Usage page in Settings. The counts hold none of your book or your
+words, and stay on your Mac.
+
 ## Problem reports
 
 The first time Disce opens, a card at the foot of the library asks whether to send problem reports. Nothing is sent

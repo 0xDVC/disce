@@ -7,7 +7,7 @@ struct SettingsWindow: View {
     static let id = "settings"
 
     enum Page: String, CaseIterable, Identifiable {
-        case models, practice, showMe, privacy
+        case models, practice, showMe, usage, privacy
         var id: Self { self }
 
         var title: String {
@@ -15,6 +15,7 @@ struct SettingsWindow: View {
             case .models: "Models"
             case .practice: "Practice"
             case .showMe: "Show Me"
+            case .usage: "Usage"
             case .privacy: "Privacy"
             }
         }
@@ -25,6 +26,7 @@ struct SettingsWindow: View {
             case .models: "api key anthropic openrouter quick careful provider ask tutor grading keychain"
             case .practice: "questions recall concepts cards written ahead"
             case .showMe: "figures diagrams visuals cost"
+            case .usage: "tokens cost spending money requests models monitor"
             case .privacy: "problem reports crashes hangs send"
             }
         }
@@ -91,6 +93,7 @@ struct SettingsWindow: View {
                 case .models: KeySettings()
                 case .practice: PracticeSettings()
                 case .showMe: ShowMeSettings()
+                case .usage: UsageSettings()
                 case .privacy: PrivacySettings()
                 }
             }

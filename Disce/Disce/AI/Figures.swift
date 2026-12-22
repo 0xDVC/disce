@@ -302,12 +302,12 @@ extension Notification.Name {
     }
     var now: [String: Now] = [:]
 
-    /// Show Me's requests for a book and what they took: OpenRouter says what each cost; Anthropic gives tokens only.
+    /// Show Me's requests for a book and what they took.
     struct Spent: Codable, Equatable {
         var requests = 0
         var tokens = 0
         var cost = 0.0
-        /// Requests OpenRouter priced. Fewer than `requests` and the cost is a floor.
+        /// Requests with a known price. Fewer than `requests` and the cost is a floor.
         var priced = 0
     }
     private(set) var spent: [String: Spent] = [:]

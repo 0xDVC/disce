@@ -8,12 +8,14 @@ private actor Fake: Transport {
     let org: String?
     let reply: [String: Any]
     let error: String?
+    let usage: [String: Any]
     private(set) var sent: [URLRequest] = []
 
-    init(org: String?, reply: [String: Any] = [:], error: String? = nil) {
+    init(org: String?, reply: [String: Any] = [:], error: String? = nil, usage: [String: Any] = [:]) {
         self.org = org
         self.reply = reply
         self.error = error
+        self.usage = usage
     }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -24,8 +26,8 @@ private actor Fake: Transport {
         let body: Any = if let error { ["error": ["message": error, "code": 404]] } else {
             switch request.url!.path {
             case "/v1/models": ["data": []]
-            case "/api/v1/chat/completions": ["choices": [["message": ["role": "assistant", "content": text]]]]
-            default: ["content": [["type": "text", "text": text]]]
+            case "/api/v1/chat/completions": ["choices": [["message": ["role": "assistant", "content": text]]], "usage": usage] as [String: Any]
+            default: ["content": [["type": "text", "text": text]], "usage": usage] as [String: Any]
             }
         }
         return (try JSONSerialization.data(withJSONObject: body), response)
@@ -43,7 +45,53 @@ private let passage = """
 private let answer = "It sends less after something gets lost, like halving how much it has out."
 private let confirmed = ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr")
 
+private actor Tally {
+    private(set) var all: [(spend: Spend, form: String, model: String)] = []
+    func add(_ s: Spend, _ form: String, _ model: String) { all.append((s, form, model)) }
+}
+
 struct GatewayTests {
+    /// Anthropic counts tokens and Disce prices them; OpenRouter says what it charged. A reply Disce can't use was
+    /// paid for, so it counts; a request the provider refused wasn't.
+    @Test func `each answered request is counted with its job, tokens and cost`() async throws {
+        let tally = Tally()
+        let record: @Sendable (Spend, String, String) async -> Void = { await tally.add($0, $1, $2) }
+        func send(_ config: ModelConfig, _ f: Fake, _ tier: Gateway.Tier) async {
+            _ = try? await Gateway(config: config, transport: f, record: record).fill(Gateway.checkForm, tier: tier, system: "", text: "x")
+        }
+        let tokens = ["input_tokens": 3_000, "output_tokens": 500]
+        await send(confirmed, Fake(org: "org-zdr", usage: tokens), .live)
+        await send(confirmed, Fake(org: "org-zdr", usage: tokens), .ahead)
+        await send(confirmed, Fake(org: "org-zdr", error: "overloaded", usage: tokens), .live)
+        let router = ModelConfig(key: "sk-or", zeroRetentionOrg: nil, provider: .openRouter, quick: "maker/model")
+        await send(router, Fake(org: nil, usage: ["prompt_tokens": 70, "completion_tokens": 9, "cost": 0.25]), .live)
+        await send(router, Fake(org: nil, usage: ["prompt_tokens": 70, "completion_tokens": 9]), .live)
+        let all = await tally.all
+        #expect(all.map(\.model) == ["claude-sonnet-5-5", "claude-opus-5-5", "maker/model", "maker/model"])
+        #expect(all.allSatisfy { $0.form == "check" && $0.spend.requests == 1 })
+        #expect(all.map(\.spend.sent) == [3_000, 3_000, 70, 70] && all.map(\.spend.received) == [500, 500, 9, 9])
+        // $2 and $10 a million for the quick model, $4 and $20 for the careful one.
+        #expect(zip(all.map(\.spend.cost), [0.011, 0.022, 0.25, 0]).allSatisfy { abs($0 - $1) < 1e-9 })
+        #expect(all.map(\.spend.priced) == [1, 1, 1, 0])
+    }
+
+    @MainActor @Test func `usage is kept by day, and a span counts today and the days before it`() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let now = Date(), log = UsageLog(at: file)
+        func ago(_ days: Int) -> Date { Calendar.current.date(byAdding: .day, value: -days, to: now)! }
+        for (days, form, cost) in [(0, "ask_answer", 1.0), (0, "ask_answer", 1.0), (6, "tutor_move", 3.0), (7, "bridge", 5.0)] {
+            log.add(Spend(requests: 1, sent: 10, received: 1, cost: cost, priced: 1), form: form, model: "m", at: ago(days))
+        }
+        let kept = UsageLog(at: file)
+        func jobs(_ days: Int?) -> [String] {
+            kept.totals(days: days, now: now) { UsageLog.job($0.form) }.map { "\($0.name) \($0.spend.requests) \($0.spend.cost)" }
+        }
+        #expect(jobs(1) == ["Ask 2 2.0"])
+        #expect(jobs(7) == ["Tutor 1 3.0", "Ask 2 2.0"])
+        #expect(jobs(nil) == ["Tutor 2 8.0", "Ask 2 2.0"])
+    }
+
     /// Ask that fails on the key says why and sends him to Settings; one that may work next time says nothing more.
     @Test func `Ask says why when the key is the trouble, and only then`() async throws {
         let here = Passage(spine: 7, start: 0, text: passage, chapter: "Congestion", chapterKey: 7, page: "263")
