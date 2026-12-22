@@ -89,9 +89,6 @@ struct LibraryView: View {
             library.add(urls)
             return true
         } isTargeted: { dropping = $0 }
-        .alert("Can\u{2019}t Open Book", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
-            Button("OK") { library.error = nil }
-        } message: { Text(library.error ?? "") }
         .onAppear { library.opener = { openWindow(value: $0) } }
         // First-launch questions and Undo stand at the foot of the window, never in front of the shelf.
         .overlay(alignment: .bottom) { LibraryNotices() }

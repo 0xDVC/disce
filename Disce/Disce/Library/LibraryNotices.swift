@@ -15,6 +15,7 @@ struct LibraryNotices: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            if let failed = library.error { FailedCard(why: failed).transition(Self.arrive) }
             if updates.asking, Updates.signed { InviteCard().transition(Self.arrive) }
             if consent == nil { ReportsCard().transition(Self.arrive) }
             if let build = updates.waiting { UpdateCard(build: build).transition(Self.arrive) }
@@ -26,6 +27,7 @@ struct LibraryNotices: View {
         .animation(.smooth(duration: 0.35), value: consent)
         .animation(.smooth(duration: 0.35), value: updates.waiting)
         .animation(.smooth(duration: 0.35), value: removal?.id)
+        .animation(.smooth(duration: 0.35), value: library.error == nil)
         .task(id: library.removed?.id) {
             // A book removed again after Undo is a new removal, with its own card.
             faded = nil
@@ -156,6 +158,18 @@ private struct UpdateCard: View {
         Notice(title: "\(build) is ready", detail: "A new test build. Update to keep testing the latest.") {
             Button("Later") { Updates.shared.later() }
             Button("Update\u{2026}") { Updates.shared.install() }.buttonStyle(.borderedProminent)
+        }
+    }
+}
+
+/// Files that couldn't be added, each named with its reason. A card, not an alert: an alert keeps the words it opened
+/// with, so a file that failed while it was up went unsaid, and OK cleared it unseen.
+private struct FailedCard: View {
+    let why: String
+
+    var body: some View {
+        Notice(title: why.contains("\n") ? "Can\u{2019}t Open These Books" : "Can\u{2019}t Open Book", detail: why) {
+            Button("OK") { Library.shared.error = nil }
         }
     }
 }

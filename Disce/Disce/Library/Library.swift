@@ -121,7 +121,9 @@ final class Library {
                     let why = (error as? LocalizedError)?.errorDescription ?? ImportError.damaged.errorDescription ?? ""
                     let name = url.lastPathComponent
                     let line = why.contains(name) ? why : "\u{201C}\(name)\u{201D}: \(why)"
-                    self.error = [self.error, line].compactMap { $0 }.joined(separator: "\n\n")
+                    if self.error?.components(separatedBy: "\n").contains(line) != true {
+                        self.error = [self.error, line].compactMap { $0 }.joined(separator: "\n")
+                    }
                 }
             }
         }
