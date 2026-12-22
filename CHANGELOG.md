@@ -11,6 +11,7 @@ Unreleased to the version and date, and copy that section into the update's note
 ## [Unreleased]
 
 ### Added
+- When a round of practice ends and ideas you've read haven't come up yet, Practice says how many and has Keep Going.
 - A greyed Show Me button marks where each figure being drawn will appear, on the page itself, and turns coral when
   the figure is ready. One being drawn for a section waits at that section's end.
 - In Settings, Show Me says about how many minutes each figure has left. One nobody is making, such as an idea in a
@@ -26,6 +27,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- Practice no longer says Done for today after two or three questions while ideas you've read are still unasked, which
+  happened most on days you missed a few. Each time you start it, up to six new ideas come up.
 - Shift and an arrow key grow or shrink the words you've selected, in books and PDFs, instead of turning the page.
 - A chapter chosen from Contents that starts partway down a page no longer says "Last page in chapter" at the foot; it counts its own pages.
 - What you saved for later is offered when you read past a chapter, even when the next page opens in the following chapter's subsections, and names the chapter you finished.

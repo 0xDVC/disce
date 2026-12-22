@@ -107,20 +107,20 @@ struct PracticeTests {
             "faded": Memory(stability: 1, difficulty: 5, last: now.addingTimeInterval(-9 * day)),
         ]
         let cards = ["fresh", "slight", "faded", "n1", "n2", "n3", "n4", "n5", "n6"].map { card($0) }
-        let plan = { (newToday: Int) in
-            Planner.plan(cards, memories: memories, recent: [], newToday: newToday, now: now).map(\.id)
-        }
-        #expect(plan(0) == ["faded", "slight", "n1", "n2", "n3", "n4", "n5"])
-        #expect(plan(4) == ["faded", "slight", "n1"])
-        // The day's new cards are used up, but due reviews still come: no clock cuts practice short.
-        #expect(plan(9) == ["faded", "slight"])
+        let plan = Planner.plan(cards, memories: memories, now: now).map(\.id)
+        #expect(plan == ["faded", "slight", "n1", "n2", "n3", "n4", "n5", "n6"])
     }
 
-    @Test func `new cards slow down when answers go badly and speed up when they are too easy`() {
-        #expect(Planner.newLimit(recent: Array(repeating: .gotIt, count: 20)) == 8)
-        #expect(Planner.newLimit(recent: Array(repeating: .gotIt, count: 15) + Array(repeating: .missed, count: 5)) == 5)
-        #expect(Planner.newLimit(recent: Array(repeating: .partly, count: 20)) == 2)
-        #expect(Planner.newLimit(recent: [.missed, .missed]) == 5)
+    @Test func `a new session asks what he hasn't been asked yet, however many he missed today`() {
+        let cards = (1...9).map { card("n\($0)") }
+        var memories: [String: Memory] = [:]
+        var rounds: [[String]] = []
+        for _ in 0..<3 {
+            let round = Planner.plan(cards, memories: memories, now: t0).map(\.id)
+            rounds.append(round)
+            for id in round { memories[id] = FSRS.review(nil, .missed, at: t0) }
+        }
+        #expect(rounds == [["n1", "n2", "n3", "n4", "n5", "n6"], ["n7", "n8", "n9"], []])
     }
 
     @Test func `a key idea is shown whole and asked why, never cued by its first words or a gap`() {

@@ -11,7 +11,7 @@ extension Notification.Name {
 
 /// Today's practice. Cards come from the books; each card's memory is rebuilt from the answers in the event log every
 /// time, so nothing about scheduling is stored that the log can't reproduce. A session in a book's window practises
-/// that book; the memories and the day's new-card count still cover the whole library.
+/// that book; the memories still cover the whole library.
 @Observable
 final class Practice {
     static let shared = Practice()
@@ -31,7 +31,7 @@ final class Practice {
     let book: String?
     /// A stretch just read: the session is one question on it, not the day's cards.
     let focus: Stretch?
-    /// A chapter or section he asked to go over now, whatever the day's allowance.
+    /// A chapter or section he asked to go over now.
     let drill: Drill?
     init(book: String? = nil, focus: Stretch? = nil, drill: Drill? = nil) { self.book = book; self.focus = focus; self.drill = drill }
 
@@ -45,6 +45,9 @@ final class Practice {
         /// Questions in one go. He can ask for more at the end.
         static let most = 6
     }
+
+    /// The parts of the drill's chapter he has read.
+    private var drilling: [Chunk] = []
 
     /// Why the chapter's questions couldn't be written, in a sentence.
     private(set) var trouble: String?
@@ -128,6 +131,14 @@ final class Practice {
     private let log = EventLog.shared
     private let library = Library.shared
 
+    /// Cards he has read and never been asked, in this session's book or chapter: what another round would draw on.
+    var unasked: Int {
+        cards.filter { c in
+            (book == nil || c.book == book) && memories[c.id] == nil && !held.contains(c.id)
+                && (drill == nil || drilling.contains { $0.holds(spine: c.spine, offset: c.offset) })
+        }.count
+    }
+
     /// When the next card in the library falls due, once today's are done. A card held for a reread comes back with
     /// the reading, not on a date.
     var nextDue: Date? {
@@ -147,6 +158,7 @@ final class Practice {
             let sections = await Task.detached(priority: .userInitiated) { drill.chunks() }.value
                 .filter { c in c.passages.contains { passed.has(Position(spine: $0.spine, offset: $0.start)) } }
             chapter = sections
+            drilling = sections
             trouble = await ConceptWriter.shared.prepare(book: book, waiting: true) { sections }
         }
         let all = await Task.detached(priority: .userInitiated) { Self.cards(jobs, marks: marks, concepts: concepts) }.value
@@ -194,7 +206,6 @@ final class Practice {
         memories = [:]
         for a in answers { memories[a.card] = FSRS.review(memories[a.card], a.rating, at: a.at) }
         let today = Calendar.current.startOfDay(for: .now)
-        let first = Dictionary(grouping: answers, by: \.card).compactMapValues { $0.first?.at }
         // Each book's new cards are taken nearest his place in it first; `cards` itself stays in reading order.
         var pool: [Card] = []
         for b in library.books where book == nil || b.id == book {
@@ -215,8 +226,7 @@ final class Practice {
                 ?? inside.min { FSRS.retrievability(memories[$0.id]!, at: .now) < FSRS.retrievability(memories[$1.id]!, at: .now) }
             queue = pick.map { [$0] } ?? []
         } else {
-            queue = retesting + Planner.plan(pool, memories: memories, recent: answers.map(\.rating),
-                                             newToday: first.values.filter { $0 >= today }.count, now: .now)
+            queue = retesting + Planner.plan(pool, memories: memories, now: .now)
         }
         total = queue.count
         done = 0

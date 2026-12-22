@@ -112,23 +112,17 @@ nonisolated enum Deck {
     }
 }
 
-/// What to practise today, decided by fixed rules: every due review, most forgotten first; then new cards, fewer
-/// when recent answers have been going badly and more when they have been too easy. No time budget: he practises
-/// when he reads, for as long as he likes.
+/// What a session asks, decided by fixed rules: every due review, most forgotten first, then a round of new cards.
+/// He can start another round for as long as cards he has read are left. There is no daily limit: one would only
+/// keep later reviews few, and it would stop him most on the days he struggles.
 nonisolated enum Planner {
-    /// New cards allowed per day, from how the last 20 answers went: aim for 70\u{2013}85% right.
-    static func newLimit(recent: [Rating]) -> Int {
-        let last = recent.suffix(20)
-        guard last.count >= 5 else { return 5 }
-        let score = last.reduce(0.0) { $0 + ($1 == .gotIt ? 1 : $1 == .partly ? 0.5 : 0) } / Double(last.count)
-        return score > 0.85 ? 8 : score < 0.7 ? 2 : 5
-    }
+    /// New cards in one round.
+    static let round = 6
 
-    static func plan(_ cards: [Card], memories: [String: Memory], recent: [Rating], newToday: Int, now: Date) -> [Card] {
+    static func plan(_ cards: [Card], memories: [String: Memory], now: Date) -> [Card] {
         let due = cards.filter { memories[$0.id].map { FSRS.due($0) <= now } ?? false }
             .sorted { FSRS.retrievability(memories[$0.id]!, at: now) < FSRS.retrievability(memories[$1.id]!, at: now) }
-        let fresh = cards.filter { memories[$0.id] == nil }
-        return due + fresh.prefix(max(0, newLimit(recent: recent) - newToday))
+        return due + cards.filter { memories[$0.id] == nil }.prefix(round)
     }
 }
 

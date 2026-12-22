@@ -170,7 +170,13 @@ struct PracticeSpace: View {
                 // A chapter still waiting to be read again: the way back goes to its first missed passage.
                 let again = practice.readAgain(in: model.record.id)
                 HStack(spacing: 10) {
-                    if let again {
+                    if practice.unasked > 0 {
+                        Button(action: leave) { Text("Back to the Book").frame(minWidth: 72) }
+                            .buttonStyle(.glass)
+                        Button { more(practice.drill?.entry) } label: { Text("Keep Going").frame(minWidth: 120).foregroundStyle(.white) }
+                            .buttonStyle(.glassProminent).tint(.coralFill)
+                            .keyboardShortcut(.return, modifiers: .command)
+                    } else if let again {
                         Button(action: leave) { Text("Back to the Book").frame(minWidth: 72) }
                             .buttonStyle(.glass)
                         Button { go(again) } label: { Text("Read It Again").frame(minWidth: 120).foregroundStyle(.white) }
@@ -316,9 +322,10 @@ struct PracticeSpace: View {
         Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }
     }
 
-    /// The day's practice is done and he wants more: the chapter he is in, now.
-    private func more(_ entry: Int) {
-        guard let d = model.drill(for: entry) else { return }
+    /// Another round: of the chapter with that contents entry, or of the whole book.
+    private func more(_ entry: Int?) {
+        let d = entry.flatMap(model.drill)
+        guard entry == nil || d != nil else { return }
         session = nil
         answer = ""
         withAnimation(.easeOut(duration: 0.2)) { practice = Practice(book: model.record.id, drill: d) }
@@ -509,7 +516,7 @@ private struct KeptView: View {
         let days = recalled
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text(practice.cards.contains { $0.book == model.record.id } ? "Done for today" : "Nothing to practise yet")
+                Text(practice.unasked > 0 ? "Ready for more?" : practice.cards.contains { $0.book == model.record.id } ? "Done for today" : "Nothing to practise yet")
                     .font(.system(size: 30, design: .serif)).tracking(-0.4)
                 Text(line)
                     .font(.system(size: 13)).foregroundStyle(.secondary)
@@ -554,6 +561,8 @@ private struct KeptView: View {
         let titles = practice.waiting.filter { $0.book == model.record.id && seen.insert($0.title).inserted }.map { "\u{201C}\($0.title)\u{201D}" }
         let waits = titles.isEmpty ? "" : "The rest of \(ListFormatter.localizedString(byJoining: titles)) "
             + (titles.count == 1 ? "waits until you\u{2019}ve read it again. " : "wait until you\u{2019}ve read them again. ")
+        let left = practice.unasked
+        if left > 0 { return did + "\(left) more from what you\u{2019}ve read \(left == 1 ? "hasn\u{2019}t" : "haven\u{2019}t") come up yet. " + waits + skimmed }
         guard let next = practice.nextDue else { return did + waits + skimmed }
         return did + waits + skimmed + "The next one comes back \(next.formatted(.relative(presentation: .named)))."
     }

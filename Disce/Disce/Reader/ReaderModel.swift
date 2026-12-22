@@ -1826,7 +1826,7 @@ final class ReaderModel {
     /// The chapter or section practice was asked to go over; nil for the day's practice.
     private(set) var drill: Practice.Drill?
 
-    /// Practice on one contents entry, now, whatever the day's allowance.
+    /// Practice on one contents entry, now.
     func practise(entry id: Int) {
         guard !practicing, let d = drill(for: id) else { return }
         startPractice(d)
