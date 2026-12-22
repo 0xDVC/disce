@@ -116,7 +116,6 @@ struct PDFPageView: NSViewRepresentable {
         view.document = model.pdf
         view.autoScales = true
         view.displaysPageBreaks = true
-        view.backgroundColor = .clear
         view.model = model
         model.pdfView = view
         model.drawPDFMarks()
@@ -415,10 +414,13 @@ final class PagedPDFView: PDFView {
         repaint()
     }
 
-    /// The colour PDFKit fills a page with until its drawing comes: the theme's paper.
+    /// The theme's paper around the pages, and in each page until its drawing comes. With a clear background,
+    /// PDFKit's scroll view painted its own grey above and below the spread instead.
     func paper(_ theme: ReaderSettings.Theme, dark: Bool) {
+        let colour = NSColor(theme.background(dark: dark))
+        backgroundColor = colour
         guard responds(to: Selector(("setPageColor:"))) else { return }
-        setValue(NSColor(theme.background(dark: dark)), forKey: "pageColor")
+        setValue(colour, forKey: "pageColor")
     }
 
     /// Draws the pages again, and the strip's pictures of them: after a theme change, or highlights coming or going,

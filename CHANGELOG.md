@@ -45,6 +45,7 @@ Unreleased to the version and date, and copy that section into the update's note
   PRIVACY.md for exactly what's sent.
 
 ### Fixed
+- A PDF in Sepia or Night no longer sits between grey bands above and below its pages; the theme's paper runs to the window's edges.
 - Go Deeper in Ask goes under the last answer, to why it is so, instead of saying the passage again. What the book
   leaves out is given beside it, marked as general knowledge.
 - An Ask answer that fails has Try Again.
