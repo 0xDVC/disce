@@ -4,11 +4,13 @@ import Foundation
 /// From the core doc's rule: hints before answers, and nothing skips ahead on its own.
 nonisolated enum Depth: String, Codable, Sendable {
     case question, simpler, hint, explain
+    /// His own words about the passage rather than a question: told what they have right and what they miss.
+    case check
 
     /// What he asked, as it stands in the exchange.
     var asked: String {
         switch self {
-        case .question: ""
+        case .question, .check: ""
         case .simpler: "Walk me through a simple case"
         case .hint: "Give me a hint"
         case .explain: "Explain it"
@@ -75,8 +77,8 @@ nonisolated extension Grounding {
 
     /// The model's answer, kept only when it rests on the book: every quote is found word for word in a passage it was
     /// given (and the ones that aren't are dropped), at least one is left, and the answer is the length asked for.
-    static func ask(_ data: Data, depth: Depth, passages: [(text: String, at: Passage, earlier: Bool)]) -> (answer: String, cites: [Cite], beyond: String)? {
-        struct Filled: Decodable { let answer: String; let quotes: [String]; let beyond: String }
+    static func ask(_ data: Data, depth: Depth, passages: [(text: String, at: Passage, earlier: Bool)]) -> (answer: String, cites: [Cite], beyond: String, check: Bool)? {
+        struct Filled: Decodable { let check: Bool?; let answer: String; let quotes: [String]; let beyond: String }
         guard let f = try? JSONDecoder().decode(Filled.self, from: data) else { return nil }
         let answer = f.answer.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let most = switch depth { case .hint: 40; case .explain: 140; default: 110 }
@@ -92,14 +94,15 @@ nonisolated extension Grounding {
         }
         guard !cites.isEmpty else { return nil }
         let beyond = squash(f.beyond)
-        return (answer, cites, beyond.split(separator: " ").count <= 70 ? beyond : "")
+        return (answer, cites, beyond.split(separator: " ").count <= 70 ? beyond : "", depth == .question && f.check == true)
     }
 }
 
 extension Gateway {
     nonisolated static let askForm = Form(name: "ask_answer", description: "An answer from the book.", schema: Data("""
-        {"type": "object", "required": ["answer", "quotes", "beyond"], "additionalProperties": false,
+        {"type": "object", "required": ["check", "answer", "quotes", "beyond"], "additionalProperties": false,
          "properties": {
+           "check": {"type": "boolean", "description": "True when he says what he understood in his own words, false when he asks something."},
            "answer": {"type": "string", "description": "The answer, from the book's text given only."},
            "quotes": {"type": "array", "items": {"type": "string"},
                       "description": "One to three stretches copied exactly from the book's text given that the answer rests on."},
@@ -123,7 +126,13 @@ extension Gateway {
         a real case), one or two sentences of general knowledge, tied to what the book says. If the world disagrees \
         with the book or has moved past it, say so here. Otherwise leave it empty. Never put outside knowledge in "answer".
         Depth:
-        - "question": answer his question directly, at most 90 words.
+        - "question": answer his question directly, at most 90 words. When he isn't asking but saying what he \
+        understood, "check" is true and he wants to know how close he is: say which part of his words the book bears \
+        out, then the most important thing they get wrong or leave out, with the book's words for it, at most 90 \
+        words. Judge his meaning, not his wording. He is saying what HIS PASSAGE says, so only something in HIS \
+        PASSAGE itself can be left out: the text around it is there to correct him with, never something he missed. \
+        If his words hold all of it, say they are right and why in one or two sentences, and stop. If they get it \
+        wrong, say so first, plainly.
         - "simpler": walk him through the passage's idea in one simple, concrete case from everyday life, at most 90 \
         words. Do not restate the passage.
         - "hint": ONE sentence pointing at what to notice in the passage, without explaining it, at most 30 words. \
@@ -141,7 +150,7 @@ extension Gateway {
              outline: String = "", before: [AskTurn], figure: Data? = nil) async -> AskTurn? {
         let book = around.map { (text: Self.shown($0, in: around), at: $0, earlier: false) }
         var back = read.map { (text: Self.shown($0, in: read), at: $0, earlier: true) }
-        let earlier = before.filter { !$0.failed }.map { "He asked: \($0.question)\nYou answered: \($0.answer)" }.joined(separator: "\n\n")
+        var said = before.filter { !$0.failed }.map { "\($0.depth == .check ? "He said" : "He asked"): \($0.question)\nYou answered: \($0.answer)" }
         func request() -> String {
             """
             Depth: \(depth.rawValue)
@@ -153,14 +162,15 @@ extension Gateway {
             \(figure == nil ? "HIS PASSAGE:" : selected.isEmpty ? "HIS FIGURE is the picture above. The book gives it no caption."
                 : "HIS FIGURE'S CAPTION (the figure is the picture above):")
             \(Self.passage(selected))
-            \(earlier.isEmpty ? "" : "\nEARLIER, ABOUT THIS PASSAGE:\n\(earlier)\n")
+            \(said.isEmpty ? "" : "\nEARLIER, ABOUT THIS PASSAGE:\n\(said.joined(separator: "\n\n"))\n")
             HIS QUESTION: \(question)
             """
         }
-        // A long conversation about the passage leaves less room: earlier passages go, furthest back first.
+        // A long conversation about the passage leaves less room: earlier passages go, furthest back first, then its
+        // own oldest turns, so there is always room for one more question.
         var text = request()
-        while text.count > Self.mostText, !back.isEmpty {
-            back.removeFirst()
+        while text.count > Self.mostText, !(back.isEmpty && said.isEmpty) {
+            if back.isEmpty { said.removeFirst() } else { back.removeFirst() }
             text = request()
         }
         for _ in 0..<2 {
@@ -173,7 +183,7 @@ extension Gateway {
                 return AskTurn(depth: depth, question: question, failed: true, why: why)
             }
             if let a = Grounding.ask(data, depth: depth, passages: book + back) {
-                return AskTurn(depth: depth, question: question, answer: a.answer, cites: a.cites, beyond: a.beyond)
+                return AskTurn(depth: a.check ? .check : depth, question: question, answer: a.answer, cites: a.cites, beyond: a.beyond)
             }
         }
         return nil

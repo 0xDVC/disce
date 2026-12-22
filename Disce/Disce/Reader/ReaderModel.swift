@@ -957,11 +957,11 @@ final class ReaderModel {
     // MARK: - Ask
 
     /// Asks the book about the open card's passage. His question shows at once; the answer follows, resting on the
-    /// book's words around it.
-    func ask(_ depth: Depth, _ question: String) {
-        guard let ref = openMark, let h = mark(ref.id), thinking == nil else { return }
+    /// book's words around it. False when it can't be asked yet, such as while another passage's answer is on its way.
+    @discardableResult func ask(_ depth: Depth, _ question: String) -> Bool {
+        guard let ref = openMark, let h = mark(ref.id), thinking == nil else { return false }
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return }
+        guard !q.isEmpty else { return false }
         let before = talks[h.id] ?? []
         talks[h.id, default: []].append(AskTurn(depth: depth, question: q))
         thinking = h.id
@@ -990,28 +990,20 @@ final class ReaderModel {
             guard let t else { return }
             let config = await Gateway.shared.config
             logEvent(.asked, at: Position(spine: h.spine, offset: h.start), ref: h.id,
-                     ["depth": depth.rawValue, "question": q, "answer": t.answer, "quotes": t.cites.map(\.quote),
+                     ["depth": t.depth.rawValue, "question": q, "answer": t.answer, "quotes": t.cites.map(\.quote),
                       "beyond": t.beyond, "earlier": earlier.map(Gateway.place), "ahead": t.ahead?.chapter ?? "",
                       "model": config.quick, "retention": config.retention])
         }
+        return true
     }
 
-    /// What he understood, in his own words, kept as the passage's note.
+    /// What he understood, in his own words, added to the passage's note. The conversation stays open.
     func keep(_ understood: String) {
         guard let ref = openMark, let h = mark(ref.id) else { return }
         let words = understood.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
         setNote(h.id, h.note.isEmpty ? words : h.note + "\n" + words)
-        openMark = nil
-        // The card closes, so the page's foot says where the words went.
-        kept = h.id
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
-            if self?.kept == h.id { self?.kept = nil }
-        }
     }
-
-    /// The highlight whose note an answer was just kept in, shown at the page's foot for a moment.
-    private(set) var kept: UUID?
 
     /// Goes to the book's words an answer rests on, and lights them there.
     func go(_ cite: Cite) {

@@ -11,6 +11,8 @@ Unreleased to the version and date, and copy that section into the update's note
 ## [Unreleased]
 
 ### Added
+- Say what you understood in Ask, in your own words, and it tells you what you have right and what you missed, with
+  the book's words. Keep as Note adds your words to the highlight's note.
 - A new test build waits in a card at the foot of the library, with Update and Later, instead of a window in
   front of what you're reading.
 - Books on the turning shelf look like books: as one turns away it shows its page edges or its spine, light
@@ -34,6 +36,10 @@ Unreleased to the version and date, and copy that section into the update's note
   PRIVACY.md for exactly what's sent.
 
 ### Fixed
+- Ask never stops taking questions. After three answers its field turned into a note, so the next thing you sent
+  closed the card and went to the highlight's note. Now everything you send stays in the conversation.
+- Scrolling over an Ask or note card in Scroll no longer moves the page and closes the card.
+- An Ask card that opens above its words stops below the title bar, instead of losing its first lines under it.
 - A clicked row in Contents, Highlights & Bookmarks or search results stays grey, with its words readable, instead
   of filling with coral.
 - Switching a book from pages to Scroll no longer marks it finished and puts it under Finished in the library.

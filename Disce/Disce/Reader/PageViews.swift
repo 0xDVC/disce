@@ -261,6 +261,14 @@ final class LayerHost: NSHostingView<AnyView> {
         guard hits.frames.values.contains(where: { $0.insetBy(dx: -2, dy: -2).contains(p) }) else { return nil }
         return super.hitTest(point)
     }
+
+    /// A scroll an open card has no use for, over its passage or its field, stays with the card. AppKit handed it on to
+    /// the page, which moved in the Scroll layout and closed the card.
+    override func scrollWheel(with e: NSEvent) {
+        var p = convert(e.locationInWindow, from: nil)
+        if !isFlipped { p.y = bounds.height - p.y }
+        if hits.frames["card"]?.contains(p) != true { super.scrollWheel(with: e) }
+    }
 }
 
 

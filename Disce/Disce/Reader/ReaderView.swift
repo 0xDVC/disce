@@ -805,7 +805,7 @@ struct PageArea: View {
                 // Turned on past the last page: the book is finished. It stays while he's on that page, so it takes
                 // the page number's place, as the offer to check does. Still Reading is the way back, for a look at
                 // the end that wasn't the end.
-                if model.endAt != nil, model.invite == nil, model.removed == nil, model.justMarked == nil, model.kept == nil {
+                if model.endAt != nil, model.invite == nil, model.removed == nil, model.justMarked == nil {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.circle.fill").font(.system(size: 14)).foregroundStyle(Color.coral)
                         Text("You\u{2019}ve finished the book").font(.system(size: 13, weight: .medium))
@@ -840,15 +840,7 @@ struct PageArea: View {
                     .transition(.opacity.combined(with: .offset(y: 8)))
                     .id(m)
                 }
-                if model.kept != nil, model.justMarked == nil, model.removed == nil, model.invite == nil {
-                    Label("Kept in the note", systemImage: "bookmark.fill")
-                        .font(.system(size: 13, weight: .medium))
-                        .padding(.horizontal, 14).frame(height: 34)
-                        .glassEffect(.regular, in: .capsule)
-                        .position(x: geo.size.width / 2, y: geo.size.height - 40)
-                        .transition(.opacity.combined(with: .offset(y: 8)))
-                }
-                if let s = stopped, model.kept == nil, model.justMarked == nil, model.removed == nil, model.invite == nil, model.endAt == nil {
+                if let s = stopped, model.justMarked == nil, model.removed == nil, model.invite == nil, model.endAt == nil {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.circle").font(.system(size: 13)).foregroundStyle(.secondary)
                         Text("Show Me stopped: \(s.brief)").font(.system(size: 13, weight: .medium))
@@ -892,7 +884,6 @@ struct PageArea: View {
         }
         .animation(.smooth(duration: 0.25), value: stopped)
         .ignoresSafeArea(edges: .top)
-        .animation(.smooth(duration: 0.2), value: model.kept)
         .animation(.smooth(duration: 0.2), value: model.removed?.id)
         .animation(.smooth(duration: 0.2), value: model.justMarked)
         .animation(.smooth(duration: 0.3), value: model.invite)
@@ -1465,21 +1456,19 @@ struct NoteCard: View {
 
 /// Ask, grown out of a passage's card. The book answers: every answer rests on its words, with their page, and
 /// anything from beyond the book is kept apart and labelled. Hints before answers, and he chooses how far: a simple
-/// case, a hint, the explanation. After a few answers it asks for what he understood, in a sentence, kept as the
-/// passage's note.
+/// case, a hint, the explanation. Or he says what he understood and is told what he has right and what he missed;
+/// those words he can keep as the passage's note.
 struct AskCard: View {
     let model: ReaderModel
     let mark: Highlight
     /// The height there is beside the words: the exchange scrolls inside what's left after the passage and composer.
     var room: CGFloat = 480
     @State private var text = ""
-    @State private var settling = false
     @State private var wider: Set<UUID> = []
     @FocusState private var typing: Bool
 
     private var turns: [AskTurn] { model.talks[mark.id] ?? [] }
     private var busy: Bool { model.thinking == mark.id }
-    private var answered: Int { turns.filter { !$0.answer.isEmpty }.count }
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Corner.panel, style: .continuous) }
 
     /// The passage stays pinned at the top and the composer at the bottom, as a conversation in Messages does; the
@@ -1496,7 +1485,8 @@ struct AskCard: View {
                             .transition(.opacity.combined(with: .offset(y: 6)))
                     }
                 }
-                .padding(.horizontal, 16).padding(.vertical, 8)
+                // Clear of the fade at the foot, or the last line sits half faded.
+                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -1518,8 +1508,6 @@ struct AskCard: View {
                 // After this layout pass, so the scroll knows how tall the exchange has become.
                 let last = turns.last?.id
                 DispatchQueue.main.async { withAnimation(.spring(duration: 0.4, bounce: 0)) { proxy.scrollTo(last, anchor: .top) } }
-                // Let it settle: after a few answers, the one prompt left is what he understood.
-                if answered == 3, !busy { settling = true }
             }
         }
         composer
@@ -1528,7 +1516,6 @@ struct AskCard: View {
         .glassEffect(.regular, in: shape)
         .shadow(color: .black.opacity(0.12), radius: 20, y: 10)
         .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3), value: turns)
-        .animation(.easeOut(duration: 0.18), value: settling)
         .onAppear { Task { try? await Task.sleep(for: .milliseconds(120)); typing = true } }
         .onExitCommand { model.openMark = nil }
     }
@@ -1623,7 +1610,7 @@ struct AskCard: View {
                     .padding(.top, 8)
                     .transition(.opacity.combined(with: .offset(y: 4)))
                 }
-                if last, !busy, !settling { actions(t).padding(.top, 10) }
+                if last, !busy { actions(t).padding(.top, 10) }
             }
         }
     }
@@ -1639,14 +1626,20 @@ struct AskCard: View {
                 }
             }
             Spacer(minLength: 0)
-            Chip(title: "Keep as Note", symbol: "bookmark") { settling = true; typing = true }
+            if t.depth == .check {
+                let kept = mark.note.contains(t.question)
+                Chip(title: kept ? "In Your Note" : "Keep as Note", symbol: kept ? "bookmark.fill" : "bookmark", on: kept) {
+                    if !kept { model.keep(t.question) }
+                }
+                .help(kept ? "Your words are in this passage\u{2019}s note" : "Add your words to this passage\u{2019}s note")
+            }
         }
         .padding(.horizontal, -9)
     }
 
     /// One step more help than the last: a case, then a hint, then the explanation.
     private func deeper(_ d: Depth) -> Depth? {
-        switch d { case .simpler: .hint; case .hint, .question: .explain; case .explain: nil }
+        switch d { case .simpler: .hint; case .hint, .question, .check: .explain; case .explain: nil }
     }
 
     /// The answer with the book's words lit where it quotes them, in Key Idea yellow, as the page does: whatever it
@@ -1668,23 +1661,19 @@ struct AskCard: View {
     private var composer: some View {
         let ready = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return HStack(alignment: .bottom, spacing: 10) {
-            TextField(settling ? "What you understood, in a sentence" : mark.figure == nil ? "Ask about this passage" : "Ask about this figure", text: $text, axis: .vertical)
+            TextField(!turns.isEmpty ? "Ask, or say it in your own words" : mark.figure == nil ? "Ask about this passage" : "Ask about this figure", text: $text, axis: .vertical)
                 .textFieldStyle(.plain).font(.system(size: 14.5)).lineLimit(1...4)
                 .focused($typing)
                 .onSubmit(send)
                 .padding(.vertical, 5)
-            if settling, answered > 0, !ready {
-                Button("Ask More") { settling = false }.buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).padding(.bottom, 6)
-            }
             Button(action: send) {
-                Image(systemName: settling ? "checkmark" : "arrow.up").font(.system(size: 12, weight: .bold))
+                Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white.opacity(ready ? 1 : 0.9))
                     .frame(width: 28, height: 28)
                     .background(ready ? AnyShapeStyle(Color.coralFill) : AnyShapeStyle(.gray.opacity(0.32)), in: Circle())
             }
             .buttonStyle(.plain)
-            .help(settling ? "Keep as Note" : "Ask")
+            .help("Ask")
             .animation(.easeOut(duration: 0.15), value: ready)
         }
         .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 6)
@@ -1695,9 +1684,8 @@ struct AskCard: View {
 
     private func send() {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty, !busy else { return }
-        if settling { model.keep(words) } else { model.ask(.question, words) }
-        text = ""
+        // Words that couldn't be sent stay in the field.
+        if model.ask(.question, words) { text = "" }
     }
 }
 
@@ -1813,7 +1801,8 @@ struct PageLayer: View {
             let w: CGFloat = model.asking ? 400 : 364, need: CGFloat = model.asking ? 320 : 250
             // Below the words when the card fits there, else on whichever side has more room; Ask and the note fit
             // themselves to it.
-            let under = size.height - r.maxY - 20, over = r.minY - 20
+            // Above, it stops short of the title bar, which would cover its first lines.
+            let under = size.height - r.maxY - 20, over = r.minY - 20 - PageArea.bar
             let below = under >= need || under >= over
             Group {
                 if model.asking { AskCard(model: model, mark: h, room: below ? under : over) } else { NoteCard(model: model, mark: h, room: below ? under : over) }

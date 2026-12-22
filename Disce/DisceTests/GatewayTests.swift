@@ -312,6 +312,31 @@ struct GatewayTests {
             selected: "x", around: around, before: []) == nil)
     }
 
+    @Test func `Ask takes what he understood as words to check, but only when he typed them`() async throws {
+        let here = Passage(spine: 4, start: 0, text: passage, chapter: "3", chapterKey: 3, page: "249")
+        func ask(_ depth: Depth, check: Bool) async -> AskTurn? {
+            let f = Fake(org: "org-zdr", reply: ["check": check, "answer": "You have the cut right, but not by how much.",
+                                                 "quotes": ["the sender halves its congestion window"], "beyond": ""])
+            return await Gateway(config: confirmed, transport: f).ask(depth, question: "So it stops sending after a loss",
+                                                                      selected: "When a loss is detected", around: [here], before: [])
+        }
+        #expect(try #require(await ask(.question, check: true)).depth == .check)
+        #expect(try #require(await ask(.question, check: false)).depth == .question)
+        #expect(try #require(await ask(.explain, check: true)).depth == .explain)
+    }
+
+    @Test func `a conversation about a passage never gets too long for one more question`() async throws {
+        let here = Passage(spine: 4, start: 0, text: passage, chapter: "3", chapterKey: 3, page: "249")
+        let f = Fake(org: "org-zdr", reply: ["check": false, "answer": "It backs off by half.",
+                                             "quotes": ["the sender halves its congestion window"], "beyond": ""])
+        let before = (1...40).map { AskTurn(depth: .question, question: "Question \($0)?", answer: String(repeating: "It waits its turn. ", count: 30)) }
+        let t = await Gateway(config: confirmed, transport: f).ask(.question, question: "And now?", selected: "a loss", around: [here], before: before)
+        #expect(t?.answer == "It backs off by half.")
+        // The latest turns are the ones that stay.
+        let sent = String(decoding: try #require(await f.lastBody), as: UTF8.self)
+        #expect(sent.contains("Question 40?") && !sent.contains("Question 1?"))
+    }
+
     @Test func `a term is earned only by the book's words, give or take a plural`() {
         let g = Gloss(phrase: "stop sending more", ask: "q?", term: "congestion window", accept: ["cwnd"], hint: "h?")
         #expect(g.earns("Congestion Windows"))
