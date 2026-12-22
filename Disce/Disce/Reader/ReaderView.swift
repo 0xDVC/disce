@@ -1616,8 +1616,13 @@ struct AskCard: View {
                 }
                 .padding(.top, 10)
             } else if t.failed {
-                Text("Couldn\u{2019}t answer this from the book just now.")
-                    .font(.system(size: 13).italic()).foregroundStyle(.tertiary).padding(.top, 10)
+                HStack(spacing: 8) {
+                    Text("Couldn\u{2019}t answer this from the book just now.").foregroundStyle(.secondary)
+                    if last, !busy {
+                        Button("Try Again") { model.ask(t.depth, t.question) }.buttonStyle(.coralLink).fontWeight(.medium)
+                    }
+                }
+                .font(.system(size: 13)).padding(.top, 10)
             } else if t.answer.isEmpty {
                 Text("Reading the section\u{2026}")
                     .font(.system(size: 12)).foregroundStyle(.tertiary).modifier(Shimmer()).padding(.top, 10)
@@ -1652,7 +1657,7 @@ struct AskCard: View {
                     .help("The book returns to this later. Ask won\u{2019}t say what it says there.")
                     .padding(.top, 4)
                 }
-                if wider.contains(t.id) {
+                if !t.beyond.isEmpty, t.depth == .deeper || wider.contains(t.id) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Beyond the book \u{00B7} general knowledge").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
                         Text(t.beyond).font(.system(size: 13)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
@@ -1670,10 +1675,13 @@ struct AskCard: View {
 
     private func actions(_ t: AskTurn) -> some View {
         HStack(spacing: 2) {
-            if let d = deeper(t.depth) {
-                Chip(title: "Go Deeper", symbol: "arrow.right") { model.ask(d, d == .explain ? "Explain it" : d.asked) }
+            // A case or a hint leaves the passage itself unexplained, so that is offered beside going under it.
+            if [.simpler, .hint].contains(t.depth) {
+                Chip(title: "Explain It", symbol: "text.alignleft") { model.ask(.explain, Depth.explain.asked) }
             }
-            if !t.beyond.isEmpty {
+            Chip(title: "Go Deeper", symbol: "arrow.down") { model.ask(.deeper, Depth.deeper.asked) }
+            // Asked to go deeper, what the book leaves out is the answer he wants, so it's already open.
+            if !t.beyond.isEmpty, t.depth != .deeper {
                 Chip(title: "Beyond the Book", symbol: "globe", on: wider.contains(t.id)) {
                     withAnimation(.easeOut(duration: 0.2)) { if wider.contains(t.id) { wider.remove(t.id) } else { wider.insert(t.id) } }
                 }
@@ -1688,11 +1696,6 @@ struct AskCard: View {
             }
         }
         .padding(.horizontal, -9)
-    }
-
-    /// One step more help than the last: a case, then a hint, then the explanation.
-    private func deeper(_ d: Depth) -> Depth? {
-        switch d { case .simpler: .hint; case .hint, .question, .check: .explain; case .explain: nil }
     }
 
     /// The answer with the book's words lit where it quotes them, in Key Idea yellow, as the page does: whatever it

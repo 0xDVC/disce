@@ -4,6 +4,8 @@ import Foundation
 /// From the core doc's rule: hints before answers, and nothing skips ahead on its own.
 nonisolated enum Depth: String, Codable, Sendable {
     case question, simpler, hint, explain
+    /// One level under the last answer: why it is so, what it rests on, what follows from it.
+    case deeper
     /// His own words about the passage rather than a question: told what they have right and what they miss.
     case check
 
@@ -14,6 +16,7 @@ nonisolated enum Depth: String, Codable, Sendable {
         case .simpler: "Walk me through a simple case"
         case .hint: "Give me a hint"
         case .explain: "Explain it"
+        case .deeper: "Go deeper"
         }
     }
 }
@@ -81,7 +84,7 @@ nonisolated extension Grounding {
         struct Filled: Decodable { let check: Bool?; let answer: String; let quotes: [String]; let beyond: String }
         guard let f = try? JSONDecoder().decode(Filled.self, from: data) else { return nil }
         let answer = f.answer.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let most = switch depth { case .hint: 40; case .explain: 140; default: 110 }
+        let most = switch depth { case .hint: 40; case .explain, .deeper: 140; default: 110 }
         guard (3...most).contains(answer.split(separator: " ").count) else { return nil }
         var cites: [Cite] = []
         for q in f.quotes.prefix(3) {
@@ -93,8 +96,11 @@ nonisolated extension Grounding {
             if !cites.contains(where: { $0.quote == cite.quote }) { cites.append(cite) }
         }
         guard !cites.isEmpty else { return nil }
-        let beyond = squash(f.beyond)
-        return (answer, cites, beyond.split(separator: " ").count <= 70 ? beyond : "", depth == .question && f.check == true)
+        // Its last field sometimes ends in a stray mark: a tag, or a closing quote or bracket nothing opened.
+        var beyond = squash(f.beyond).replacing(/\s*<\/?br\s*\/?>$/, with: "")
+        for (open, close) in [("\u{201C}", "\u{201D}"), ("[", "]")] where beyond.hasSuffix(close) && !beyond.contains(open) { beyond.removeLast() }
+        let room = depth == .deeper ? 130 : 70
+        return (answer, cites, beyond.split(separator: " ").count <= room ? beyond : "", depth == .question && f.check == true)
     }
 }
 
@@ -138,6 +144,17 @@ extension Gateway {
         - "hint": ONE sentence pointing at what to notice in the passage, without explaining it, at most 30 words. \
         Its quote is the words to notice.
         - "explain": explain the passage plainly, as the author means it, at most 120 words.
+        - "deeper": he has read the passage and your answers under EARLIER, ABOUT THIS PASSAGE, and wants what lies \
+        under them. Never say again what the passage or those answers say, in other words or with a new example. Take \
+        the claim that matters most in the last answer and go one level down: why it is so, how it works inside, or \
+        what it makes easy and what it makes hard. Give the cause and then what follows from it, in plain words, with \
+        one small example worked through when it helps. Asked again, start from the last thing you told \
+        him, beyond the book or not, and go a level below that: never ask or answer the same question twice. First see whether \
+        the book's text holds that step. If it does, "answer" is the step, at most 120 words. If it doesn't, "answer" is \
+        at most 30 words: the one thing in the passage this turns on, then the question it leaves open, asked plainly \
+        (\u{201C}Why does that suit text and not pictures?\u{201D}). The whole step then goes in "beyond", which for this depth \
+        is at most 110 words and answers that question. Never fill "answer" with what the book does say when it isn't \
+        the step, and never open with what the book doesn't say.
         When a picture comes with the request, he is asking about that figure of the book, and his passage is its \
         caption, if it has one. Read the figure as drawn: its parts, labels and arrows. Name what in it you mean (\u{201C}the arrow \
         from the cache to memory\u{201D}); a figure's own words can't be quoted, so the quotes still come from the text.
@@ -150,7 +167,8 @@ extension Gateway {
              outline: String = "", before: [AskTurn], figure: Data? = nil) async -> AskTurn? {
         let book = around.map { (text: Self.shown($0, in: around), at: $0, earlier: false) }
         var back = read.map { (text: Self.shown($0, in: read), at: $0, earlier: true) }
-        var said = before.filter { !$0.failed }.map { "\($0.depth == .check ? "He said" : "He asked"): \($0.question)\nYou answered: \($0.answer)" }
+        var said = before.filter { !$0.failed }.map { "\($0.depth == .check ? "He said" : "He asked"): \($0.question)\nYou answered: \($0.answer)"
+            + ($0.beyond.isEmpty ? "" : "\nAnd, from beyond the book: \($0.beyond)") }
         func request() -> String {
             """
             Depth: \(depth.rawValue)

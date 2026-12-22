@@ -1028,6 +1028,8 @@ final class ReaderModel {
         guard let ref = openMark, let h = mark(ref.id), thinking == nil else { return false }
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return false }
+        // Tried again, a question that failed is asked in its own place.
+        if let last = talks[h.id]?.last, last.failed, last.question == q, last.depth == depth { talks[h.id]?.removeLast() }
         let before = talks[h.id] ?? []
         talks[h.id, default: []].append(AskTurn(depth: depth, question: q))
         thinking = h.id

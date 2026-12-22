@@ -95,7 +95,8 @@ actor Gateway {
         // The account check can take a while; the window may have closed meanwhile.
         guard !cancelled() else { throw CancellationError() }
         let words = own.isEmpty ? text : "\(text)\n\n\(own)"
-        let model = config.model(tier), most = tokens ?? (tier == .ahead ? 4096 : 1024)
+        // Thinking counts too: at 1,024, Go Deeper's replies were cut off mid-sentence. Only what's used is paid for.
+        let model = config.model(tier), most = tokens ?? 4096
         // A job run ahead reads a whole section with the careful model; it may take minutes, and nobody is waiting. A
         // long reply, such as a figure's script after the thinking that works it out, takes longer still.
         let timeout: TimeInterval = tokens != nil ? 600 : tier == .ahead ? 300 : 60

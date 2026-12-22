@@ -43,6 +43,9 @@ Unreleased to the version and date, and copy that section into the update's note
   PRIVACY.md for exactly what's sent.
 
 ### Fixed
+- Go Deeper in Ask goes under the last answer, to why it is so, instead of saying the passage again. What the book
+  leaves out is given beside it, marked as general knowledge.
+- An Ask answer that fails has Try Again.
 - A Settings search that finds nothing says No Results instead of leaving the sidebar blank.
 - Turning a page in some PDFs, such as Inference Engineering, no longer slides the words in too low and to the left,
   then jumps them into place.
