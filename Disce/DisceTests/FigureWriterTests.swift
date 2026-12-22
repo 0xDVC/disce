@@ -42,6 +42,7 @@ private actor Routed: Transport {
     private let figure: Data
     private var onFigure: @Sendable (Int) async -> Void = { _ in }
     private(set) var asked: [String] = []
+    private(set) var pictures = 0
 
     init(opens: [String], figure: Data) {
         self.opens = opens
@@ -55,6 +56,7 @@ private actor Routed: Transport {
                                        headerFields: ["anthropic-organization-id": "org-zdr"])!
         guard request.url!.path != "/v1/models" else { return (try JSONSerialization.data(withJSONObject: ["data": []]), response) }
         let body = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+        if body.contains("image/png") || body.contains("image\\/png") { pictures += 1 }
         let text: Data
         if body.contains(FigureKit.planRules.prefix(60)) {
             asked.append("plan")
@@ -262,5 +264,66 @@ private actor Routed: Transport {
 
         #expect(await transport.messages == 1)
         #expect(cuts.withLock { $0 } == 0)
+    }
+
+    /// He selected the words and asked: they are drawn with Show Me off, once, and the section's own plan is untouched.
+    @Test func `words he asks for are drawn with Show Me off, once, and marked where they end`() async throws {
+        let figure = try JSONSerialization.data(withJSONObject: ["title": "The mechanism", "quote": Self.opens, "script": FigureKit.example("caravan")])
+        let transport = Routed(opens: [Self.opens], figure: figure)
+        let gateway = Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: transport)
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString), on = Mutex(false)
+        let writer = FigureWriter(gateway: gateway, folder: folder, isOn: { on.withLock { $0 } }), reader = FigureWriter.Closing()
+        let words = "one segment per round trip", at = (Self.section[0].text as NSString).range(of: words)
+        let spot = ShowMe.Spot(text: words, spine: 4, offset: at.location, length: at.length), book = UUID().uuidString
+        let ask = FigureWriter.Request(book: book, level: 1, reader: reader, asked: .passage(spot)) { Chunk.cut(Self.section + [Self.next.0]) }
+        await writer.prepare(ask)
+        #expect(await transport.asked == ["plan", "figure"])
+        let drawn = try #require(FigureWriter.figures(folder, book: book).first)
+        #expect(drawn.mark == spot)
+        #expect(ShowMeStatus.shared.asked[book] == .ready(id: drawn.id))
+
+        await writer.prepare(ask)
+        #expect(await transport.asked == ["plan", "figure"])
+
+        // Turned on later, the section still gets a plan and figure of its own.
+        on.withLock { $0 = true }
+        await writer.prepare(.init(book: book, level: 1, reader: reader) { Chunk.cut(Self.section) })
+        #expect(await transport.asked == ["plan", "figure", "plan", "figure"])
+        #expect(Set(FigureWriter.figures(folder, book: book).map(\.id)).count == 2)
+    }
+
+    /// One of the book's own figures, with no caption: the model sees it both times, and its mark goes after the
+    /// sentence before it, not after a word \u{201C}Figure\u{201D} the book doesn't have.
+    @Test func `a figure of the book he asks for goes with its picture, marked where it sits`() async throws {
+        let figure = try JSONSerialization.data(withJSONObject: ["title": "The mechanism", "quote": Self.opens, "script": FigureKit.example("caravan")])
+        let transport = Routed(opens: [Self.opens], figure: figure)
+        let gateway = Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: transport)
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString), book = UUID().uuidString
+        let writer = FigureWriter(gateway: gateway, folder: folder, isOn: { false }), reader = FigureWriter.Closing()
+        let place = NSMaxRange((Self.section[0].text as NSString).range(of: Self.opens))
+        for ref in ["images/a.png", "images/b.png"] {
+            await writer.prepare(.init(book: book, level: 1, reader: reader, asked: .passage(
+                .init(text: "Figure", spine: 4, offset: place, length: 0), .init(ref: ref, png: Data("a picture".utf8)))) { Chunk.cut(Self.section) })
+        }
+        #expect(await transport.asked == ["plan", "figure", "plan", "figure"])
+        #expect(await transport.pictures == 4)
+        let drawn = FigureWriter.figures(folder, book: book)
+        #expect(Set(drawn.map(\.id)).count == 2)
+        #expect(drawn.allSatisfy { $0.mark.text == Self.opens })
+    }
+
+    @Test func `words with nothing to run say why, and one section asked for writes only that section`() async throws {
+        let figure = try JSONSerialization.data(withJSONObject: ["title": "The mechanism", "quote": Self.opens, "script": FigureKit.example("caravan")])
+        let transport = Routed(opens: [Self.opens], figure: figure)
+        let gateway = Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: transport)
+        let writer = FigureWriter(gateway: gateway, folder: URL.temporaryDirectory.appending(path: UUID().uuidString), isOn: { false })
+        let reader = FigureWriter.Closing(), book = UUID().uuidString
+        let spot = ShowMe.Spot(text: "Transport protocols", spine: 5, offset: 0, length: 19)
+        await writer.prepare(.init(book: book, level: 1, reader: reader, asked: .passage(spot)) { Chunk.cut([Self.next.0]) })
+        #expect(ShowMeStatus.shared.asked[book] == .nothing("seen"))
+        #expect(await transport.asked == ["plan"])
+        await writer.prepare(.init(book: book, level: 1, reader: reader, asked: .section) { Chunk.cut(Self.section) })
+        #expect(await transport.asked == ["plan", "plan", "figure"])
+        guard case .ready? = ShowMeStatus.shared.asked[book] else { Issue.record("not ready"); return }
     }
 }

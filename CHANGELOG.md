@@ -11,6 +11,10 @@ Unreleased to the version and date, and copy that section into the update's note
 ## [Unreleased]
 
 ### Added
+- Show Me on what you choose: right-click selected words, a highlight or one of the book's own figures, and Disce
+  draws it in motion while you read on, whether or not Show Me is on in Settings. It uses the section around a few
+  words to make sense of them, and says so when there is nothing to draw.
+- Show Me This Section, on a section in Contents, draws that section's figures and no others.
 - Say what you understood in Ask, in your own words, and it tells you what you have right and what you missed, with
   the book's words. Keep as Note adds your words to the highlight's note.
 - A new test build waits in a card at the foot of the library, with Update and Later, instead of a window in

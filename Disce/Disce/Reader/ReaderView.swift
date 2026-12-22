@@ -218,6 +218,12 @@ struct SidebarView: View {
                                 .background(QuietSelection())
                                 .tag(Item.entry(e.id))
                                 .id(Item.entry(e.id))
+                                .contextMenu {
+                                    // Not for a whole chapter: each figure costs, and it can have a dozen.
+                                    if e.number == nil, e.depth > 0 || !e.hasChildren {
+                                        Button("Show Me This Section") { model.showMe(entry: e.id) }
+                                    }
+                                }
                         }
                     case .marks:
                         if !model.bookmarks.isEmpty {
@@ -742,6 +748,8 @@ struct PageArea: View {
     nonisolated static let bar: CGFloat = 52
     /// Why Show Me just stopped on this book, said for a few seconds each time it tries and is refused.
     @State private var stopped: ShowMeStatus.Stop?
+    /// What came of the figure he last asked for, said for a few seconds.
+    @State private var asked: ShowMeStatus.Asked?
     /// The pointer is moving over the page.
     @State private var pointing = false
     @State private var rest = Rest()
@@ -782,7 +790,7 @@ struct PageArea: View {
                     TurnZone(dir: 1, model: model, shown: pointing)
                         .frame(width: side - 12, height: geo.size.height).offset(x: geo.size.width - side + 12)
                 }
-                if paged, model.invite == nil, model.justMarked == nil, model.endAt == nil, stopped == nil {
+                if paged, model.invite == nil, model.justMarked == nil, model.endAt == nil, stopped == nil, asked == nil {
                     PageFoot(model: model, detail: pointing)
                         .frame(width: geo.size.width - side * 2).offset(x: side, y: geo.size.height - 30)
                 }
@@ -840,7 +848,15 @@ struct PageArea: View {
                     .transition(.opacity.combined(with: .offset(y: 8)))
                     .id(m)
                 }
-                if let s = stopped, model.justMarked == nil, model.removed == nil, model.invite == nil, model.endAt == nil {
+                if let a = asked, model.justMarked == nil, model.removed == nil, model.invite == nil, model.endAt == nil {
+                    askedNotice(a)
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                        .glassEffect(.regular, in: .capsule)
+                        .frame(maxWidth: min(520, geo.size.width - 32))
+                        .position(x: geo.size.width / 2, y: geo.size.height - 40)
+                        .transition(.opacity.combined(with: .offset(y: 8)))
+                }
+                if let s = stopped, asked == nil, model.justMarked == nil, model.removed == nil, model.invite == nil, model.endAt == nil {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.circle").font(.system(size: 13)).foregroundStyle(.secondary)
                         Text("Show Me stopped: \(s.brief)").font(.system(size: 13, weight: .medium))
@@ -883,6 +899,14 @@ struct PageArea: View {
             stopped = nil
         }
         .animation(.smooth(duration: 0.25), value: stopped)
+        .onChange(of: ShowMeStatus.shared.asked[model.record.id]) { _, a in asked = a }
+        .task(id: asked) {
+            guard let a = asked else { return }
+            let ready = if case .ready = a { true } else { false }
+            try? await Task.sleep(for: .seconds(ready ? 15 : 6))
+            if !Task.isCancelled { asked = nil }
+        }
+        .animation(.smooth(duration: 0.25), value: asked)
         .ignoresSafeArea(edges: .top)
         .animation(.smooth(duration: 0.2), value: model.removed?.id)
         .animation(.smooth(duration: 0.2), value: model.justMarked)
@@ -890,6 +914,29 @@ struct PageArea: View {
         .animation(.smooth(duration: 0.3), value: model.endAt)
         .animation(.smooth(duration: 0.2), value: model.back == nil)
         .animation(.smooth(duration: 0.22), value: model.openMark)
+    }
+
+    /// A figure takes minutes, so the notice says so and goes; it comes back when the figure is ready to open.
+    private func askedNotice(_ a: ShowMeStatus.Asked) -> some View {
+        HStack(spacing: 8) {
+            switch a {
+            case .drawing:
+                ProgressView().controlSize(.mini)
+                Text("Drawing it. Read on, it takes a few minutes")
+            case .ready(let id):
+                Text("Your figure is ready")
+                Button("Show Me") { asked = nil; model.openShowMe(id) }
+                    .buttonStyle(.coralLink).fontWeight(.semibold).padding(.leading, 4)
+            case .nothing(let why):
+                Text(why.isEmpty ? "Nothing here to set in motion" : why).lineLimit(2)
+            case .failed(let why):
+                Text(why.map { "Couldn\u{2019}t draw it: \($0)" } ?? "Couldn\u{2019}t draw that one")
+                if why != nil {
+                    SettingsButton { Text("Settings") }.buttonStyle(.coralLink).fontWeight(.semibold).padding(.leading, 4)
+                }
+            }
+        }
+        .font(.system(size: 13, weight: .medium))
     }
 
     private func clamp(_ v: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat { max(lo, min(max(lo, hi), v)) }
@@ -1295,7 +1342,7 @@ struct SelectionCapsule: View {
                 Label("Ask", systemImage: "text.bubble").padding(.horizontal, 7).frame(height: Self.height).contentShape(Rectangle())
             }
             .buttonStyle(Pressed())
-            MoreMenu(model: model, text: selection.text, rect: selection.rect, remove: nil, height: Self.height)
+            MoreMenu(model: model, text: selection.text, rect: selection.rect, showMe: { model.showMe(selection) }, remove: nil, height: Self.height)
         }
         .font(.system(size: 13))
         .padding(.leading, 6).padding(.trailing, 2)
@@ -1337,11 +1384,16 @@ struct MoreMenu: View {
     let model: ReaderModel
     let text: String
     let rect: CGRect
+    let showMe: (() -> Void)?
     let remove: (() -> Void)?
     var height: CGFloat = 40
 
     var body: some View {
         Menu {
+            if let showMe {
+                Button("Show Me", systemImage: "play.circle", action: showMe)
+                Divider()
+            }
             Button("Look Up \u{201C}\(text.prefix(24))\(text.count > 24 ? "\u{2026}" : "")\u{201D}", systemImage: "character.book.closed") {
                 model.lookUp(text, at: rect)
             }
@@ -1430,7 +1482,7 @@ struct NoteCard: View {
                     }
                     .buttonStyle(.plain)
                     Rectangle().fill(.separator).frame(width: 0.5, height: 14)
-                    MoreMenu(model: model, text: mark.text, rect: model.markRect) { model.remove(mark.id) }
+                    MoreMenu(model: model, text: mark.text, rect: model.markRect, showMe: { model.showMe(mark) }) { model.remove(mark.id) }
                         .padding(.horizontal, 3)
                 }
                 .background(.quaternary.opacity(0.7), in: Capsule())

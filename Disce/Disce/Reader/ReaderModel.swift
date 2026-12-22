@@ -548,7 +548,10 @@ final class ReaderModel {
         for pg in pdfView.visiblePages {
             let i = pdf.index(for: pg)
             for s in showMes where s.mark.spine == i {
-                if showLines[s.id] == nil, let last = Self.selection(s.mark.text, near: s.mark.offset, on: pg)?.selectionsByLine().last {
+                // A word or two he selected is too short to look for, so it is taken from its own place.
+                let place = Self.selection(s.mark.text, near: s.mark.offset, on: pg)
+                    ?? pg.selection(for: NSRange(location: s.mark.offset, length: s.mark.length))
+                if showLines[s.id] == nil, let last = place?.selectionsByLine().last {
                     // The whole line the sentence ends on, edge to edge of its column, even when it ends mid-line.
                     let b = last.bounds(for: pg)
                     showLines[s.id] = pg.selectionForLine(at: CGPoint(x: b.midX, y: b.midY)) ?? last
@@ -853,17 +856,80 @@ final class ReaderModel {
     /// Goes with this reader's figure requests, so closing the window stops them.
     @ObservationIgnored private let figureReader = FigureWriter.Closing()
 
+    /// How hard a figure written now should ask.
+    private var figureLevel: Int {
+        let picks = log.events(book: record.id, kinds: [.figured]).compactMap { e -> Bool? in
+            let d = e.data.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
+            return d?["first"] as? Bool == true ? d?["right"] as? Bool : nil
+        }
+        return FigureWriter.level(book: record.id, answers: log.answers(), picks: picks)
+    }
+
+    /// Draws the words he selected or highlighted, whether or not Show Me writes as he reads. The section around them
+    /// goes with them, so a few words are enough.
+    private func showMe(_ text: String, spine first: Int, start: Int, endSpine: Int?, end: Int, picture: FigureWriter.Picture? = nil) {
+        let whole = endSpine == nil || endSpine == first
+        let spot = ShowMe.Spot(text: text, spine: first, offset: start, length: whole ? end - start : (text as NSString).length)
+        let files = aheadFiles() ?? first..<(first + 1)
+        ask(.passage(spot, picture), chunks(min(files.lowerBound, first)..<max(files.upperBound, first + 1)))
+    }
+
+    func showMe(_ s: PageSelection) { showMe(s.text, spine: s.spine ?? spine, start: s.start, endSpine: s.endSpine, end: s.end) }
+    /// A highlight of one of the book's figures stands for the figure, so the model is shown it.
+    func showMe(_ h: Highlight) {
+        let picture = h.figure.flatMap { ref in figurePNG(h).map { FigureWriter.Picture(ref: ref, png: $0) } }
+        guard picture != nil || !h.wordless else { ShowMeStatus.shared.asked[record.id] = .failed(nil); return }
+        showMe(h.text, spine: h.spine, start: h.start, endSpine: h.endSpine, end: h.end, picture: picture)
+    }
+
+    /// Show Me for one contents entry and the sections under it, and nothing else.
+    func showMe(entry id: Int) {
+        guard let sections = sections(of: id) else { return }
+        ask(.section, sections)
+    }
+
+    private func ask(_ what: FigureWriter.Asked, _ chunks: @escaping @Sendable () -> [Chunk]) {
+        selection = nil
+        openMark = nil
+        if figureOpen { closeFigure() }
+        call("clearSelection")
+        pdfView?.clearSelection()
+        ShowMeStatus.shared.asked[record.id] = .drawing
+        let request = FigureWriter.Request(book: record.id, level: figureLevel, reader: figureReader, asked: what, chunks: chunks)
+        Task(priority: .userInitiated) { await FigureWriter.shared.prepare(request) }
+    }
+
+    /// The text of a contents entry and the entries under it, cut into sections.
+    private func sections(of id: Int) -> (@Sendable () -> [Chunk])? {
+        guard let i = contents.firstIndex(where: { $0.id == id }) else { return nil }
+        let e = contents[i], count = epub?.spine.count ?? pdf?.pageCount ?? 0
+        let j = contents[(i + 1)...].firstIndex { $0.depth <= e.depth } ?? contents.count
+        let next = j < contents.count ? contents[j] : nil
+        let files = e.spine..<max(e.spine + 1, min(count, (next?.spine ?? count - 1) + 1))
+        let ids = Set(contents[i..<j].map(\.id)), make = chunks(files), epub = self.epub
+        return {
+            let own = make().filter { c in c.passages.first.map { ids.contains($0.chapterKey) } ?? false }
+            guard own.isEmpty, let epub else { return own }
+            // A book's section inside its chapter's one file: from its heading to the next entry's.
+            func place(_ e: ContentsEntry) -> Int {
+                let t = epub.plainText(e.spine)
+                switch e.target {
+                case .id(let id): return t.ids[id] ?? 0
+                case .text(let s): let r = t.text.range(of: s); return r.location == NSNotFound ? 0 : r.location
+                default: return 0
+                }
+            }
+            let from = (e.spine, place(e)), to = next.map { ($0.spine, place($0)) } ?? (Int.max, 0)
+            return Chunk.cut(epub.passages(files).filter { ($0.spine, $0.start) >= from && ($0.spine, $0.start) < to })
+        }
+    }
+
     /// Show Me figures for the sections within reach of his place, once he has turned them on, pitched at his level now.
     private func writeFiguresAhead() {
         guard FigureWriter.on, currentEntry != figureEntry, let files = aheadFiles() else { return }
         figureEntry = currentEntry
         let pdf = self.pdf != nil, place = (spine, pdf ? 0 : offset), make = chunks(files)
-        let picks = log.events(book: record.id, kinds: [.figured]).compactMap { e -> Bool? in
-            let d = e.data.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
-            return d?["first"] as? Bool == true ? d?["right"] as? Bool : nil
-        }
-        let request = FigureWriter.Request(book: record.id, level: FigureWriter.level(book: record.id, answers: log.answers(), picks: picks),
-                                           reader: figureReader) {
+        let request = FigureWriter.Request(book: record.id, level: figureLevel, reader: figureReader) {
             let all = make()
             // A PDF place is a page: the section he's in is the last to start on or before it.
             let k = all.lastIndex { c in c.passages.first.map { pdf ? $0.spine <= place.0 : ($0.spine, $0.start) <= place } ?? false } ?? 0
@@ -1448,6 +1514,7 @@ final class ReaderModel {
         guard !closed else { return }
         // At once, not through the writer, which may be busy with this book's work.
         figureReader.close()
+        ShowMeStatus.shared.asked[record.id] = nil
         madeStage?.end()
         setActive(false)
         if opened { logEvent(.closed) }
@@ -1924,12 +1991,14 @@ final class ReaderModel {
             menu.addItem(.separator())
             item(h.note.isEmpty ? "Add Note" : "Edit Note", "note.text") { [self] in markRect = at; asking = false; openMark = MarkRef(id: id) }
             item("Ask", "text.bubble") { [self] in markRect = at; asking = true; openMark = MarkRef(id: id) }
+            item("Show Me", "play.circle") { [self] in showMe(h) }
         } else if let s = selection {
             text = s.text
             meanings({ [self] m in mark(m) }, current: nil)
             menu.addItem(.separator())
             item("Add Note", "note.text") { [self] in mark(lastMeaning, openNote: true) }
             item("Ask", "text.bubble") { [self] in mark(.question, ask: true) }
+            item("Show Me", "play.circle") { [self] in showMe(s) }
         } else { return nil }
         // A figure highlighted itself has no words to look up or copy.
         if id.flatMap(mark)?.wordless != true {
@@ -1963,6 +2032,7 @@ final class ReaderModel {
             menu.addItem(.separator())
             menu.addItem(MenuAction("Add Note", symbol: "note.text") { [self] in selection = words; mark(lastMeaning, openNote: true) })
             menu.addItem(MenuAction("Ask About Figure", symbol: "text.bubble") { [self] in selection = words; mark(.question, ask: true) })
+            menu.addItem(MenuAction("Show Me", symbol: "play.circle") { [self] in showMe(probe) })
         }
         if let image {
             menu.addItem(.separator())
