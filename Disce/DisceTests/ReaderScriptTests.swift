@@ -189,4 +189,24 @@ struct ReaderScriptTests {
         #expect(framed == true)
         #expect(page.lost == ["gone"])
     }
+
+    /// A key idea kept inside a question: the question's band stops at its edges, so neither colour mixes with the other.
+    @Test func aHighlightInsideAnotherIsNotDrawnOver() async throws {
+        let page = await Page("<html><body><p>The unit of a network is a node.</p></body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        let settings = Self.settings.replacingOccurrences(of: ##""marks":{}"##, with: ##""marks":{"question":"rgb(0, 0, 255)","key":"rgb(255, 255, 0)"}"##)
+        let mark = { (id: String, a: Int, b: Int, text: String) in "{id: '\(id)', start: \(a), end: \(b), color: '\(id)', text: '\(text)', prefix: null, suffix: null, note: false, page: '1', figure: null}" }
+        await page.js("""
+            disce.start({settings: \(settings), anchors: [], target: {kind: 'start'}, highlights: [
+                \(mark("question", 0, 32, "The unit of a network is a node.")), \(mark("key", 4, 8, "unit"))]})
+            """)
+        try await Task.sleep(for: .milliseconds(300))
+        let drawn = try await page.web.evaluateJavaScript("""
+            (() => { const b = [...document.querySelectorAll('div')].filter(x => x.style.background.startsWith('rgb') && x.style.position !== 'fixed')
+                .map(x => { const r = x.getBoundingClientRect(); return [x.style.background === 'rgb(255, 255, 0)' ? 'key' : 'question', r.left, r.right]; })
+                .sort((a, b) => a[1] - b[1]);
+              return b.map(x => x[0]).join() + ' ' + b.slice(1).every((x, i) => Math.abs(x[1] - b[i][2]) < 1); })()
+            """) as? String
+        #expect(drawn == "question,key,question true")
+    }
 }

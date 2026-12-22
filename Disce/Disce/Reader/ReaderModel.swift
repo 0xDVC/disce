@@ -102,8 +102,39 @@ nonisolated struct Highlight: Codable, Identifiable, Hashable {
     /// list and on its card.
     var wordless: Bool { figure != nil && start == end && endSpine == nil }
 
-    /// Reading order: where the highlight starts in the book.
-    static func inBook(_ a: Highlight, _ b: Highlight) -> Bool { (a.spine, a.start) < (b.spine, b.start) }
+    /// Reading order: where the highlight starts in the book. Of two that start together, the longer comes first, so a
+    /// highlight always comes before those kept inside it.
+    static func inBook(_ a: Highlight, _ b: Highlight) -> Bool {
+        (a.spine, a.start, -(b.endSpine ?? b.spine), -b.end) < (b.spine, b.start, -(a.endSpine ?? a.spine), -a.end)
+    }
+
+    /// Whether `inner` is kept inside this one: its words are among this one's, and it means something else, such as
+    /// the key ideas he found in a passage he marked as a question.
+    func holds(_ inner: Highlight) -> Bool {
+        guard !wordless, !inner.wordless, meaning != inner.meaning else { return false }
+        let from = (spine, start), to = (endSpine ?? spine, end), a = (inner.spine, inner.start), b = (inner.endSpine ?? inner.spine, inner.end)
+        return from <= a && b <= to && (from != a || b != to)
+    }
+
+    /// This highlight's stretches outside the ones it holds, which are drawn in their own colours, not over this one.
+    func around(_ all: [Highlight]) -> [Highlight] {
+        var out: [Highlight] = [], from = (spine, start)
+        let to = (endSpine ?? spine, end)
+        func piece(_ b: (Int, Int)) {
+            guard from < b else { return }
+            var h = self
+            (h.spine, h.start, h.end) = (from.0, from.1, b.1)
+            h.endSpine = b.0 == from.0 ? nil : b.0
+            out.append(h)
+        }
+        for h in all.filter(holds).sorted(by: Self.inBook) {
+            piece((h.spine, h.start))
+            let after = (h.endSpine ?? h.spine, h.end)
+            if after > from { from = after }
+        }
+        piece(to)
+        return out
+    }
 }
 
 nonisolated struct PageSelection: Equatable {
@@ -304,6 +335,7 @@ final class ReaderModel {
         marks = ((try? Data(contentsOf: marksURL)).flatMap { try? JSONDecoder().decode([Highlight].self, from: $0) } ?? []).sorted(by: Highlight.inBook)
         bookmarks = (try? Data(contentsOf: bookmarksURL)).flatMap { try? JSONDecoder().decode([Bookmark].self, from: $0) } ?? []
         talks = (try? Data(contentsOf: talksURL)).flatMap { try? JSONDecoder().decode([UUID: [AskTurn]].self, from: $0) } ?? [:]
+        nest()
         updateCurrentEntry(nil)
         _ = searchIndex()
         NotificationCenter.default.addObserver(forName: .disceGo, object: record.id, queue: .main) { [weak self] n in
@@ -959,8 +991,8 @@ final class ReaderModel {
                           page: pdf == nil ? s.page ?? pageLabel : nil)
         // Words that run into a highlight join it, as in Books: one highlight over both, in the meaning just
         // picked. It keeps the earliest one's identity, so its Ask conversation and practice stay with it, and
-        // every note.
-        let joined = marks.filter { Self.overlap($0, h) }
+        // every note. Words wholly inside a highlight of another meaning, or around one, don't: each keeps its own.
+        let joined = marks.filter { Self.overlap($0, h) && !$0.holds(h) && !h.holds($0) }
         if let keep = joined.first {
             let all = joined + [h]
             let from = all.min { ($0.spine, $0.start) < ($1.spine, $1.start) }!
@@ -1872,6 +1904,13 @@ final class ReaderModel {
         for a in pdfMarks.values.joined() { a.page?.removeAnnotation(a) }
         pdfMarks = [:]
         var moved = false
+        // Every highlight is found on its page before any is drawn: one is drawn around those inside it.
+        var found = Set<UUID>()
+        for i in marks.indices where !marks[i].wordless {
+            guard let h = pdfPlace(marks[i]) else { continue }
+            found.insert(h.id)
+            if h != marks[i] { marks[i] = h; moved = true }
+        }
         for i in marks.indices {
             if case let h = marks[i], h.wordless {
                 // A figure highlighted itself is framed: a tint over the drawing would change its colours.
@@ -1882,14 +1921,14 @@ final class ReaderModel {
                 pdfMarks[h.id] = drawn
                 continue
             }
-            guard let h = pdfPlace(marks[i]), let sel = pdfSelection(h) else {
+            let h = marks[i]
+            guard found.contains(h.id), pdfSelection(h) != nil else {
                 lost.insert(marks[i].id)
                 Reports.shared.note("highlight not found", "pdf", page: marks[i].spine, in: self)
                 continue
             }
-            if h != marks[i] { marks[i] = h; moved = true }
             var drawn: [PDFAnnotation] = []
-            for line in sel.selectionsByLine() {
+            for line in h.around(marks).compactMap(pdfSelection).flatMap({ $0.selectionsByLine() }) {
                 for page in line.pages {
                     let a = MarkAnnotation(line.bounds(for: page), color: h.meaning.inkColor(settings.theme, dark: dark))
                     page.addAnnotation(a)
@@ -2192,8 +2231,13 @@ final class ReaderModel {
         if let data = try? JSONEncoder().encode(bookmarks) { try? data.write(to: bookmarksURL, options: .atomic) }
     }
 
+    /// The highlights kept inside another, which the sidebar lists under it.
+    private(set) var nested: Set<UUID> = []
+    private func nest() { nested = Set(marks.filter { h in marks.contains { $0.holds(h) } }.map(\.id)) }
+
     private func saveMarks(redraw: Bool = true) {
         marks.sort(by: Highlight.inBook)
+        nest()
         if let data = try? JSONEncoder().encode(marks) { try? data.write(to: marksURL, options: .atomic) }
         if redraw { call("highlights", marksJSON); drawPDFMarks() }
     }

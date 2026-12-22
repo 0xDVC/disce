@@ -403,6 +403,24 @@ function linesOf(m, all, spacing, fills) {
   }
   return {lines, head};
 }
+/* A highlight's stretches outside the ones kept inside it, which are drawn in their own colours, not over this one. */
+function around(m) {
+  const S2S = Range.START_TO_START, E2E = Range.END_TO_END, out = [];
+  const inner = marked.filter(n => { if (n === m || n.img || n.color === m.color) return false;
+    const a = m.r.compareBoundaryPoints(S2S, n.r), b = m.r.compareBoundaryPoints(E2E, n.r); return a <= 0 && b >= 0 && (a || b); })
+    .sort((a, b) => a.r.compareBoundaryPoints(S2S, b.r));
+  let r = m.r.cloneRange(), cutStart = false;
+  for (const n of inner) {
+    if (r.compareBoundaryPoints(E2E, n.r) < 0 || r.comparePoint(n.r.endContainer, n.r.endOffset) < 0) continue;
+    if (r.comparePoint(n.r.startContainer, n.r.startOffset) > -1) {
+      const p = r.cloneRange(); p.setEnd(n.r.startContainer, n.r.startOffset);
+      if (!p.collapsed) out.push({r: p, cutStart, cutEnd: true});
+    }
+    r.setStart(n.r.endContainer, n.r.endOffset); cutStart = true;
+  }
+  if (!r.collapsed) out.push({r, cutStart, cutEnd: false});
+  return out;
+}
 function drawBands() {
   bands.textContent = ''; notes.textContent = ''; Object.values(reg).forEach(h => h.clear());
   if (!marked.length) return;
@@ -418,7 +436,16 @@ function drawBands() {
       d.style.cssText = `left:${q.left - o.left}px;top:${q.top - o.top}px;width:${q.width}px;height:${q.height}px;border-color:${S.marks[m.color]}`;
       notes.appendChild(d);
     }
-    const {lines, head} = q ? {lines: [], head: {left: q.left, top: q.top, height: 15}} : linesOf(m, all, spacing, fills);
+    let lines = [], head = null;
+    if (q) head = {left: q.left, top: q.top, height: 15};
+    else for (const p of around(m)) {
+      const got = linesOf({r: p.r, color: m.color}, all, spacing, fills), n = got.lines.length;
+      // Where it meets a highlight inside it, its band stops at the other's edge instead of running under it:
+      // three for the bands' own edges and one for WebKit rounding a box within a line outwards.
+      if (n && p.cutStart) got.lines[0].l += 4;
+      if (n && p.cutEnd) got.lines[n - 1].r -= 4;
+      lines.push(...got.lines.filter(x => x.r > x.l - 3)); head = head || got.head;
+    }
     for (const ln of lines) {
       const d = document.createElementNS(x, 'div');
       d.style.cssText = `left:${ln.l - o.left - 1.5}px;top:${ln.t - ln.pad - o.top}px;width:${ln.r - ln.l + 3}px;`
@@ -718,16 +745,20 @@ function wholeWords(s, r) {
   r.setStart(a, i); r.setEnd(b, j);
   s.removeAllRanges(); s.addRange(r);
 }
+/* The words last reported as selected. A right click can select a word by itself, which isn't his selection. */
+let picked = null;
 function sel(fromMouse) {
   const s = getSelection();
+  picked = null;
   if (!s.rangeCount || s.isCollapsed || !s.toString().trim()) {
-    if (fromMouse) for (const [id, r] of hlRanges) for (const q of r.getClientRects())
+    if (fromMouse) for (const [id, r] of [...hlRanges].reverse()) for (const q of r.getClientRects())
       if (mx >= q.left && mx <= q.right && my >= q.top && my <= q.bottom) return post({type: 'tapHighlight', id, rect: box(r, [mx, my])});
     return post({type: 'deselect'});
   }
   const r = s.getRangeAt(0);
   if (fromMouse) wholeWords(s, r);
   const start = offsetOf(r.startContainer, r.startOffset), end = offsetOf(r.endContainer, r.endOffset), full = fullText();
+  picked = [start, end];
   post({type: 'select', text: s.toString().trim(), start, end, rect: box(r), page: labelAt(start),
         prefix: full.slice(Math.max(0, start - CTX), start), suffix: full.slice(end, end + CTX)});
 }
@@ -737,7 +768,12 @@ document.addEventListener('contextmenu', e => {
   // A picture that is a link has a figure's menu too; only a click follows it.
   const img = e.target.closest && e.target.closest('img');
   if (img) return post({type: 'figureContext', ...figureWords(img), x: e.clientX, y: e.clientY});
-  for (const [id, r] of hlRanges) for (const q of r.getClientRects())
+  // Words he selected inside a highlight come before the highlight around them.
+  const own = getSelection().rangeCount && getSelection().getRangeAt(0);
+  if (picked && own && offsetOf(own.startContainer, own.startOffset) === picked[0] && offsetOf(own.endContainer, own.endOffset) === picked[1]
+      && [...own.getClientRects()].some(q => e.clientX >= q.left && e.clientX <= q.right && e.clientY >= q.top && e.clientY <= q.bottom))
+    return post({type: 'context', x: e.clientX, y: e.clientY});
+  for (const [id, r] of [...hlRanges].reverse()) for (const q of r.getClientRects())
     if (e.clientX >= q.left && e.clientX <= q.right && e.clientY >= q.top && e.clientY <= q.bottom)
       return post({type: 'context', id, rect: box(r, [e.clientX, e.clientY]), x: e.clientX, y: e.clientY});
   const s = getSelection();

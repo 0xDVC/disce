@@ -18,6 +18,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - Practise This Chapter, on a chapter or section in Contents, asks about what you've read there whenever you like,
   and Ask Me More goes on when the day's practice is done. Ideas you've had before come back as new cases, aimed at
   what you asked and noted while reading.
+- A highlight can sit inside another of a different colour, such as the key ideas inside a question. Each keeps its
+  own colour and note, and the sidebar lists the inner ones under the outer.
 - Say what you understood in Ask, in your own words, and it tells you what you have right and what you missed, with
   the book's words. Keep as Note adds your words to the highlight's note.
 - A new test build waits in a card at the foot of the library, with Update and Later, instead of a window in

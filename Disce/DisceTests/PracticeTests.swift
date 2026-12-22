@@ -462,4 +462,18 @@ struct PracticeLogTests {
         let many = (0..<9).map { card("n\($0)", 2) }
         #expect(Practice.drilled(many, in: [chunk], last: [:]).count == Practice.Drill.most)
     }
+
+    @Test func `key ideas inside a question keep their place in it, and the question is drawn around them`() {
+        func h(_ a: Int, _ b: Int, _ m: Meaning, _ s: Int = 1, to e: Int? = nil) -> Highlight { Highlight(spine: s, start: a, end: b, endSpine: e, text: "", meaning: m) }
+        let q = h(10, 100, .question), k1 = h(20, 30, .key), k2 = h(90, 100, .key)
+        #expect(q.holds(k1) && q.holds(k2) && !k1.holds(q))
+        #expect(!q.holds(h(20, 30, .question)))   // the same meaning joins
+        #expect(!q.holds(h(10, 100, .key)))       // the same words change colour
+        #expect(!q.holds(h(5, 30, .key)))         // running over an edge joins
+        #expect(q.around([k2, q, k1]).map { [$0.start, $0.end] } == [[10, 20], [30, 90]])
+        // Over a page break in a PDF.
+        let long = h(50, 40, .question, 1, to: 2)
+        #expect(long.holds(h(5, 9, .key, 2)))
+        #expect(long.around([h(5, 9, .key, 2)]).map { [$0.spine, $0.start, $0.endSpine ?? -1, $0.end] } == [[1, 50, 2, 5], [2, 9, -1, 40]])
+    }
 }

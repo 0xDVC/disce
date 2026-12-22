@@ -242,6 +242,8 @@ struct SidebarView: View {
                                 ForEach(model.marks) { h in
                                     MarkRow(mark: h, lost: model.lost.contains(h.id), page: model.page(of: h),
                                             serif: model.settings.serif, rule: h.id != model.marks.first?.id)
+                                        // A highlight inside another is listed under it, set in.
+                                        .padding(.leading, model.nested.contains(h.id) ? 16 : 0)
                                         .background(QuietSelection())
                                         .tag(Item.mark(h.id))
                                         .contextMenu { Button("Remove Highlight", role: .destructive) { model.remove(h.id) } }
