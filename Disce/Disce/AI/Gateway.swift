@@ -13,7 +13,8 @@ import Foundation
 ///   under it says so. Once a zero-retention account is configured, that check applies and the choice is ignored.
 /// - **Only stateless calls, to three allowed endpoints.** Listing Anthropic's models (the account check), and
 ///   sending one message to Anthropic or OpenRouter. No uploaded files, saved conversations, stored responses or
-///   batch jobs, and no cookies or cache on this Mac.
+///   batch jobs, and no cookies or cache on this Mac. The provider may hold Disce's own instructions in memory for up
+///   to about an hour between figures (`reused`), which zero retention allows; never the book's words.
 /// - **The least text.** One section or passage per request, never the whole book.
 /// - **Fixed forms.** Every job gives the API a JSON schema its reply must follow (structured output; these models
 ///   don't allow forcing a tool call), and the caller checks what comes back.
@@ -85,10 +86,13 @@ actor Gateway {
     /// back to be fixed. `tokens` raises the reply's length for a form that holds a lot, such as a figure's script.
     /// `effort` is how hard the provider's own model thinks, when its default takes longer than the job is worth; one he
     /// chose himself may not take the setting, and OpenRouter would refuse the request.
+    /// `reused` says the same long `system` is likely to be sent again, such as the figure skill: Claude then keeps it,
+    /// and using it again costs a twentieth or a tenth of its price. It matches the text exactly, so a changed `system`
+    /// is never answered from an old copy.
     /// `images`, PNGs, go before the text: pictures of a figure, for the look-back and the figure eval's judge.
     /// `cancelled` is asked just before the book's text goes out: work for a window that has closed by then sends nothing.
-    func fill(_ form: Form, tier: Tier, system: String, text: String, own: String = "", tokens: Int? = nil, effort: String? = nil, images: [Data] = [],
-              cancelled: @escaping @Sendable () -> Bool = { false }) async throws -> Data {
+    func fill(_ form: Form, tier: Tier, system: String, text: String, own: String = "", tokens: Int? = nil, effort: String? = nil, reused: Bool = false,
+              images: [Data] = [], cancelled: @escaping @Sendable () -> Bool = { false }) async throws -> Data {
         // The limit is on the book's text. The system is Disce's own fixed instructions, which for a figure carry the
         // whole figure skill, and `own` isn't the book's: a figure's script sent back with a long section would
         // otherwise go over it.
@@ -107,13 +111,20 @@ actor Gateway {
         // before labelling what he showed.
         let reply: String?
         let used: Spend
+        // Only Claude is asked to keep them: the other makers' models mostly do so unasked, on terms of their own.
+        let keep = reused && (config.provider == .anthropic || model.hasPrefix("anthropic/"))
+        // Work run ahead comes as he reads, often more than five minutes apart, so it's kept an hour from each use: twice
+        // the price to store, paid back by the third request. What he asks for comes singly or close together, and is
+        // kept five minutes, for a quarter more.
+        let kept = tier == .ahead ? ["type": "ephemeral", "ttl": "1h"] : ["type": "ephemeral"]
+        let rules: Any = keep ? [["type": "text", "text": system, "cache_control": kept] as [String: Any]] : system
         switch config.provider {
         case .anthropic:
             let pictures: [[String: Any]] = images.map {
                 ["type": "image", "source": ["type": "base64", "media_type": "image/png", "data": $0.base64EncodedString()]]
             }
             let head: [String: Any] = [
-                "model": model, "max_tokens": most, "system": system,
+                "model": model, "max_tokens": most, "system": rules,
                 "messages": [["role": "user", "content": images.isEmpty ? words as Any : (pictures + [["type": "text", "text": words]]) as Any]],
             ]
             let body = try JSONSerialization.data(withJSONObject: head).dropLast()
@@ -129,13 +140,15 @@ actor Gateway {
             }
             var head: [String: Any] = [
                 "model": model, "max_tokens": most,
-                "messages": [["role": "system", "content": system],
+                "messages": [["role": "system", "content": rules],
                              ["role": "user", "content": images.isEmpty ? words as Any : (pictures + [["type": "text", "text": words]]) as Any]],
                 // Only endpoints that keep nothing, and only ones that hold the reply to the form.
                 "provider": ["zdr": true, "require_parameters": true],
                 // The reply says what the request cost, which Settings adds up.
                 "usage": ["include": true],
             ]
+            // Claude has several hosts there, each with its own memory. One name for these requests keeps them on one host.
+            if keep { head["session_id"] = "disce-\(form.name)" }
             // Its thinking counts against the reply's tokens: a model left to think at length, such as Gemini 4 Neon,
             // cuts its grades off before the tutor speaks.
             if tier == .live && config.thinkBriefly { head["reasoning"] = ["effort": "low"] }

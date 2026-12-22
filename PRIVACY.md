@@ -9,6 +9,9 @@ With an API key in Settings, Disce sends one section of the book at a time to An
 endpoint that keeps nothing, to write practice questions, answer Ask and write Show Me figures. Nothing is sent without
 a key.
 
+Between Show Me figures, Claude may keep Disce's own drawing instructions in memory for about an hour after each use, so they cost
+less to send again. They hold none of your book or your words.
+
 Disce counts each request's tokens and cost for the Usage page in Settings. The counts hold none of your book or your
 words, and stay on your Mac.
 

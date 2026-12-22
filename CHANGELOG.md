@@ -23,6 +23,9 @@ Unreleased to the version and date, and copy that section into the update's note
   values, instead of redrawing the figure; its question can't be answered by looking at the book's picture.
 - A figure you ask for with Show Me comes in about a minute, not three: the quick model draws it. Figures drawn ahead
   of your reading still come from the careful one.
+- With Claude, Show Me costs a little less when it draws several figures: Claude keeps Disce's drawing instructions, for an
+  hour while drawing ahead of you and five minutes for figures you ask for, instead of charging full price for them each
+  time. Usage counts the saving.
 - Show Me tries again by itself when the connection drops, and goes on when you come back to the book. Before, one
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 

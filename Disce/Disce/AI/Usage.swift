@@ -3,7 +3,7 @@ import SwiftUI
 /// What requests to a model took, as the provider's replies counted it.
 nonisolated struct Spend: Codable, Equatable, Sendable {
     var requests = 0
-    /// Tokens sent: Disce's instructions, the book's text and any picture.
+    /// Tokens sent: Disce's instructions, the book's text and any picture, and any the provider kept from last time.
     var sent = 0
     /// Tokens received, the model's thinking among them.
     var received = 0
@@ -20,12 +20,18 @@ nonisolated struct Spend: Codable, Equatable, Sendable {
     /// Its replies count tokens and give no price.
     private static let prices = ["claude-sonnet-5-5": (sent: 2.0, received: 10.0), "claude-opus-5-5": (sent: 4.0, received: 20.0)]
 
-    /// One request, from the `usage` in Anthropic's reply.
+    /// One request, from the `usage` in Anthropic's reply. `input_tokens` leaves out instructions kept between requests:
+    /// storing them costs 1.25 times the price of sending them for five minutes and twice for an hour, and using them
+    /// again 0.05 times, for these two models.
     static func anthropic(_ usage: [String: Any]?, model: String) -> Spend {
-        let sent = usage?["input_tokens"] as? Int ?? 0, received = usage?["output_tokens"] as? Int ?? 0
+        func count(_ key: String) -> Int { usage?[key] as? Int ?? 0 }
+        let fresh = count("input_tokens"), stored = count("cache_creation_input_tokens"), again = count("cache_read_input_tokens")
+        let hour = (usage?["cache_creation"] as? [String: Any])?["ephemeral_1h_input_tokens"] as? Int ?? 0
+        let sent = fresh + stored + again, received = count("output_tokens")
         guard usage != nil, let p = prices[model] else { return Spend(requests: 1, sent: sent, received: received) }
         return Spend(requests: 1, sent: sent, received: received,
-                     cost: (Double(sent) * p.sent + Double(received) * p.received) / 1_000_000, priced: 1)
+                     cost: ((Double(fresh) + 1.25 * Double(stored - hour) + 2 * Double(hour) + 0.05 * Double(again)) * p.sent + Double(received) * p.received) / 1_000_000,
+                     priced: 1)
     }
 
     /// One request, from the `usage` in OpenRouter's reply, which says what it charged.

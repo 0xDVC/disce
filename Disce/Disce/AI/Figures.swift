@@ -864,7 +864,7 @@ actor FigureWriter {
         let text = Self.brief(p, in: chunk, level: level) + (picture == nil ? "" : "\n\n" + Gateway.pictureRules)
         let images = picture.map { [$0] } ?? []
         struct Filled: Decodable { let title: String; let quote: String; let script: String }
-        var data = try await gateway.fill(Gateway.figureForm, tier: live ? .live : .ahead, system: FigureKit.writeRules, text: text, tokens: Self.tokens, effort: live ? "medium" : nil, images: images,
+        var data = try await gateway.fill(Gateway.figureForm, tier: live ? .live : .ahead, system: FigureKit.writeRules, text: text, tokens: Self.tokens, effort: live ? "medium" : nil, reused: true, images: images,
                                           cancelled: { reader.isClosed })
         guard var f = try? JSONDecoder().decode(Filled.self, from: data) else { return (nil, ["The reply wasn't a figure."]) }
         var problems = await FigureCheck.problems(f.script)
@@ -886,7 +886,7 @@ actor FigureWriter {
 
                 Write the figure again with each of these fixed, keeping what works.
                 """
-            data = try await gateway.fill(Gateway.figureForm, tier: live ? .live : .ahead, system: FigureKit.writeRules, text: text, own: fix, tokens: Self.tokens, effort: live ? "medium" : nil, images: images,
+            data = try await gateway.fill(Gateway.figureForm, tier: live ? .live : .ahead, system: FigureKit.writeRules, text: text, own: fix, tokens: Self.tokens, effort: live ? "medium" : nil, reused: true, images: images,
                                           cancelled: { reader.isClosed })
             guard let again = try? JSONDecoder().decode(Filled.self, from: data) else { return (nil, problems) }
             f = again
@@ -934,7 +934,7 @@ actor FigureWriter {
             """
         struct Looked: Decodable { let mismatches: [String]; let script: String }
         guard let data = try? await gateway.fill(Gateway.lookForm, tier: .ahead, system: FigureKit.writeRules, text: Self.brief(p, in: chunk, level: level),
-                                                  own: own, tokens: Self.tokens, images: shots.pictures),
+                                                  own: own, tokens: Self.tokens, reused: true, images: shots.pictures),
               let looked = try? JSONDecoder().decode(Looked.self, from: data)
         else { return (show, []) }
         guard !looked.mismatches.isEmpty, !looked.script.isEmpty, await FigureCheck.problems(looked.script).isEmpty else { return (show, looked.mismatches) }

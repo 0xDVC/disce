@@ -75,6 +75,47 @@ struct GatewayTests {
         #expect(all.map(\.spend.priced) == [1, 1, 1, 0])
     }
 
+    /// Claude keeps the figure skill between figures only when it's marked, and only Disce's own words are: the book's
+    /// go unmarked. A model from another maker gets the plain request it always had.
+    @Test func `long instructions sent again are marked for Claude to keep, and the book's words never are`() async throws {
+        func sent(_ config: ModelConfig, reused: Bool, _ tier: Gateway.Tier = .live) async throws -> [String: Any] {
+            let f = Fake(org: "org-zdr")
+            _ = try? await Gateway(config: config, transport: f).fill(Gateway.figureForm, tier: tier, system: "Rules.", text: passage, reused: reused)
+            return try json(#require(await f.lastBody))
+        }
+        func router(_ model: String) -> ModelConfig { ModelConfig(key: "sk-or", zeroRetentionOrg: nil, provider: .openRouter, quick: model) }
+        func isKept(_ rules: Any?, _ how: [String: String] = ["type": "ephemeral"]) -> Bool {
+            let block = (rules as? [[String: Any]])?.first
+            return block?["text"] as? String == "Rules." && (block?["cache_control"] as? [String: String]) == how
+        }
+        let direct = try await sent(confirmed, reused: true)
+        #expect(isKept(direct["system"]))
+        #expect((direct["messages"] as? [[String: Any]])?.first?["content"] as? String == passage)
+        // Drawn ahead, figures come further apart than five minutes.
+        #expect(isKept(try await sent(confirmed, reused: true, .ahead)["system"], ["type": "ephemeral", "ttl": "1h"]))
+        #expect(try await sent(confirmed, reused: false)["system"] as? String == "Rules.")
+
+        let claude = try await sent(router("anthropic/claude-sonnet-5.5"), reused: true)
+        let messages = try #require(claude["messages"] as? [[String: Any]])
+        #expect(isKept(messages[0]["content"]) && messages[1]["content"] as? String == passage)
+        #expect(claude["session_id"] != nil)
+        let other = try await sent(router("maker/model"), reused: true)
+        #expect((other["messages"] as? [[String: Any]])?.first?["content"] as? String == "Rules." && other["session_id"] == nil)
+    }
+
+    /// Anthropic counts kept instructions apart from the rest, each at its own price.
+    @Test func `instructions kept between requests are counted, at what storing and using them costs`() {
+        let first = Spend.anthropic(["input_tokens": 1_000, "cache_creation_input_tokens": 10_000, "output_tokens": 100], model: "claude-opus-5-5")
+        let next = Spend.anthropic(["input_tokens": 1_000, "cache_read_input_tokens": 10_000, "output_tokens": 100], model: "claude-opus-5-5")
+        let hour = Spend.anthropic(["input_tokens": 1_000, "cache_creation_input_tokens": 10_000, "output_tokens": 100,
+                                    "cache_creation": ["ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 10_000]], model: "claude-opus-5-5")
+        // Stored for an hour, $8 a million.
+        #expect(hour.sent == 11_000 && abs(hour.cost - 0.086) < 1e-9)
+        #expect(first.sent == 11_000 && next.sent == 11_000)
+        // At $4 a million sent, $5 stored, $0.20 used again and $20 received.
+        #expect(abs(first.cost - 0.056) < 1e-9 && abs(next.cost - 0.008) < 1e-9)
+    }
+
     @MainActor @Test func `usage is kept by day, and a span counts today and the days before it`() throws {
         let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
         defer { try? FileManager.default.removeItem(at: file) }
