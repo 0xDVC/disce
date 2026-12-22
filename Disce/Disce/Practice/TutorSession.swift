@@ -34,6 +34,8 @@ import SwiftUI
         var among: [String]
         /// At rung 3 and up, the case asks whether what happened would still happen had one thing been different.
         var whatIf = false
+        /// What he asked, said and noted in the chapter, when he asked to go over it: the case aims at his doubts.
+        var his = ""
     }
 
     /// One thing the session did, kept for the eval's scorecard. The app doesn't read it.
@@ -116,7 +118,7 @@ import SwiftUI
             // What-ifs take turns: one whose change would undo what happened, then one whose change wouldn't.
             let q = await self.gateway.newCase(concept: self.card.concept ?? self.card.cue, passage: self.card.answer, world: world,
                                                before: c.before, among: c.among,
-                                               whatIf: c.whatIf ? (c.before.count.isMultiple(of: 2) ? .undoes : .keeps) : nil)
+                                               whatIf: c.whatIf ? (c.before.count.isMultiple(of: 2) ? .undoes : .keeps) : nil, his: c.his)
             guard !self.ended else { return }
             withAnimation(.easeOut(duration: 0.2)) {
                 self.novel = q

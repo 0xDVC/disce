@@ -453,4 +453,13 @@ struct PracticeLogTests {
             #expect(EventLog.Rereads(log, book: "b", pdf: false).due(nil) == whole)
         }
     }
+
+    @Test func `going over a chapter asks what was never asked first, then what was answered longest ago, from that chapter only`() {
+        let chunk = Chunk(key: "2:0", section: "Inference", passages: [Passage(spine: 2, start: 0, text: String(repeating: "x", count: 500), chapter: "", chapterKey: 1, page: nil)])
+        let cards = [card("old", 2), card("new1", 2), card("older", 2), card("new2", 2), card("elsewhere", 3)]
+        let got = Practice.drilled(cards, in: [chunk], last: ["old": t0, "older": t0 - day])
+        #expect(got.map(\.id) == ["new1", "new2", "older", "old"])
+        let many = (0..<9).map { card("n\($0)", 2) }
+        #expect(Practice.drilled(many, in: [chunk], last: [:]).count == Practice.Drill.most)
+    }
 }

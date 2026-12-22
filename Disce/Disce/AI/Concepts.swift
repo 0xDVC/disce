@@ -108,8 +108,11 @@ actor ConceptWriter {
 
     /// Writes the chunks that aren't saved yet, in the order given. Stops at the first refusal or failed request,
     /// since the next would fail the same way; a reply whose concepts all fail the checks is saved empty.
-    func prepare(book: String, chunks: @Sendable () -> [Chunk]) async {
-        guard !running.contains(book) else { return }
+    /// Returns why it stopped, when a request failed. `waiting` when he is waiting for these: a run already going for
+    /// the book finishes first, where otherwise it stands in for this one.
+    @discardableResult func prepare(book: String, waiting: Bool = false, chunks: @Sendable () -> [Chunk]) async -> String? {
+        while waiting, running.contains(book), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+        guard !running.contains(book) else { return nil }
         running.insert(book)
         defer { running.remove(book) }
         // Text another cut of the book already has concepts in (older PDF sections were cut at page breaks) isn't
@@ -120,12 +123,14 @@ actor ConceptWriter {
             // Ideas already found earlier in the same section, so a long section isn't asked about the same idea twice.
             let known = Self.load(folder, book: book).filter { $0.value.concepts.first?.section == chunk.section }
                 .values.flatMap(\.concepts).map(\.name)
-            guard let concepts = try? await write(chunk, known: known) else { return }
+            let concepts: [Concept]
+            do { concepts = try await write(chunk, known: known) } catch { return Gateway.reason(error) }
             var saved = Self.load(folder, book: book)
             saved[chunk.key] = Saved(concepts: concepts, model: await gateway.config.careful, retention: await gateway.config.retention)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try? JSONEncoder().encode(saved).write(to: Self.file(folder, book: book), options: .atomic)
         }
+        return nil
     }
 
     private func write(_ chunk: Chunk, known: [String]) async throws -> [Concept] {

@@ -1666,8 +1666,41 @@ final class ReaderModel {
     /// The day's practice, over this book's own window. It opens on a chapter's check when one is due.
     private(set) var practicing = false
 
-    func startPractice() {
+    /// The chapter or section practice was asked to go over; nil for the day's practice.
+    private(set) var drill: Practice.Drill?
+
+    /// Practice on one contents entry, now, whatever the day's allowance.
+    func practise(entry id: Int) {
+        guard !practicing, let d = drill(for: id) else { return }
+        startPractice(d)
+    }
+
+    /// The chapter he is in, else the section.
+    var chapterEntry: Int? {
+        guard let i = currentEntry.flatMap({ id in contents.firstIndex { $0.id == id } }) else { return nil }
+        return contents[chapter(at: i)?.start ?? i].id
+    }
+
+    func drill(for id: Int) -> Practice.Drill? {
+        guard let i = contents.firstIndex(where: { $0.id == id }), let sections = sections(of: id) else { return nil }
+        let j = contents[(i + 1)...].firstIndex { $0.depth <= contents[i].depth }
+        let last = j.map { max(contents[i].spine, contents[$0].spine) } ?? Int.max
+        // What he asked, said and noted there: questions put to him now go for what he was unsure of.
+        var his: [String] = []
+        for h in marks where h.spine >= contents[i].spine && h.spine <= last {
+            let words = squash(h.text).prefix(160)
+            if h.meaning == .question { his.append("Marked as a question: \(words)") }
+            for t in talks[h.id] ?? [] where [.question, .check].contains(t.depth) && !t.failed {
+                his.append("\(t.depth == .check ? "Said he understood" : "Asked"), about \u{201C}\(words)\u{201D}: \(squash(t.question).prefix(300))")
+            }
+            if !h.note.isEmpty { his.append("Noted on \u{201C}\(words)\u{201D}: \(squash(h.note).prefix(300))") }
+        }
+        return Practice.Drill(entry: id, title: contents[i].title, his: String(his.joined(separator: "\n").suffix(2_500)), chunks: sections)
+    }
+
+    func startPractice(_ drill: Practice.Drill? = nil) {
         guard !practicing else { return }
+        self.drill = drill
         // The reading so far goes in the log; the clock waits until the page is back.
         if let s = clock.stop(.now) { logSpell(s) }
         invite = nil

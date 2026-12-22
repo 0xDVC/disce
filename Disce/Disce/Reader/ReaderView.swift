@@ -219,6 +219,7 @@ struct SidebarView: View {
                                 .tag(Item.entry(e.id))
                                 .id(Item.entry(e.id))
                                 .contextMenu {
+                                    Button("Practise This \(e.number == nil ? "Section" : "Chapter")") { model.practise(entry: e.id) }
                                     // Not for a whole chapter: each figure costs, and it can have a dozen.
                                     if e.number == nil, e.depth > 0 || !e.hasChildren {
                                         Button("Show Me This Section") { model.showMe(entry: e.id) }

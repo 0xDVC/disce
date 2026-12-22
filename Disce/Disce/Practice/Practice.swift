@@ -31,7 +31,31 @@ final class Practice {
     let book: String?
     /// A stretch just read: the session is one question on it, not the day's cards.
     let focus: Stretch?
-    init(book: String? = nil, focus: Stretch? = nil) { self.book = book; self.focus = focus }
+    /// A chapter or section he asked to go over now, whatever the day's allowance.
+    let drill: Drill?
+    init(book: String? = nil, focus: Stretch? = nil, drill: Drill? = nil) { self.book = book; self.focus = focus; self.drill = drill }
+
+    nonisolated struct Drill: Sendable {
+        /// Its contents entry.
+        let entry: Int
+        let title: String
+        /// What he asked, said and noted there: what new cases aim at.
+        let his: String
+        let chunks: @Sendable () -> [Chunk]
+        /// Questions in one go. He can ask for more at the end.
+        static let most = 6
+    }
+
+    /// Why the chapter's questions couldn't be written, in a sentence.
+    private(set) var trouble: String?
+
+    /// The questions to ask when he goes over a chapter: ideas never asked first, in reading order, then those he
+    /// answered longest ago.
+    nonisolated static func drilled(_ cards: [Card], in chunks: [Chunk], last: [String: Date]) -> [Card] {
+        let inside = cards.filter { c in chunks.contains { $0.holds(spine: c.spine, offset: c.offset) } }
+        let fresh = inside.filter { last[$0.id] == nil }
+        return Array((fresh + inside.filter { last[$0.id] != nil }.sorted { last[$0.id]! < last[$1.id]! }).prefix(Drill.most))
+    }
 
     /// A stretch of one book he has just read, from where the last check left off to his place now.
     nonisolated struct Stretch: Equatable, Sendable {
@@ -115,14 +139,26 @@ final class Practice {
         let jobs = library.books.map { ($0, library.fileURL($0)) }
         let marks = library.root.appending(path: "Marks")
         let concepts = ConceptWriter.shared.folder
+        // A chapter he asks to go over gets its questions now, whether or not they are written as he reads. Only for
+        // the sections he has passed over: the rest would be paid for and never asked.
+        var chapter: [Chunk] = []
+        if let drill, let book {
+            let passed = Reading(log.reads(book: book), pdf: library.record(book)?.kind == .pdf, paced: false)
+            let sections = await Task.detached(priority: .userInitiated) { drill.chunks() }.value
+                .filter { c in c.passages.contains { passed.has(Position(spine: $0.spine, offset: $0.start)) } }
+            chapter = sections
+            trouble = await ConceptWriter.shared.prepare(book: book, waiting: true) { sections }
+        }
         let all = await Task.detached(priority: .userInitiated) { Self.cards(jobs, marks: marks, concepts: concepts) }.value
         // Practice follows reading: only what he has read comes up. A passage he marked or asked about, he was on.
         let spells = Dictionary(uniqueKeysWithValues: library.books.map { ($0.id, log.reads(book: $0.id)) })
         let pdfs = Set(library.books.filter { $0.kind == .pdf }.map(\.id))
         let read = Dictionary(uniqueKeysWithValues: spells.map { ($0.key, Reading($0.value, pdf: pdfs.contains($0.key))) })
+        let asked = chapter
         cards = all.filter { c in
             if case .highlight = c.source { return true }
             return read[c.book]?.has(c.position) ?? false
+                || c.book == book && asked.contains { $0.holds(spine: c.spine, offset: c.offset) }
         }
         // Questions on pages he went through faster than anyone reads: not asked, since there is nothing to recall
         // and a blank answer then teaches little, and the session's end says they wait for the reading.
@@ -165,7 +201,9 @@ final class Practice {
             let open = cards.filter { $0.book == b.id && !held.contains($0.id) && !retests.contains($0.id) }
             pool += Deck.nearest(open, to: b.position ?? Position(spine: 0, offset: 0))
         }
-        if let focus, case let back = retesting.filter({ focus.contains($0.position) }), !back.isEmpty {
+        if drill != nil {
+            queue = Self.drilled(cards.filter { $0.book == book }, in: chapter, last: memories.mapValues(\.last))
+        } else if let focus, case let back = retesting.filter({ focus.contains($0.position) }), !back.isEmpty {
             // Read again: every question he missed there, before anything else.
             queue = back
         } else if let focus {
@@ -333,9 +371,11 @@ final class Practice {
         // A what-if asks how the idea itself works, so it isn't set among the others: telling them apart is rung 3's.
         // Only cause and effect has a what-if: a definition or a convention stays with new cases.
         let r = rung(c), whatIf = r >= 3 && c.mechanism
-        let newCase = c.source == .concept && r >= 2
+        // Going over a chapter again, an idea asked before is asked through a new case too: the same question again
+        // would only test whether he remembers his answer.
+        let newCase = c.source == .concept && (r >= 2 || drill != nil && memories[c.id] != nil)
             ? TutorSession.NewCase(before: answers.filter { $0.card == c.id }.compactMap(\.asked),
-                                   among: whatIf ? [] : among(c).map { $0.concept ?? $0.cue }, whatIf: whatIf)
+                                   among: whatIf ? [] : among(c).map { $0.concept ?? $0.cue }, whatIf: whatIf, his: drill?.his ?? "")
             : nil
         // Asked again after rereading, a miss gets the tutor: the passage alone didn't do it. Otherwise one card in
         // five, drawn now, skips it on a miss: what comes back of ideas tutored can only be told from what comes back

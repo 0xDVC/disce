@@ -477,6 +477,14 @@ extension Gateway {
             """
     }
 
+    /// When he asks to go over a chapter: what he was unsure of while reading is what the case should settle.
+    nonisolated static let hisRules = """
+        HIS OWN WORDS are what he asked, said and noted while reading. When one bears on this idea and shows a doubt or \
+        a mistake, choose the situation so that answering it puts that very point to work. Never mention that he \
+        asked, and never settle it for him. When none bears on this idea, leave them out. When the idea is about how \
+        much or how fast, small round numbers he can work out in his head are welcome.
+        """
+
     /// Which way a what-if's change goes, set by code: left to choose, the model changes what the idea depends on every
     /// time, so the answer is always no and the edge of the idea, what doesn't matter, is never asked.
     nonisolated enum WhatIf: Sendable { case undoes, keeps }
@@ -485,7 +493,7 @@ extension Gateway {
     /// the other ideas it is set among, for a mixed case; `whatIf` asks whether what happened would still happen had
     /// one thing been different.
     func newCase(concept: String, passage: String, world: String, before: [String], among: [String] = [],
-                 whatIf: WhatIf? = nil) async -> String? {
+                 whatIf: WhatIf? = nil, his: String = "") async -> String? {
         let had = before.isEmpty ? "" : "\n\nCases he has had already; write a different one:\n" + before.map { "- \($0)" }.joined(separator: "\n")
         let others = among.isEmpty ? "" : "\n\nOTHER IDEAS he has learned:\n" + among.map { "- \($0)" }.joined(separator: "\n")
         let text = """
@@ -493,9 +501,10 @@ extension Gateway {
             Concept: \(concept)
 
             Passage from the book:
-            \(passage)\(others)\(had)
+            \(passage)\(others)\(had)\(his.isEmpty ? "" : "\n\nHIS OWN WORDS while reading the chapter:\n" + his)
             """
         let rules = Self.caseRules + (among.isEmpty ? "" : "\n" + Self.mixedRules) + (whatIf.map { "\n" + Self.whatIfRules($0) } ?? "")
+            + (his.isEmpty ? "" : "\n" + Self.hisRules)
         for _ in 0..<2 {
             guard let data = try? await fill(Self.turnForm, tier: .live, system: rules, text: text) else { return nil }
             if let q = Grounding.newCase(data, concept: concept, passage: passage, before: before, among: among,

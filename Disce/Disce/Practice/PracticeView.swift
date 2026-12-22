@@ -25,9 +25,9 @@ struct PracticeSpace: View {
 
     init(model: ReaderModel) {
         self.model = model
-        _practice = State(initialValue: Practice(book: model.record.id, focus: model.focus))
+        _practice = State(initialValue: Practice(book: model.record.id, focus: model.focus, drill: model.drill))
         // A section's one question comes on its own; the chapter's check waits for the chapter's end.
-        _chapter = State(initialValue: model.focus == nil ? model.dueCheck() : nil)
+        _chapter = State(initialValue: model.focus == nil && model.drill == nil ? model.dueCheck() : nil)
     }
 
     var body: some View {
@@ -51,7 +51,13 @@ struct PracticeSpace: View {
             VStack(spacing: 0) {
                 Group {
                     if !practice.loaded {
-                        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                        VStack(spacing: 12) {
+                            ProgressView()
+                            if let d = practice.drill {
+                                Text("Getting questions on \u{201C}\(d.title)\u{201D} ready").font(.system(size: 13)).foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else if let sent = practice.sentBack {
                         ReadAgainStep(sent: sent, go: go)
                             .transition(.asymmetric(
@@ -128,7 +134,7 @@ struct PracticeSpace: View {
     /// Where he is in the session, quiet in the band the window's title would use.
     private var title: some View {
         HStack(spacing: 4) {
-            Text("Practice").foregroundStyle(.secondary).padding(.trailing, 4)
+            Text(practice.drill?.title ?? "Practice").foregroundStyle(.secondary).padding(.trailing, 4)
             if !practice.queue.isEmpty, practice.sentBack == nil {
                 // Only the numbers roll; "of" stays put.
                 Text("\(practice.done + 1)").contentTransition(.numericText(value: Double(practice.done)))
@@ -178,6 +184,11 @@ struct PracticeSpace: View {
                             .buttonStyle(.glassProminent).tint(.coralFill)
                             .keyboardShortcut(.return, modifiers: .command)
                     } else {
+                        if practice.loaded, practice.trouble == nil, let id = practice.drill?.entry ?? model.chapterEntry {
+                            Button { more(id) } label: { Text("Ask Me More").frame(minWidth: 72) }
+                                .buttonStyle(.glass)
+                                .help("More questions on this chapter, now")
+                        }
                         Button(action: leave) { Text("Back to the Book").frame(minWidth: 120).foregroundStyle(.white) }
                             .buttonStyle(.glassProminent).tint(.coralFill)
                             .keyboardShortcut(.return, modifiers: .command)
@@ -303,6 +314,22 @@ struct PracticeSpace: View {
         started = .now
         // Focus the next card's field once it is on screen; set in the same update, the old field takes it with it.
         Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }
+    }
+
+    /// The day's practice is done and he wants more: the chapter he is in, now.
+    private func more(_ entry: Int) {
+        guard let d = model.drill(for: entry) else { return }
+        session = nil
+        answer = ""
+        withAnimation(.easeOut(duration: 0.2)) { practice = Practice(book: model.record.id, drill: d) }
+        let p = practice
+        Task {
+            await p.reload()
+            session = p.queue.first.map(p.tutor)
+            started = .now
+            try? await Task.sleep(for: .milliseconds(170))
+            typing = true
+        }
     }
 
     private func nudge() {
@@ -512,6 +539,11 @@ private struct KeptView: View {
     }
 
     private var line: String {
+        // A chapter he asked to go over with nothing to ask: say why, not when the next card is due.
+        if let t = practice.trouble { return "Disce couldn\u{2019}t write more questions. \(t)" }
+        if let d = practice.drill, practice.done == 0 {
+            return "There are no questions on \u{201C}\(d.title)\u{201D} yet. Practice asks only about what you\u{2019}ve read."
+        }
         guard practice.cards.contains(where: { $0.book == model.record.id }) else {
             return skimmed.isEmpty ? "Practice asks only about what you\u{2019}ve read. Read on, and the ideas you pass come here to think through." : skimmed
         }
