@@ -13,6 +13,8 @@ struct ReaderScriptTests {
         private(set) var selected: [Double]?
         private(set) var page: Int?
         private(set) var pages: Int?
+        private(set) var figure: [String: Any]?
+        private(set) var lost: [String] = []
         private var ready: CheckedContinuation<Void, Never>?
 
         init(_ html: String, size: CGSize) async {
@@ -38,6 +40,8 @@ struct ReaderScriptTests {
             case "ready": ready?.resume(); ready = nil
             case "place": place = body["offset"] as? Int; end = body["end"] as? Int; page = body["page"] as? Int; pages = body["pages"] as? Int
             case "select": selected = (body["rect"] as? [NSNumber])?.map(\.doubleValue)
+            case "figureContext": figure = body
+            case "anchors": lost += body["lost"] as? [String] ?? []
             default: break
             }
         }
@@ -142,5 +146,47 @@ struct ReaderScriptTests {
             if i > 0 { #expect(saved == place) }
             place = saved
         }
+    }
+
+    static let pixel = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+
+    /// Every picture in a book has a figure's menu. Its caption is what a highlight of it lies on, whatever the book
+    /// sets the caption in; with none, the figure's own place is, and a paragraph about a figure is no caption.
+    @Test(arguments: [
+        ("<figure><img/><figcaption>The cache</figcaption></figure>", "The cache"),
+        ("<div><img/></div><h6>Figure 2.1 The cache</h6>", "Figure 2.1 The cache"),
+        ("<p><a href='#x'><img/></a></p><p>Figure 2. The cache</p>", "Figure 2. The cache"),
+        ("<p><img/></p><p>Figure 2.1 shows the cache.</p>", nil),
+        ("<p><img/></p><p>The next paragraph.</p>", nil),
+    ] as [(String, String?)]) func aRightClickOnAnyPictureFindsItsCaptionOrItsPlace(figure: String, caption: String?) async throws {
+        let html = figure.replacingOccurrences(of: "<img/>", with: "<img src='\(Self.pixel)' width='200' height='100'/>")
+        let page = await Page("<html><body><p>Before.</p>\(html)</body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        await page.js("document.images[0].dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}))")
+        try await Task.sleep(for: .milliseconds(200))
+        let found = try #require(page.figure), start = try #require(found["start"] as? Int), end = try #require(found["end"] as? Int)
+        #expect(found["text"] as? String == caption)
+        #expect(end - start == caption?.count ?? 0)
+        #expect(start >= "Before.".count)
+    }
+
+    /// A figure highlighted itself is framed when the book opens again, and one whose picture is gone is reported.
+    @Test func aHighlightedFigureIsFoundByItsPicture() async throws {
+        let page = await Page("<html><body><p>Before.</p><p><img width='200' height='100'/></p></body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("document.images[0].src = 'https://book.example/images/a%20b.png'")
+        let mark = { (id: String, path: String) in "{id: '\(id)', start: 7, end: 7, color: 'key', text: 'Figure', prefix: '', suffix: '', note: false, figure: '\(path)'}" }
+        await page.js("""
+            disce.start({settings: \(Self.settings), anchors: [], target: {kind: 'start'},
+                         highlights: [\(mark("here", "images/a b.png")), \(mark("gone", "images/c.png"))]})
+            """)
+        try await Task.sleep(for: .milliseconds(300))
+        let framed = try await page.web.evaluateJavaScript("""
+            (() => { const i = document.images[0].getBoundingClientRect(), b = [...document.querySelectorAll('.disce-frame')].map(x => x.getBoundingClientRect());
+              return b.length === 1 && ['left', 'top', 'right', 'bottom'].every(k => Math.abs(b[0][k] - i[k]) < 1); })()
+            """) as? Bool
+        #expect(framed == true)
+        #expect(page.lost == ["gone"])
     }
 }

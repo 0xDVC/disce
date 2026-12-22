@@ -58,7 +58,8 @@ nonisolated enum Deck {
                  cue: "\u{201C}\(b.text)\u{201D}", prompt: Self.why,
                  answer: b.text, lead: b.lead, note: nil, spine: b.spine, offset: b.offset)
         }
-        let fromMarks = highlights.map { h in
+        // A figure with no caption has no words to ask about.
+        let fromMarks = highlights.filter { !$0.wordless }.map { h in
             let words = h.text.trimmingCharacters(in: .whitespacesAndNewlines)
             let note = h.note.trimmingCharacters(in: .whitespacesAndNewlines)
             let cue = "\u{201C}\(Self.unquoted(words))\u{201D}"

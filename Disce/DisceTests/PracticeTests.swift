@@ -131,6 +131,14 @@ struct PracticeTests {
         #expect(c.prompt == Deck.why)
     }
 
+    @Test func `a figure highlighted itself makes no card, and joins no highlight but its own`() {
+        let words = Highlight(spine: 0, start: 5, end: 20, text: "words round it", meaning: .key)
+        let a = Highlight(spine: 0, start: 10, end: 10, text: "Figure", meaning: .question, figure: "a.png")
+        let b = Highlight(spine: 0, start: 10, end: 10, text: "Figure", meaning: .question, figure: "b.png")
+        #expect(Deck.cards(book: "b", boxes: [], highlights: [words, a]) { _ in "" }.map(\.answer) == ["words round it"])
+        #expect(ReaderModel.overlap(a, a) && !ReaderModel.overlap(a, b) && !ReaderModel.overlap(a, words))
+    }
+
     @Test func `words cut from a quotation are quoted once, and a whole quotation keeps its marks`() {
         func cue(_ text: String) -> String {
             Deck.cards(book: "b", boxes: [], highlights: [Highlight(spine: 0, start: 0, end: 1, text: text, meaning: .key)]) { _ in "" }[0].cue

@@ -68,6 +68,7 @@ function sheet() {
   .disce-bands,.disce-notes{position:absolute!important;left:0;top:0;width:0;height:0;margin:0;padding:0;pointer-events:none}
   .disce-bands{z-index:-1}
   .disce-bands>div{position:absolute!important;margin:0;padding:0;border-radius:3px}
+  .disce-frame{position:absolute!important;box-sizing:border-box;margin:0;padding:0;border:3px solid;border-radius:4px}
   ::highlight(hl-key){background-color:${S.marks.key}}
   ::highlight(hl-question){background-color:${S.marks.question}}
   ::highlight(hl-example){background-color:${S.marks.example}}
@@ -214,6 +215,9 @@ function go(t) {
   if (t.kind === 'end') { if (paged()) { page = pages - 1; show(false); } else scrollPage(document.body.scrollHeight); }
   else if (t.kind === 'start') { page = 0; show(false); scrollPage(0); }
   else {
+    // A figure highlighted itself has no words to go to: the picture is where it is.
+    const pic = t.kind === 'anchor' && marked.find(m => m.id === t.value && m.img);
+    if (pic) { goRect(pic.img.getBoundingClientRect()); aim = -1; return; }
     const o = resolve(t); goOffset(o); aim = o;
     // Headings from the contents, and bookmarks (a spot with no length); not highlights, which open their card.
     const s = t.kind === 'anchor' && spots.get(t.value);
@@ -349,9 +353,18 @@ function onFill(el, seen) {
 function rangeFor(a, b) { const p = nodeAt(a), q = nodeEnd(b); if (!p || !q) return null; const r = document.createRange(); r.setStart(p[0], p[1]); r.setEnd(q[0], q[1]); return r; }
 function setHighlights(list) {
   hlRanges = []; marked = [];
-  anchor(list, fullText());
-  const pages = [];
+  anchor(list.filter(h => !h.figure), fullText());
+  const pages = [], gone = [];
   for (const h of list) {
+    // A figure highlighted itself is found by its picture; of several the same, the nearest to where it was.
+    if (h.figure) {
+      const img = [...document.images].filter(i => pathOf(i) === h.figure).map(i => [Math.abs(textAfter(i) - h.start), i])
+        .sort((a, b) => a[0] - b[0])[0]?.[1];
+      if (!img) { gone.push(h.id); continue; }
+      const r = document.createRange(); r.selectNode(img);
+      hlRanges.push([h.id, r]); marked.push({id: h.id, r, color: h.color, note: h.note, img});
+      continue;
+    }
     if (!spots.has(h.id)) continue;
     const [a, b] = spots.get(h.id), r = rangeFor(a, b); if (!r) continue;
     hlRanges.push([h.id, r]); marked.push({id: h.id, r, color: h.color, note: h.note});
@@ -360,6 +373,7 @@ function setHighlights(list) {
     if (label) pages.push([h.id, label]);
   }
   if (pages.length) post({type: 'pages', pages});
+  if (gone.length) post({type: 'anchors', fixes: [], lost: gone});
   drawBands();
 }
 /* A highlight's lines: the boxes of its words, text by text (so a picture inside it gets no band), joined into one
@@ -395,7 +409,16 @@ function drawBands() {
   const o = bands.getBoundingClientRect(), all = texts(), spacing = new Map(), fills = new Map();
   const x = 'http://www.w3.org/1999/xhtml';
   for (const m of marked) {
-    const {lines, head} = linesOf(m, all, spacing, fills);
+    // A picture is framed just inside its edges, over it: a band would lie hidden under it, and a frame outside it
+    // is cut off where the picture fills its column.
+    const q = m.img && m.img.getBoundingClientRect();
+    if (q) {
+      const d = document.createElementNS(x, 'div');
+      d.className = 'disce-frame';
+      d.style.cssText = `left:${q.left - o.left}px;top:${q.top - o.top}px;width:${q.width}px;height:${q.height}px;border-color:${S.marks[m.color]}`;
+      notes.appendChild(d);
+    }
+    const {lines, head} = q ? {lines: [], head: {left: q.left, top: q.top, height: 15}} : linesOf(m, all, spacing, fills);
     for (const ln of lines) {
       const d = document.createElementNS(x, 'div');
       d.style.cssText = `left:${ln.l - o.left - 1.5}px;top:${ln.t - ln.pad - o.top}px;width:${ln.r - ln.l + 3}px;`
@@ -409,7 +432,7 @@ function drawBands() {
       const cols = columns(), w = (innerWidth - (cols - 1) * GAP) / cols, pitch = w + GAP;
       right = Math.floor((head.left - o.left) / pitch) * pitch + w - STRIP;
     } else {
-      const n = m.r.startContainer, block = (n.nodeType === 1 ? n : n.parentElement).closest('p,li,dd,blockquote,div,section,body');
+      const n = m.img || m.r.startContainer, block = (n.nodeType === 1 ? n : n.parentElement).closest('p,li,dd,blockquote,div,section,body');
       right = block.getBoundingClientRect().right - o.left - parseFloat(getComputedStyle(block).paddingRight);
     }
     const top = head.top - o.top + (head.height - 15) / 2;
@@ -643,9 +666,12 @@ document.addEventListener('click', e => {
 function captionEl(img) {
   const f = img.closest('figure'), fc = f && f.querySelector('figcaption');
   if (fc) return fc;
+  // Some publishers caption a figure with a heading or a paragraph of no telling class, which its words tell:
+  // "Figure 2. The cache" or "Figure 2 The cache", but not a paragraph that begins "Figure 2 shows".
+  const named = /^\s*(?:Figure|FIGURE|Fig\.?|FIG\.?|Exhibit|Chart|Diagram)\s*[A-Z]?[\d.\-\u2013]*\d[a-z]?(?:[.:)](?!\d)|\s*$|\s+[^a-z\s])/;
   for (let n = img; n && n !== document.body; n = n.parentElement) {
     const s = n.nextElementSibling; if (!s) continue;
-    return /caption/i.test(s.className) ? s : null;
+    return /caption/i.test(s.className) || (named.test(s.textContent) && s.textContent.length < 1000) ? s : null;
   }
   return null;
 }
@@ -653,11 +679,26 @@ function captionOf(img) {
   const c = captionEl(img);
   return c ? c.textContent.replace(/\s+/g, ' ').trim() : (img.alt || '');
 }
+const pathOf = img => { try { return decodeURIComponent(new URL(img.src).pathname).slice(1); } catch { return ''; } };
+/* What a highlight of a figure lies on: its caption's words or, with none, its own place among the words. */
+function figureWords(img) {
+  const c = captionEl(img), full = fullText(), rect = box(img), alt = img.alt.trim();
+  if (c && c.textContent.trim()) {
+    const r = document.createRange(); r.selectNodeContents(c);
+    let start = offsetOf(r.startContainer, r.startOffset), end = offsetOf(r.endContainer, r.endOffset);
+    while (start < end && /\s/.test(full[start])) start++;
+    while (end > start && /\s/.test(full[end - 1])) end--;
+    if (end > start) return {src: img.src, rect, alt, start, end, text: full.slice(start, end).replace(/\s+/g, ' '), page: labelAt(start),
+      prefix: full.slice(Math.max(0, start - CTX), start), suffix: full.slice(end, end + CTX)};
+  }
+  const start = textAfter(img);
+  return {src: img.src, rect, alt, start, end: start, page: labelAt(start)};
+}
 const figureAt = el => { const img = el && el.closest && el.closest('img'); return img && !img.closest('a') ? img : null; };
 document.addEventListener('click', e => {
   const img = figureAt(e.target); if (!img || !getSelection().isCollapsed) return;
   e.preventDefault();
-  post({type: 'figure', src: img.src, caption: captionOf(img), rect: box(img)});
+  post({type: 'figure', caption: captionOf(img), ...figureWords(img)});
 }, true);
 
 /* Selection and taps on highlights go to Swift, which draws the capsule over the page. */
@@ -693,21 +734,9 @@ function sel(fromMouse) {
 /* A right click opens Disce's menu for the highlight or selection under it, and no menu anywhere else. */
 document.addEventListener('contextmenu', e => {
   e.preventDefault();
-  // A figure's menu: its caption's words are what a highlight of it lies on, since a picture has no words of its own.
-  const img = figureAt(e.target);
-  if (img) {
-    const c = captionEl(img), full = fullText();
-    let start = -1, end = -1, text = '';
-    if (c && c.textContent.trim()) {
-      const r = document.createRange(); r.selectNodeContents(c);
-      start = offsetOf(r.startContainer, r.startOffset); end = offsetOf(r.endContainer, r.endOffset);
-      while (start < end && /\s/.test(full[start])) start++;
-      while (end > start && /\s/.test(full[end - 1])) end--;
-      text = full.slice(start, end).replace(/\s+/g, ' ');
-    }
-    return post({type: 'figureContext', src: img.src, text, start, end, rect: box(img), x: e.clientX, y: e.clientY,
-                 prefix: start < 0 ? '' : full.slice(Math.max(0, start - CTX), start), suffix: end < 0 ? '' : full.slice(end, end + CTX)});
-  }
+  // A picture that is a link has a figure's menu too; only a click follows it.
+  const img = e.target.closest && e.target.closest('img');
+  if (img) return post({type: 'figureContext', ...figureWords(img), x: e.clientX, y: e.clientY});
   for (const [id, r] of hlRanges) for (const q of r.getClientRects())
     if (e.clientX >= q.left && e.clientX <= q.right && e.clientY >= q.top && e.clientY <= q.bottom)
       return post({type: 'context', id, rect: box(r, [e.clientX, e.clientY]), x: e.clientX, y: e.clientY});

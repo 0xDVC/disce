@@ -18,6 +18,7 @@ struct BookWebView: NSViewRepresentable {
         let hits = HitFrames()
         let layer = LayerHost(rootView: AnyView(PageLayer(model: model, hits: hits)))
         layer.hits = hits
+        layer.model = model
         web.floating = layer
         // The layer lies over the page in the page's own coordinates. A PDF runs up under the title bar, and the
         // title bar's safe area would push the layer's drawing down by its height while its hit areas stayed put.
@@ -137,6 +138,7 @@ struct PDFPageView: NSViewRepresentable {
         let hits = HitFrames()
         let layer = LayerHost(rootView: AnyView(PageLayer(model: model, hits: hits)))
         layer.hits = hits
+        layer.model = model
         // The layer lies over the page in the page's own coordinates. A PDF runs up under the title bar, and the
         // title bar's safe area would push the layer's drawing down by its height while its hit areas stayed put.
         layer.safeAreaRegions = []
@@ -238,6 +240,20 @@ func pageKeys(_ model: ReaderModel, in view: NSView) -> Any? {
 /// Hosts the floating layer; clicks outside the capsule and card fall through to the page.
 final class LayerHost: NSHostingView<AnyView> {
     var hits = HitFrames()
+    weak var model: ReaderModel?
+
+    // A figure opened large has the menu it has on the page. SwiftUI let the click through to the page under it.
+    override func rightMouseDown(with e: NSEvent) {
+        if !figureMenu(e) { super.rightMouseDown(with: e) }
+    }
+    override func mouseDown(with e: NSEvent) {
+        if !e.modifierFlags.contains(.control) || !figureMenu(e) { super.mouseDown(with: e) }
+    }
+    private func figureMenu(_ e: NSEvent) -> Bool {
+        guard let menu = model?.openFigureMenu else { return false }
+        NSMenu.popUpContextMenu(menu, with: e, for: self)
+        return true
+    }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         var p = convert(point, from: superview)
@@ -703,7 +719,8 @@ final class PagedPDFView: PDFView {
         guard let model else { return nil }
         let p = convert(event.locationInWindow, from: nil)
         if let (id, r) = model.pdfMark(at: p) { return model.contextMenu(mark: id, at: r) }
-        if currentSelection == nil, let menu = model.pdfFigureMenu(at: p) { return menu }
+        // Words selected elsewhere don't matter to a figure under the pointer; words selected in it do.
+        if !model.pdfSelected(at: p), let menu = model.pdfFigureMenu(at: p) { return menu }
         if currentSelection == nil, model.pdfSelectListing(at: p) { return model.contextMenu(mark: nil, at: model.selection?.rect) }
         return model.contextMenu(mark: nil, at: nil)
     }
@@ -789,13 +806,14 @@ nonisolated final class ThemedPage: PDFPage {
 /// view lays a highlight on itself, a square multiplied over the words even on a dark page, without asking this
 /// class, so it isn't shown.
 nonisolated final class MarkAnnotation: PDFAnnotation {
-    /// A note's marker at the start of a highlight, rather than a line of it.
-    var marker = false
+    /// A line of a highlight, a note's marker beside it, or the frame round a figure highlighted itself.
+    enum Shape { case line, marker, frame }
+    private(set) var shape = Shape.line
 
-    convenience init(_ bounds: CGRect, color: NSColor, marker: Bool = false) {
+    convenience init(_ bounds: CGRect, color: NSColor, shape: Shape = .line) {
         self.init(bounds: bounds, forType: .highlight, withProperties: nil)
         self.color = color
-        self.marker = marker
+        self.shape = shape
         shouldDisplay = false
     }
 
@@ -808,7 +826,7 @@ nonisolated final class MarkAnnotation: PDFAnnotation {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.setFillColor(color.cgColor)
-        if marker {
+        if shape == .marker {
             ctx.fillEllipse(in: bounds)
             ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.15))
             ctx.setLineWidth(0.4)
@@ -821,6 +839,13 @@ nonisolated final class MarkAnnotation: PDFAnnotation {
             return
         }
         ctx.setBlendMode(dark ? .screen : .multiply)
+        if shape == .frame {
+            ctx.setStrokeColor(color.cgColor)
+            ctx.setLineWidth(3)
+            ctx.addPath(CGPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), cornerWidth: 4, cornerHeight: 4, transform: nil))
+            ctx.strokePath()
+            return
+        }
         let r = min(2, bounds.height / 4)
         ctx.addPath(CGPath(roundedRect: bounds, cornerWidth: r, cornerHeight: r, transform: nil))
         ctx.fillPath()

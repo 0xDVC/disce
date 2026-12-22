@@ -65,6 +65,9 @@ Unreleased to the version and date, and copy that section into the update's note
 - Practice no longer quits Disce after you've paged backwards in a PDF, as "Recall where you left off" could.
 - Check for Updates… finds a new test build the first time you ask. It could say Disce was up to date until you
   asked again.
+- Right-click any figure to ask about it, highlight it or add a note: one with no caption, one that is a link, and
+  one opened large too. Many offered only Copy Image, or no menu. A figure with no caption is framed in its
+  highlight's colour.
 
 ### Changed
 - Settings has a sidebar of pages (Models, Practice, Show Me, Privacy) with a search field at its top. It floats the

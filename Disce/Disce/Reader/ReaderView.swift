@@ -652,6 +652,8 @@ extension MarkRow {
     /// The rest of the sentence a highlight sits in, as far as the words saved around it reach: what comes before
     /// it since its sentence began, and what follows to its end. An ellipsis stands for the part that wasn't saved.
     static func sentence(around mark: Highlight) -> (lead: String, trail: String) {
+        // A figure highlighted itself has no sentence.
+        if mark.wordless { return ("", "") }
         let before = (mark.prefix ?? "").replacing(/\s+/, with: " ")
         let after = (mark.suffix ?? "").replacing(/\s+/, with: " ")
         let end = /[.!?\u{2026}]["\u{201D}\u{2019})\]]*\s/
@@ -1637,7 +1639,7 @@ struct AskCard: View {
     private var composer: some View {
         let ready = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return HStack(alignment: .bottom, spacing: 10) {
-            TextField(settling ? "What you understood, in a sentence" : "Ask about this passage", text: $text, axis: .vertical)
+            TextField(settling ? "What you understood, in a sentence" : mark.figure == nil ? "Ask about this passage" : "Ask about this figure", text: $text, axis: .vertical)
                 .textFieldStyle(.plain).font(.system(size: 14.5)).lineLimit(1...4)
                 .focused($typing)
                 .onSubmit(send)

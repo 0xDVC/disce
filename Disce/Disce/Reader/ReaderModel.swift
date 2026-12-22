@@ -61,6 +61,8 @@ struct Figure: Identifiable, Equatable {
     /// Sharp at any size, as a PDF's drawing is; a picture, a book's own or a photo set into a PDF, blurs past twice
     /// its size.
     var scalable = false
+    /// What a highlight of it lies on, for its right-click menu: its caption, or its own place when it has none.
+    let words: PageSelection
     static func == (a: Figure, b: Figure) -> Bool { a.id == b.id }
 }
 
@@ -95,6 +97,10 @@ nonisolated struct Highlight: Codable, Identifiable, Hashable {
     var figure: String?
     /// A book's printed page the words were on when highlighted, for the list; a PDF's comes from its page.
     var page: String?
+
+    /// A figure with no caption, highlighted itself: it covers no words of the book, and `text` only names it in the
+    /// list and on its card.
+    var wordless: Bool { figure != nil && start == end && endSpine == nil }
 
     /// Reading order: where the highlight starts in the book.
     static func inBook(_ a: Highlight, _ b: Highlight) -> Bool { (a.spine, a.start) < (b.spine, b.start) }
@@ -184,6 +190,8 @@ final class ReaderModel {
     var selection: PageSelection?
     var openMark: MarkRef? {
         didSet {
+            // Its card opens over the page, so a figure opened large makes way for it.
+            if openMark != nil, figureOpen { closeFigure() }
             // A note is logged once, when its card closes with words that weren't there when it opened.
             if let old = oldValue, old != openMark, let h = mark(old.id) {
                 // Note made a highlight only to hold a note, so closing it with none and nothing asked takes the
@@ -698,12 +706,7 @@ final class ReaderModel {
         case "figureContext":
             guard let web, let epub, let src = m["src"] as? String, let url = URL(string: src) else { return }
             let path = String(url.path(percentEncoded: false).dropFirst())
-            let start = m["start"] as? Int ?? -1, end = m["end"] as? Int ?? -1
-            let caption = start >= 0 && end > start
-                ? PageSelection(text: m["text"] as? String ?? "", start: start, end: end, rect: rect(m["rect"]),
-                                prefix: m["prefix"] as? String, suffix: m["suffix"] as? String, figure: path)
-                : nil
-            let menu = figureMenu(caption: caption, image: epub.data(path).flatMap(NSImage.init(data:)))
+            let menu = figureMenu(figureWords(m, path), image: epub.data(path).flatMap(NSImage.init(data:)))
             let p = NSPoint(x: m["x"] as? Double ?? 0, y: m["y"] as? Double ?? 0)
             DispatchQueue.main.async {
                 menu.popUp(positioning: nil, at: web.isFlipped ? p : NSPoint(x: p.x, y: web.bounds.height - p.y), in: web)
@@ -741,12 +744,14 @@ final class ReaderModel {
             footnote = note
         case "figure":
             guard let epub, let src = m["src"] as? String, let url = URL(string: src),
-                  let data = epub.data(String(url.path(percentEncoded: false).dropFirst())), let image = NSImage(data: data) else { return }
+                  case let path = String(url.path(percentEncoded: false).dropFirst()),
+                  let data = epub.data(path), let image = NSImage(data: data) else { return }
             selection = nil
             openMark = nil
             footnote = nil
             figureOpen = false
-            figure = Figure(image: image, caption: m["caption"] as? String ?? "", from: rect(m["rect"]))
+            figure = Figure(image: image, caption: m["caption"] as? String ?? "", from: rect(m["rect"]),
+                            words: figureWords(m, path))
         case "anchors":
             // The page found saved words at a new offset (or filled in their context for the first time).
             let fixes = m["fixes"] as? [[String: Any]] ?? []
@@ -880,6 +885,7 @@ final class ReaderModel {
 
     func mark(_ meaning: Meaning, openNote: Bool = false, ask: Bool = false) {
         guard let s = selection else { return }
+        if figureOpen { closeFigure() }
         lastMeaning = meaning
         let first = s.spine ?? spine
         var h = Highlight(spine: first, start: s.start, end: s.end, endSpine: s.endSpine == first ? nil : s.endSpine,
@@ -940,8 +946,10 @@ final class ReaderModel {
         }
     }
 
-    /// Two highlights share words: one starts before the other ends, in reading order.
-    private static func overlap(_ a: Highlight, _ b: Highlight) -> Bool {
+    /// Two highlights share words: one starts before the other ends, in reading order. A figure highlighted itself
+    /// shares none, so it is only ever the same as itself.
+    static func overlap(_ a: Highlight, _ b: Highlight) -> Bool {
+        a.wordless || b.wordless ? a.spine == b.spine && a.figure == b.figure :
         (a.spine, a.start) < (b.endSpine ?? b.spine, b.end) && (b.spine, b.start) < (a.endSpine ?? a.spine, a.end)
     }
     private func longest(_ all: [Highlight]) -> String { all.map(\.text).max { $0.count < $1.count } ?? "" }
@@ -968,10 +976,10 @@ final class ReaderModel {
             if let first = around.first, let last = around.last {
                 let own = around.last { ($0.spine, $0.start) <= (h.spine, h.start) } ?? first
                 (earlier, ahead) = await index.value.related(
-                    to: q + " " + h.text, from: Position(spine: first.spine, offset: first.start),
+                    to: h.wordless ? q : q + " " + h.text, from: Position(spine: first.spine, offset: first.start),
                     to: Position(spine: last.spine, offset: last.start), chapterKey: own.chapterKey, most: Grounding.askEarlier)
             }
-            var t = await Gateway.shared.ask(depth, question: q, selected: h.text, around: around, earlier: earlier,
+            var t = await Gateway.shared.ask(depth, question: q, selected: h.wordless ? "" : h.text, around: around, earlier: earlier,
                                              outline: outline, before: before, figure: figure)
             t?.ahead = ahead.map { Signpost(chapter: $0.chapter, spine: $0.spine, offset: $0.start, page: $0.page) }
             thinking = nil
@@ -1114,6 +1122,16 @@ final class ReaderModel {
         backLabel = pageLabel
         jumped = true
         if let pdfView {
+            if h.wordless {
+                guard let page = pdf?.page(at: h.spine), let area = Self.pdfArea(h) else { return }
+                pdfView.go(to: area.insetBy(dx: 0, dy: -20), on: page)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    markRect = pdfRect(area, on: page)
+                    openMark = MarkRef(id: h.id)
+                }
+                return
+            }
             guard let sel = pdfSelection(h) else { return }
             pdfView.go(to: sel)
             // Once the page has moved, so the card grows out of the words where they now are.
@@ -1676,6 +1694,44 @@ final class ReaderModel {
         return pdfFigure(f, on: page)
     }
 
+    /// Where a figure highlighted in a PDF is on its page.
+    private static func pdfArea(_ h: Highlight) -> CGRect? {
+        guard let ref = h.figure, ref.hasPrefix("pdf ") else { return nil }
+        let n = ref.split(separator: " ").dropFirst().compactMap { Double($0) }
+        return n.count == 4 ? CGRect(x: n[0], y: n[1], width: n[2], height: n[3]) : nil
+    }
+
+    /// What a highlight of a PDF's figure lies on: its caption, or with none its own place, just after the words
+    /// printed above it.
+    private func figureWords(_ f: PDFFigure, on page: PDFPage) -> PageSelection {
+        let i = pdf?.index(for: page) ?? 0, r = f.area
+        var s = PageSelection(text: "Figure", start: 0, end: 0, rect: pdfRect(r, on: page), spine: i, endSpine: i,
+                              prefix: "", suffix: "", figure: "pdf \(r.minX) \(r.minY) \(r.width) \(r.height)")
+        func range(_ box: CGRect) -> (sel: PDFSelection, from: Int, to: Int)? {
+            guard let sel = page.selection(for: box), case let n = sel.numberOfTextRanges(on: page), n > 0 else { return nil }
+            return (sel, sel.range(at: 0, on: page).location, NSMaxRange(sel.range(at: n - 1, on: page)))
+        }
+        if !f.captionArea.isNull, let c = range(f.captionArea), case let text = pdfProse(c.sel.string ?? ""), !text.isEmpty {
+            let string = page.string ?? ""
+            (s.text, s.start, s.end) = (text, c.from, c.to)
+            (s.prefix, s.suffix) = (string.around(c.from).before, string.around(c.to).after)
+        } else {
+            let crop = page.bounds(for: .cropBox)
+            s.start = range(CGRect(x: crop.minX, y: r.maxY, width: crop.width, height: max(0, crop.maxY - r.maxY)))?.to ?? 0
+            s.end = s.start
+        }
+        return s
+    }
+
+    /// The same for a book's figure, as the page script found it.
+    private func figureWords(_ m: [String: Any], _ path: String) -> PageSelection {
+        let start = m["start"] as? Int ?? 0, end = m["end"] as? Int ?? start
+        let text = m["text"] as? String ?? "", alt = m["alt"] as? String ?? ""
+        return PageSelection(text: end > start ? text : alt.isEmpty ? "Figure" : alt, start: start, end: end, rect: rect(m["rect"]),
+                             prefix: m["prefix"] as? String ?? "", suffix: m["suffix"] as? String ?? "", figure: path,
+                             page: m["page"] as? String)
+    }
+
     private func pdfFigure(_ f: PDFFigure, on page: PDFPage) -> Figure? {
         guard let v = pdfView else { return nil }
         let crop = page.bounds(for: .cropBox)
@@ -1709,7 +1765,8 @@ final class ReaderModel {
         // A themed page tints what it draws, so the figure opens in the colours it has on the page.
         page.draw(with: .cropBox, to: ctx)
         guard let image = ctx.makeImage() else { return nil }
-        return Figure(image: NSImage(cgImage: image, size: from.size), caption: "", from: from, scalable: scalable)
+        return Figure(image: NSImage(cgImage: image, size: from.size), caption: "", from: from, scalable: scalable,
+                      words: figureWords(f, on: page))
     }
 
     /// Draws every highlight as a PDF highlight, one per line, in the same tints the EPUB page uses.
@@ -1722,6 +1779,15 @@ final class ReaderModel {
         pdfMarks = [:]
         var moved = false
         for i in marks.indices {
+            if case let h = marks[i], h.wordless {
+                // A figure highlighted itself is framed: a tint over the drawing would change its colours.
+                guard let page = pdf?.page(at: h.spine), let area = Self.pdfArea(h) else { lost.insert(h.id); continue }
+                var drawn = [MarkAnnotation(area, color: h.meaning.inkColor(settings.theme, dark: dark), shape: .frame)]
+                if !h.note.isEmpty { drawn.append(noteMark(h, beside: area, top: area.maxY - 8, on: page)) }
+                drawn.forEach(page.addAnnotation)
+                pdfMarks[h.id] = drawn
+                continue
+            }
             guard let h = pdfPlace(marks[i]), let sel = pdfSelection(h) else {
                 lost.insert(marks[i].id)
                 Reports.shared.note("highlight not found", "pdf", page: marks[i].spine, in: self)
@@ -1739,16 +1805,21 @@ final class ReaderModel {
             // A highlight with a note is marked in the margin right of the page's text, level with its first line,
             // as Books marks a note.
             if !h.note.isEmpty, let first = drawn.first, let page = first.page {
-                let d: CGFloat = 13, b = first.bounds
-                let right = page.selection(for: page.bounds(for: .cropBox))?.bounds(for: page).maxX ?? b.maxX
-                let a = MarkAnnotation(CGRect(x: max(right, b.maxX) + 8, y: b.midY - d / 2, width: d, height: d),
-                                       color: h.meaning.nsColor, marker: true)
+                let a = noteMark(h, beside: first.bounds, top: first.bounds.midY, on: page)
                 page.addAnnotation(a)
                 drawn.append(a)
             }
             pdfMarks[h.id] = drawn
         }
         if moved { saveMarks(redraw: false) }
+    }
+
+    /// A note's marker, right of the page's text and of `box`, its middle at `top`.
+    private func noteMark(_ h: Highlight, beside box: CGRect, top: CGFloat, on page: PDFPage) -> MarkAnnotation {
+        let d: CGFloat = 13
+        let right = page.selection(for: page.bounds(for: .cropBox))?.bounds(for: page).maxX ?? box.maxX
+        return MarkAnnotation(CGRect(x: max(right, box.maxX) + 8, y: top - d / 2, width: d, height: d),
+                              color: h.meaning.nsColor, shape: .marker)
     }
 
     /// A PDF highlight where its words are now: as saved (with its context filled in if it had none), found again
@@ -1816,6 +1887,13 @@ final class ReaderModel {
         return take(sel)
     }
 
+    /// Whether the words selected are under a point in the PDF view.
+    func pdfSelected(at p: NSPoint) -> Bool {
+        guard let v = pdfView, let sel = v.currentSelection, let page = v.page(for: p, nearest: false) else { return false }
+        let at = v.convert(p, to: page)
+        return sel.selectionsByLine().contains { $0.pages.contains(page) && $0.bounds(for: page).contains(at) }
+    }
+
     /// The highlight under a point in the PDF view, and the line of it there.
     func pdfMark(at p: NSPoint) -> (UUID, CGRect)? {
         guard let v = pdfView, let page = v.page(for: p, nearest: false) else { return nil }
@@ -1824,7 +1902,10 @@ final class ReaderModel {
         for (id, drawn) in pdfMarks {
             // A note's mark is small, so it takes a click a little way outside it too.
             let hit = drawn.first { a in
-                let slack: CGFloat = (a as? MarkAnnotation)?.marker == true ? -6 : 0
+                let shape = (a as? MarkAnnotation)?.shape
+                // A framed figure stays a figure to the mouse: a click opens it large, a right click its own menu.
+                if shape == .frame { return false }
+                let slack: CGFloat = shape == .marker ? -6 : 0
                 return a.page === page && a.bounds.insetBy(dx: slack, dy: slack).contains(q)
             }
             if let hit { return (id, pdfRect(hit)) }
@@ -1858,11 +1939,14 @@ final class ReaderModel {
             item("Add Note", "note.text") { [self] in mark(lastMeaning, openNote: true) }
             item("Ask", "text.bubble") { [self] in mark(.question, ask: true) }
         } else { return nil }
-        menu.addItem(.separator())
-        let rect = r ?? .zero
-        item("Look Up \u{201C}\(text.prefix(24))\(text.count > 24 ? "\u{2026}" : "")\u{201D}", "character.book.closed") { [self] in lookUp(text, at: rect) }
-        item("Copy", "doc.on.doc") { [self] in copy(text, cite: false) }
-        item("Copy with Citation", "quote.opening") { [self] in copy(text, cite: true) }
+        // A figure highlighted itself has no words to look up or copy.
+        if id.flatMap(mark)?.wordless != true {
+            menu.addItem(.separator())
+            let rect = r ?? .zero
+            item("Look Up \u{201C}\(text.prefix(24))\(text.count > 24 ? "\u{2026}" : "")\u{201D}", "character.book.closed") { [self] in lookUp(text, at: rect) }
+            item("Copy", "doc.on.doc") { [self] in copy(text, cite: false) }
+            item("Copy with Citation", "quote.opening") { [self] in copy(text, cite: true) }
+        }
         if let id, mark(id) != nil {
             menu.addItem(.separator())
             item("Remove Highlight", "trash") { [self] in remove(id) }
@@ -1870,27 +1954,26 @@ final class ReaderModel {
         return menu
     }
 
-    /// A figure's right-click menu. A figure is highlighted by its caption, the words that name it, so it is in the
-    /// list, keeps its notes and its Ask conversation, and is found again, as any highlight is; Ask also shows the
-    /// model the figure. Its caption already highlighted, the menu is that highlight's. With no caption, a figure
-    /// can only be copied.
-    func figureMenu(caption: PageSelection?, image: NSImage?) -> NSMenu {
+    /// A figure's right-click menu, on the page or opened large. A figure is highlighted by its caption, the words that
+    /// name it, so it is in the list, keeps its notes and its Ask conversation, and is found again, as any highlight
+    /// is; one with no caption is highlighted itself. Ask also shows the model the figure. Already highlighted, the
+    /// menu is that highlight's.
+    func figureMenu(_ words: PageSelection, image: NSImage?) -> NSMenu {
         var menu = NSMenu()
-        if let c = caption {
-            let probe = Highlight(spine: c.spine ?? spine, start: c.start, end: c.end, endSpine: c.endSpine, text: c.text, meaning: .key)
-            if let i = marks.firstIndex(where: { Self.overlap($0, probe) }) {
-                if marks[i].figure == nil { marks[i].figure = c.figure; saveMarks(redraw: false) }
-                menu = contextMenu(mark: marks[i].id, at: c.rect) ?? menu
-            } else {
-                menu.autoenablesItems = false
-                menu.addItem(MeaningPalette.item(current: nil) { [self] m in selection = c; mark(m) })
-                menu.addItem(.separator())
-                menu.addItem(MenuAction("Add Note", symbol: "note.text") { [self] in selection = c; mark(lastMeaning, openNote: true) })
-                menu.addItem(MenuAction("Ask About Figure", symbol: "text.bubble") { [self] in selection = c; mark(.question, ask: true) })
-            }
+        let probe = Highlight(spine: words.spine ?? spine, start: words.start, end: words.end, text: words.text, meaning: .key,
+                              figure: words.figure)
+        if let i = marks.firstIndex(where: { Self.overlap($0, probe) }) {
+            if marks[i].figure == nil { marks[i].figure = words.figure; saveMarks(redraw: false) }
+            menu = contextMenu(mark: marks[i].id, at: words.rect) ?? menu
+        } else {
+            menu.autoenablesItems = false
+            menu.addItem(MeaningPalette.item(current: nil) { [self] m in selection = words; mark(m) })
+            menu.addItem(.separator())
+            menu.addItem(MenuAction("Add Note", symbol: "note.text") { [self] in selection = words; mark(lastMeaning, openNote: true) })
+            menu.addItem(MenuAction("Ask About Figure", symbol: "text.bubble") { [self] in selection = words; mark(.question, ask: true) })
         }
         if let image {
-            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            menu.addItem(.separator())
             menu.addItem(MenuAction("Copy Image", symbol: "photo.on.rectangle") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.writeObjects([image])
@@ -1901,21 +1984,12 @@ final class ReaderModel {
 
     /// The menu for the PDF figure under a point, or nil when there is no figure there.
     func pdfFigureMenu(at p: NSPoint) -> NSMenu? {
-        guard let v = pdfView, let pdf, let page = v.page(for: p, nearest: false),
-              case let at = v.convert(p, to: page),
-              let f = PDFFigures.find(on: page).first(where: { $0.area.contains(at) }) else { return nil }
-        var caption: PageSelection?
-        if !f.captionArea.isNull, let sel = page.selection(for: f.captionArea), sel.numberOfTextRanges(on: page) > 0,
-           case let text = pdfProse(sel.string ?? ""), !text.isEmpty {
-            let a = sel.range(at: 0, on: page), b = sel.range(at: sel.numberOfTextRanges(on: page) - 1, on: page)
-            let i = pdf.index(for: page), string = page.string ?? ""
-            let r = f.area
-            caption = PageSelection(text: text, start: a.location, end: NSMaxRange(b), rect: pdfRect(f.area, on: page),
-                                    spine: i, endSpine: i, prefix: string.around(a.location).before,
-                                    suffix: string.around(NSMaxRange(b)).after,
-                                    figure: "pdf \(r.minX) \(r.minY) \(r.width) \(r.height)")
-        }
-        return figureMenu(caption: caption, image: pdfFigure(at: p)?.image)
+        pdfFigure(at: p).map { figureMenu($0.words, image: $0.image) }
+    }
+
+    /// The menu for the figure opened large, or nil when none is.
+    var openFigureMenu: NSMenu? {
+        figureOpen ? figure.map { figureMenu($0.words, image: $0.image) } : nil
     }
 
     /// The picture a figure highlight stands for, as Ask sends it: a PNG no longer than 1,568 pixels a side, the
@@ -1926,9 +2000,7 @@ final class ReaderModel {
         if let epub, !ref.hasPrefix("pdf ") {
             image = epub.data(ref).flatMap(NSImage.init(data:))
         } else if let pdf, let page = pdf.page(at: h.spine) {
-            let n = ref.split(separator: " ").dropFirst().compactMap { Double($0) }
-            guard n.count == 4 else { return nil }
-            let saved = CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
+            guard let saved = Self.pdfArea(h) else { return nil }
             if let f = PDFFigures.find(on: page).first(where: { $0.area.intersects(saved) }) { image = pdfFigure(f, on: page)?.image }
         }
         guard let image, let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
@@ -2033,7 +2105,7 @@ final class ReaderModel {
         marks.filter { $0.spine == spine }.map {
             ["id": $0.id.uuidString, "start": $0.start, "end": $0.end, "color": $0.meaning.rawValue, "text": $0.text,
              "prefix": $0.prefix ?? NSNull(), "suffix": $0.suffix ?? NSNull(), "note": !$0.note.isEmpty,
-             "page": $0.page ?? NSNull()]
+             "page": $0.page ?? NSNull(), "figure": ($0.wordless ? $0.figure : nil) ?? NSNull()]
         }
     }
 

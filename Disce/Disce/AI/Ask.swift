@@ -130,7 +130,7 @@ extension Gateway {
         Its quote is the words to notice.
         - "explain": explain the passage plainly, as the author means it, at most 120 words.
         When a picture comes with the request, he is asking about that figure of the book, and his passage is its \
-        caption. Read the figure as drawn: its parts, labels and arrows. Name what in it you mean (\u{201C}the arrow \
+        caption, if it has one. Read the figure as drawn: its parts, labels and arrows. Name what in it you mean (\u{201C}the arrow \
         from the cache to memory\u{201D}); a figure's own words can't be quoted, so the quotes still come from the text.
         Never praise and never say \u{201C}great question\u{201D}. Plain text, no markdown.
         """
@@ -150,7 +150,8 @@ extension Gateway {
             BOOK TEXT (\(around.first?.chapter ?? "the book")):
             \(book.map(\.text).joined(separator: "\n\n"))
 
-            \(figure == nil ? "HIS PASSAGE" : "HIS FIGURE'S CAPTION (the figure is the picture above)"):
+            \(figure == nil ? "HIS PASSAGE:" : selected.isEmpty ? "HIS FIGURE is the picture above. The book gives it no caption."
+                : "HIS FIGURE'S CAPTION (the figure is the picture above):")
             \(Self.passage(selected))
             \(earlier.isEmpty ? "" : "\nEARLIER, ABOUT THIS PASSAGE:\n\(earlier)\n")
             HIS QUESTION: \(question)
