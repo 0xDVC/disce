@@ -180,7 +180,8 @@ struct SidebarView: View {
     private var showingResults: Bool { model.searching && !model.query.trimmingCharacters(in: .whitespaces).isEmpty }
 
     /// What the sidebar's one selection can be. The selected row is always where the reader is: the current
-    /// section, the bookmark on this page, the match being shown. Choosing a row goes there.
+    /// section, the highlight whose card is open or the bookmark on this page, the match being shown. Choosing a row
+    /// goes there.
     enum Item: Hashable { case entry(Int), bookmark(UUID), mark(UUID), hit(Int), jump }
 
     private var selection: Binding<Item?> {
@@ -188,7 +189,7 @@ struct SidebarView: View {
             if showingResults { return model.currentHit.map(Item.hit) }
             switch pane {
             case .contents: return model.currentEntry.map(Item.entry)
-            case .marks: return model.currentBookmark.map { Item.bookmark($0.id) }
+            case .marks: return model.openMark.map { Item.mark($0.id) } ?? model.currentBookmark.map { Item.bookmark($0.id) }
             }
         }, set: { item in
             switch item {
@@ -214,6 +215,7 @@ struct SidebarView: View {
                     case .contents:
                         ForEach(model.contents) { e in
                             ContentsRow(entry: e, indent: model.indents[e.id] ?? 0, current: e.id == model.currentEntry)
+                                .background(QuietSelection())
                                 .tag(Item.entry(e.id))
                                 .id(Item.entry(e.id))
                         }
@@ -222,6 +224,7 @@ struct SidebarView: View {
                             Section {
                                 ForEach(model.bookmarks) { b in
                                     BookmarkRow(bookmark: b)
+                                        .background(QuietSelection())
                                         .tag(Item.bookmark(b.id))
                                         .contextMenu { Button("Remove Bookmark", role: .destructive) { model.removeBookmark(b.id) } }
                                 }
@@ -232,6 +235,7 @@ struct SidebarView: View {
                                 ForEach(model.marks) { h in
                                     MarkRow(mark: h, lost: model.lost.contains(h.id), page: model.page(of: h),
                                             serif: model.settings.serif, rule: h.id != model.marks.first?.id)
+                                        .background(QuietSelection())
                                         .tag(Item.mark(h.id))
                                         .contextMenu { Button("Remove Highlight", role: .destructive) { model.remove(h.id) } }
                                 }
@@ -339,6 +343,7 @@ struct SidebarView: View {
     @ViewBuilder private var results: some View {
         if let j = model.pageJump {
             Label("Go to Page \(j.label)", systemImage: "arrow.turn.down.right").font(.system(size: 13, weight: .medium))
+                .background(QuietSelection())
                 .tag(Item.jump)
         }
         if let c = model.correction, !model.hits.isEmpty {
@@ -363,9 +368,33 @@ struct SidebarView: View {
                         }
                     }
                     .padding(.vertical, 3)
+                    .background(QuietSelection())
                     .tag(Item.hit(h.id))
                     .id(Item.hit(h.id))
                 }
+            }
+        }
+    }
+}
+
+/// Keeps the row it lies behind grey when selected. Once a click focuses the list, the system fills the row with the
+/// accent colour and turns its words white, which on a highlight's own ink can't be read. SwiftUI has no way to ask for
+/// the grey, so this holds the table's row to its unfocused look; the arrow keys still move through the list.
+private struct QuietSelection: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Quiet() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Quiet: NSView {
+        private var watch: NSKeyValueObservation?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            watch = nil
+            var v = superview
+            while let x = v, !(x is NSTableRowView) { v = x.superview }
+            guard window != nil, let row = v as? NSTableRowView else { return }
+            watch = row.observe(\.isEmphasized, options: .initial) { row, _ in
+                MainActor.assumeIsolated { if row.isEmphasized { row.isEmphasized = false } }
             }
         }
     }

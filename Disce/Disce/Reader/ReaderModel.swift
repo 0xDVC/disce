@@ -1179,7 +1179,7 @@ final class ReaderModel {
     }
 
     func go(bookmark b: Bookmark) {
-        practicing = false; focus = nil
+        practicing = false; focus = nil; openMark = nil
         back = Position(spine: spine, offset: pdf == nil ? offset : page)
         backLabel = pageLabel
         jumped = true
