@@ -167,7 +167,9 @@ function place(transform, transition) {
   for (const e of [document.body, bands, notes]) { e.style.transition = transition; e.style.transform = transform; }
 }
 function measure() {
-  if (!paged()) { pages = 1; place('', ''); return; }
+  // Scrolled, the chapter is one page. The page it was on of many stayed behind, and Swift read page 20 of 1 as the
+  // end of the book and marked it finished.
+  if (!paged()) { pages = 1; page = 0; place('', ''); return; }
   place('none', 'none'); const b = document.body;
   const r = document.createRange(); r.selectNodeContents(b);
   let right = b.scrollWidth;

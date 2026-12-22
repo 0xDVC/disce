@@ -11,6 +11,8 @@ struct ReaderScriptTests {
         private(set) var place: Int?
         private(set) var end: Int?
         private(set) var selected: [Double]?
+        private(set) var page: Int?
+        private(set) var pages: Int?
         private var ready: CheckedContinuation<Void, Never>?
 
         init(_ html: String, size: CGSize) async {
@@ -34,7 +36,7 @@ struct ReaderScriptTests {
             guard let body = m.body as? [String: Any] else { return }
             switch body["type"] as? String {
             case "ready": ready?.resume(); ready = nil
-            case "place": place = body["offset"] as? Int; end = body["end"] as? Int
+            case "place": place = body["offset"] as? Int; end = body["end"] as? Int; page = body["page"] as? Int; pages = body["pages"] as? Int
             case "select": selected = (body["rect"] as? [NSNumber])?.map(\.doubleValue)
             default: break
             }
@@ -83,6 +85,21 @@ struct ReaderScriptTests {
             await page.resize(size)
         }
         #expect(page.place == before)
+    }
+
+    /// Switched from pages to Scroll, the page is one long page, the first of one: not the page it was on of many,
+    /// which counted as reading past the end of the file and marked the book finished.
+    @Test func switchingToScrollLeavesOnePage() async throws {
+        let page = await Page("<html><body>\(Self.body)</body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'offset', value: 40000}})")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(try #require(page.page) > 0)
+        let scroll = Self.settings.replacingOccurrences(of: #""layout":"two""#, with: #""layout":"scroll""#)
+        await page.js("disce.settings(\(scroll))")
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(page.pages == 1)
+        #expect(page.page == 0)
     }
 
     /// Words chosen from the end of one line to the start of the next are boxed from their first line, so the

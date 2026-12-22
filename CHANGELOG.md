@@ -32,6 +32,7 @@ Unreleased to the version and date, and copy that section into the update's note
   PRIVACY.md for exactly what's sent.
 
 ### Fixed
+- Switching a book from pages to Scroll no longer marks it finished and puts it under Finished in the library.
 - Words chosen from the end of one line into the next get their menu above them, not on top of their first line.
 - A book in Scroll reopens where you left it, instead of a line further back each time.
 - A click on a note card's blank space, such as the gap above its buttons, no longer closes the card.
