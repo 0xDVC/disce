@@ -67,8 +67,9 @@ Unreleased to the version and date, and copy that section into the update's note
   asked again.
 
 ### Changed
-- Settings has a sidebar of pages (Models, Practice, Show Me, Privacy), set like a book's Contents, with the same
-  search field at its top. It floats in the window as a book's sidebar does.
+- Settings has a sidebar of pages (Models, Practice, Show Me, Privacy) with a search field at its top. It floats the
+  full height of the window, around the window buttons, as in System Settings, and Back and Forward go through the
+  pages you've looked at.
 - Cards, buttons and rows share one set of corners: buttons and labels are fully rounded, and what sits inside a
   card follows its curve.
 - Disce looks for a new test build every hour instead of once a day, so it offers one soon after it's out.

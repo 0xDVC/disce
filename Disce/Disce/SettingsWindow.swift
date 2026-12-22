@@ -30,8 +30,25 @@ struct SettingsWindow: View {
         }
     }
 
-    @State private var page: Page? = .models
+    /// The pages shown so far, and which of them is showing: Back and Forward go along it.
+    @State private var trail: [Page] = [.models]
+    @State private var at = 0
     @State private var search = ""
+    @FocusState private var inPages: Bool
+
+    private var page: Page { trail[at] }
+
+    private func go(_ p: Page) {
+        guard p != page else { return }
+        trail = trail[...at] + [p]
+        at += 1
+    }
+
+    private func step(_ way: MoveCommandDirection) {
+        guard way == .up || way == .down, let i = shown.firstIndex(of: page) else { return }
+        let next = way == .down ? i + 1 : i - 1
+        if shown.indices.contains(next) { go(shown[next]) }
+    }
 
     private var shown: [Page] {
         let words = search.lowercased().split(separator: " ")
@@ -40,26 +57,29 @@ struct SettingsWindow: View {
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $page) {
-                // Set as a book's Contents sets its chapters.
-                ForEach(shown) { p in
-                    Text(p.title)
-                        .font(.system(size: 13, weight: .medium))
-                        .tracking(-0.08)
-                        .padding(.vertical, 4)
-                        .tag(p)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(shown) { p in
+                        PageRow(title: p.title, selected: p == page) { go(p); inPages = true }
+                    }
                 }
+                .padding(.horizontal, 10)
+                // The arrow keys go through the pages, as in a list, once one has been clicked.
+                .focusable(interactions: .edit)
+                .focusEffectDisabled()
+                .focused($inPages)
+                .onMoveCommand { step($0) }
             }
-            .listStyle(.sidebar)
+            .scrollBounceBehavior(.basedOnSize)
             // A book's sidebar's search field. Esc clears it.
             .safeAreaInset(edge: .top, spacing: 0) {
                 SidebarField(text: $search) {
-                    TextField("Search", text: $search)
+                    TextField("Search Settings", text: $search)
                         .onKeyPress(.escape) { search = ""; return .handled }
                 }
             }
             // The first page a search finds is the one it shows.
-            .onChange(of: search) { if let first = shown.first, !shown.contains(where: { $0 == page }) { page = first } }
+            .onChange(of: search) { if let first = shown.first, !shown.contains(page) { go(first) } }
             // A window that can't be resized sets its sidebar to 144pt whatever the column asks for, which cuts off
             // the search; a fixed frame is the one width it keeps.
             .frame(width: 215)
@@ -67,17 +87,54 @@ struct SettingsWindow: View {
             .toolbar(removing: .sidebarToggle)
         } detail: {
             Group {
-                switch page ?? .models {
+                switch page {
                 case .models: KeySettings()
                 case .practice: PracticeSettings()
                 case .showMe: ShowMeSettings()
                 case .privacy: PrivacySettings()
                 }
             }
-            .navigationTitle((page ?? .models).title)
+            .navigationTitle(page.title)
+            // As in System Settings. They also give the window a toolbar, and only with one does macOS run the
+            // sidebar's panel up around the window buttons; without, it stops short beneath them.
+            .toolbar {
+                ToolbarItemGroup(placement: .navigation) {
+                    Button { at -= 1 } label: { Label("Back", systemImage: "chevron.left") }
+                        .help("Back").disabled(at == 0)
+                    Button { at += 1 } label: { Label("Forward", systemImage: "chevron.right") }
+                        .help("Forward").disabled(at == trail.count - 1)
+                }
+            }
         }
         .navigationSplitViewStyle(.balanced)
         .frame(width: 760, height: 520)
+    }
+}
+
+/// A page in the sidebar. The one showing sits on a soft grey pill with its name in bold, as in System Settings; the
+/// system's own list would fill it with coral once clicked.
+private struct PageRow: View {
+    let title: String
+    let selected: Bool
+    let choose: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    /// The faintest fill all but disappears on the dark panel.
+    private var pill: AnyShapeStyle { scheme == .dark ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.fill.quaternary) }
+
+    var body: some View {
+        Button(action: choose) {
+            Text(title)
+                .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                .tracking(-0.08)
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                .background(selected ? pill : AnyShapeStyle(.clear),
+                            in: RoundedRectangle(cornerRadius: Corner.row, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
