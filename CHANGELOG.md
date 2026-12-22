@@ -30,6 +30,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- Ask or a note on words that run across both pages of a spread opens whole at the foot of the page, with room to
+  type. Before, it ran off the bottom of the window, its question field out of reach.
 - A book renamed with a name pasted across lines keeps all of it on one line, instead of showing only the first line.
 - A PDF with no table of contents says so in the sidebar, with ⌘F to find a page or passage, instead of leaving it blank.
 - A PDF locked with a password says so when you add it, instead of claiming it's scanned pages with no text.

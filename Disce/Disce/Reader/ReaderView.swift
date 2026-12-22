@@ -1934,17 +1934,21 @@ struct PageLayer: View {
             // Below the words when the card fits there, else on whichever side has more room; Ask and the note fit
             // themselves to it.
             // Above, it stops short of the title bar, which would cover its first lines.
+            // Words that run from near the top to near the foot, as across two pages of a spread, leave room on
+            // neither side: then the card stands at the foot of the page, over the words, rather than past the window.
             let under = size.height - r.maxY - 20, over = r.minY - 20 - PageArea.bar
-            let below = under >= need || under >= over
+            let fits = under >= need || over >= need
+            let below = fits && (under >= need || under >= over)
+            let room = fits ? (below ? under : over) : size.height - PageArea.bar - 20
             Group {
-                if model.asking { AskCard(model: model, mark: h, room: below ? under : over) } else { NoteCard(model: model, mark: h, room: below ? under : over) }
+                if model.asking { AskCard(model: model, mark: h, room: room) } else { NoteCard(model: model, mark: h, room: room) }
             }
                 .frame(width: w)
                 .fixedSize(horizontal: false, vertical: true)
                 .hitFrame(hits, "card")
                 .id(h.id)
                 .offset(x: clamp(r.midX, w / 2, size.width - w / 2) - w / 2,
-                        y: below ? r.maxY + 10 : -(size.height - r.minY + 10))
+                        y: below ? r.maxY + 10 : fits ? -(size.height - r.minY + 10) : -10)
                 .frame(width: size.width, height: size.height, alignment: below ? .topLeading : .bottomLeading)
                 .transition(.scale(scale: 0.96, anchor: below ? .top : .bottom).combined(with: .opacity))
         }
