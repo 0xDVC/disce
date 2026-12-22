@@ -117,6 +117,7 @@ struct ReaderView: View {
         .onFullScreen { fullScreen = $0 }
         .preferredColorScheme(model.dark ? .dark : .light)
         .focusedSceneValue(\.reader, model)
+        .focusedSceneValue(\.sidebarColumns, $columns)
         // ⌘F opens the sidebar if it was hidden, since that is where search lives.
         .onChange(of: model.searchRequest) { columns = .all }
         // A figure needs the room more than Contents does while it's open. The sidebar goes and comes back with the
@@ -458,7 +459,23 @@ private struct PaneButton: View {
 
 extension FocusedValues {
     @Entry var sidebarPane: Binding<SidebarPane>?
+    @Entry var sidebarColumns: Binding<NavigationSplitViewVisibility>?
     @Entry var reader: ReaderModel?
+}
+
+/// View menu: Show or Hide Sidebar, as the book's window has it. The system's own item said Show Sidebar either way
+/// over a book. Elsewhere, as in Settings, it hands the toggle to whatever split view is in front.
+struct SidebarToggleCommand: View {
+    @FocusedValue(\.sidebarColumns) private var columns
+
+    var body: some View {
+        let hidden = columns?.wrappedValue == .detailOnly
+        Button(columns == nil || hidden ? "Show Sidebar" : "Hide Sidebar") {
+            if let columns { withAnimation { columns.wrappedValue = hidden ? .all : .detailOnly } }
+            else { NSApp.sendAction(#selector(NSSplitViewController.toggleSidebar(_:)), to: nil, from: nil) }
+        }
+        .keyboardShortcut("s", modifiers: [.control, .command])
+    }
 }
 
 /// View menu: the page layout, checked, with ⌘1–⌘3, as Mac apps put their view modes.

@@ -14,8 +14,7 @@ struct DisceApp: App {
             CommandGroup(after: .appInfo) { CheckForUpdatesCommand() }
             CommandGroup(replacing: .appSettings) { SettingsCommand() }
             CommandGroup(replacing: .newItem) { OpenCommand() }
-            SidebarCommands()
-            CommandGroup(before: .sidebar) { LayoutCommands(); SidebarPaneCommands() }
+            CommandGroup(replacing: .sidebar) { LayoutCommands(); SidebarPaneCommands(); SidebarToggleCommand() }
             CommandGroup(replacing: .textEditing) { FindCommands() }
             CommandGroup(after: .pasteboard) { HighlightCommands() }
             CommandGroup(after: .windowList) { PracticeCommand() }
