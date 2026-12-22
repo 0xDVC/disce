@@ -1026,17 +1026,23 @@ extension Gateway {
         be run or changed, such as a name, a date or an opinion. "opens" and "after" are still copied from the section. \
         When there is none, "why" is one short, plain sentence to him saying why, at most 15 words.
         When THE LEARNER'S FIGURE comes instead, he pointed at one of the book's own figures, the picture above, and \
-        wants it brought to life. Pick the one mechanism that figure shows, read from what is drawn in it (its parts, \
-        labels, arrows and axes) and from what the section says about it. A chart counts when moving along it, or \
-        changing what it plots, shows why it has its shape. None only for a photo, a logo or a plain list.
+        wants to understand what it is there to teach. Pick the idea a reader should take from it, read from what is \
+        drawn in it (its parts, labels, arrows and axes) and from what the section says about it, and name that idea \
+        as the mechanism, not the drawing: for a diagram of a network's layers, how each layer turns the numbers it \
+        gets into the ones it passes on, not the layers themselves. Prefer "stepped", so he walks through it at his \
+        own pace. A chart counts when moving along it, or changing what it plots, shows why it has its shape. None \
+        only for a photo, a logo or a plain list.
         """
 
     /// Added to a figure's brief when it brings one of the book's own figures to life.
     nonisolated static let pictureRules = """
-        The picture above is the book's own figure the learner pointed at. Build on it, so he recognises it: keep its \
-        parts, their names and how they are laid out, and set in motion what it can only show standing still. Leave \
-        out any of its parts the mechanism doesn't need. Use its numbers when it has them. Don't guess at a label you \
-        can't read.
+        The picture above is the book's own figure the learner pointed at. He can already see it on the page, so \
+        redrawing it, or lighting its parts in turn, teaches him nothing. Walk him through the idea it stands for: \
+        open on its parts, their names and how they are laid out, so he recognises it, then go inside them and show \
+        what the picture can't, with real values he can follow from one step to the next, such as the numbers one \
+        layer hands the next. Each step's caption says what just happened and why. Leave out any of its parts the idea \
+        doesn't need. Use its numbers when it has them. Don't guess at a label you can't read. The question can't be \
+        answered by looking at the book's figure: it asks what the model does when something in it changes.
         """
 
     nonisolated static let planForm = Form(name: "figures", description: "The mechanism the section is about, if it has one to run.",

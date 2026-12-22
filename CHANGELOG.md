@@ -18,6 +18,8 @@ Unreleased to the version and date, and copy that section into the update's note
   every idea.
 
 ### Changed
+- Show Me on one of the book's own figures walks you through the idea it's there to teach, step by step with real
+  values, instead of redrawing the figure; its question can't be answered by looking at the book's picture.
 - A figure you ask for with Show Me comes in about a minute, not three: the quick model draws it. Figures drawn ahead
   of your reading still come from the careful one.
 - Show Me tries again by itself when the connection drops, and goes on when you come back to the book. Before, one
