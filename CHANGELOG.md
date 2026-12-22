@@ -10,6 +10,8 @@ Unreleased to the version and date, and copy that section into the update's note
 
 ## [Unreleased]
 
+## [0.4] - 2026-12-22
+
 ### Added
 - Save for Later, when you right-click words or open their More menu, keeps something you'd like to look into without
   opening anything or marking the page. When you finish a section, Disce offers what you saved: pick one, say your
@@ -387,7 +389,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - A reading calendar, a local event log of reading, and sounds.
 - A light and dark app icon, and Dark Mode.
 
-[Unreleased]: https://github.com/0xDVC/disce/compare/v0.3-build145...HEAD
+[Unreleased]: https://github.com/0xDVC/disce/compare/v0.4-build210...HEAD
+[0.4]: https://github.com/0xDVC/disce/compare/v0.3-build145...v0.4-build210
 [0.3]: https://github.com/0xDVC/disce/compare/fc9bf53...v0.3-build145
 [0.2]: https://github.com/0xDVC/disce/compare/ea74c57...fc9bf53
 [0.1]: https://github.com/0xDVC/disce/commits/ea74c57
