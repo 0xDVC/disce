@@ -630,6 +630,8 @@ document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key;
   if (k === 'Escape') { post({type: 'deselect'}); return; }
+  // ⇧ and an arrow grow or shrink what he selected, as everywhere on a Mac; the menu follows on keyup.
+  if (e.shiftKey && k.startsWith('Arrow') && !getSelection().isCollapsed) return;
   if (paged()) {
     if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || (k === ' ' && !e.shiftKey)) { e.preventDefault(); T.next(); }
     else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || (k === ' ' && e.shiftKey)) { e.preventDefault(); T.prev(); }

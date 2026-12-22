@@ -2135,6 +2135,36 @@ final class ReaderModel {
         return true
     }
 
+    /// ⇧ and an arrow grow or shrink the words selected on a PDF page from their far end, a word or a line at a time,
+    /// as everywhere on a Mac. PDFKit leaves the keys to its own view, which only scrolls with them.
+    func pdfExtend(_ key: UInt16) -> Bool {
+        guard let v = pdfView, let pdf, let sel = v.currentSelection, let first = sel.pages.first, let page = sel.pages.last,
+              case let n = sel.numberOfTextRanges(on: page), n > 0, let text = page.string as NSString? else { return false }
+        let start = sel.range(at: 0, on: first).location
+        var end = NSMaxRange(sel.range(at: n - 1, on: page))
+        let space = { (i: Int) in (text.substring(with: NSRange(location: i, length: 1)) as String).allSatisfy(\.isWhitespace) }
+        switch key {
+        case 124: end = min(text.length, end + 1)
+        case 123:
+            // Back past the last word to the end of the one before it, never past the first.
+            var i = end - 1
+            while i > 0, !space(i) { i -= 1 }
+            while i > 0, space(i - 1) { i -= 1 }
+            guard first != page || i > start else { return true }
+            end = i
+        case 125, 126:
+            let b = page.characterBounds(at: max(0, end - 1))
+            let i = page.characterIndex(at: CGPoint(x: b.midX, y: key == 125 ? b.minY - b.height * 0.8 : b.maxY + b.height * 0.8))
+            guard i >= 0, key == 125 ? i >= end : i < end - 1 else { return true }
+            end = key == 125 ? i + 1 : max(first == page ? start + 1 : 0, i + 1)
+        default: return false
+        }
+        guard let grown = pdf.selection(from: first, atCharacterIndex: start, to: page, atCharacterIndex: max(0, end - 1)) else { return true }
+        v.setCurrentSelection(grown, animate: false)
+        _ = take(grown)
+        return true
+    }
+
     /// A right click in a code listing on a PDF page, with nothing selected, selects the whole listing, as in a book.
     func pdfSelectListing(at p: NSPoint) -> Bool {
         guard let v = pdfView, let page = v.page(for: p, nearest: false),

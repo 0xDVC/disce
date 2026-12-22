@@ -165,6 +165,23 @@ struct ReaderScriptTests {
         #expect(try #require(page.left) > 2)
     }
 
+    /// ⇧→ grows the words selected, as everywhere on a Mac, and leaves the page where it is; → alone turns it.
+    @Test func shiftArrowKeepsThePageForTheSelection() async throws {
+        let page = await Page("<html><body>\(Self.body)</body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        try await Task.sleep(for: .milliseconds(200))
+        func key(shift: Bool) async {
+            await page.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', shiftKey: \(shift), bubbles: true}))")
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+        await page.js("const r = document.createRange(); r.selectNodeContents(document.querySelector('p')); getSelection().addRange(r)")
+        await key(shift: true)
+        #expect(page.page == 0)
+        await key(shift: false)
+        #expect(page.page == 1)
+    }
+
     static let pixel = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
 
     /// Every picture in a book has a figure's menu. Its caption is what a highlight of it lies on, whatever the book
