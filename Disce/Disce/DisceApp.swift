@@ -12,6 +12,7 @@ struct DisceApp: App {
         .keyboardShortcut("l", modifiers: [.command, .shift])
         .commands {
             CommandGroup(after: .appInfo) { CheckForUpdatesCommand() }
+            CommandGroup(replacing: .appSettings) { SettingsCommand() }
             CommandGroup(replacing: .newItem) { OpenCommand() }
             SidebarCommands()
             CommandGroup(before: .sidebar) { LayoutCommands(); SidebarPaneCommands() }
@@ -29,7 +30,11 @@ struct DisceApp: App {
         }
         .defaultSize(width: 1180, height: 800)
 
-        Settings { SettingsWindow() }
+        Window("Settings", id: SettingsWindow.id) { SettingsWindow() }
+            .windowResizability(.contentSize)
+            // Like System Settings: not reopened at launch, and not listed in the Window menu.
+            .restorationBehavior(.disabled)
+            .commandsRemoved()
     }
 }
 

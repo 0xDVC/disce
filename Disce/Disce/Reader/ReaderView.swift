@@ -821,7 +821,7 @@ struct PageArea: View {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.circle").font(.system(size: 13)).foregroundStyle(.secondary)
                         Text("Show Me stopped: \(s.brief)").font(.system(size: 13, weight: .medium))
-                        SettingsLink { Text("Settings") }
+                        SettingsButton { Text("Settings") }
                             .buttonStyle(.coralLink).font(.system(size: 13, weight: .semibold))
                             .padding(.leading, 4)
                     }
@@ -1536,12 +1536,12 @@ struct AskCard: View {
                 .frame(maxWidth: 300, alignment: .trailing)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             if t.failed && !ModelConfig.hasKey {
-                SettingsLink { Text("Add a key in Settings to ask the book.") }
+                SettingsButton { Text("Add a key in Settings to ask the book.") }
                     .buttonStyle(.link).font(.system(size: 13)).padding(.top, 10)
             } else if t.failed, let why = t.why {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(why).font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    SettingsLink { Text("Open Settings") }.buttonStyle(.link).font(.system(size: 13))
+                    SettingsButton { Text("Open Settings") }.buttonStyle(.link).font(.system(size: 13))
                 }
                 .padding(.top, 10)
             } else if t.failed {

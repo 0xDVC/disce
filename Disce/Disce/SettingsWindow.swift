@@ -1,8 +1,11 @@
 import SwiftUI
 
 /// Disce › Settings (⌘,), laid out as the Mac's own System Settings: a sidebar of pages
-/// that a search narrows, and the chosen page as a grouped form beside it.
+/// that a search narrows, and the chosen page as a grouped form beside it. It is a window of its own rather than
+/// SwiftUI's Settings scene, whose older window keeps the sidebar flat; in this one it floats as a book's does.
 struct SettingsWindow: View {
+    static let id = "settings"
+
     enum Page: String, CaseIterable, Identifiable {
         case models, practice, showMe, privacy
         var id: Self { self }
@@ -57,8 +60,8 @@ struct SettingsWindow: View {
             }
             // The first page a search finds is the one it shows.
             .onChange(of: search) { if let first = shown.first, !shown.contains(where: { $0 == page }) { page = first } }
-            // A Settings window sets its sidebar to 144pt whatever the column asks for, which cuts off the search and
-            // the pages; a fixed frame is the one width it keeps.
+            // A window that can't be resized sets its sidebar to 144pt whatever the column asks for, which cuts off
+            // the search; a fixed frame is the one width it keeps.
             .frame(width: 215)
             .navigationSplitViewColumnWidth(215)
             .toolbar(removing: .sidebarToggle)
@@ -75,6 +78,26 @@ struct SettingsWindow: View {
         }
         .navigationSplitViewStyle(.balanced)
         .frame(width: 760, height: 520)
+    }
+}
+
+/// Disce › Settings… (⌘,), which opens the window or brings it forward.
+struct SettingsCommand: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Settings\u{2026}") { openWindow(id: SettingsWindow.id) }
+            .keyboardShortcut(",")
+    }
+}
+
+/// A button that opens Settings, where SettingsLink would open SwiftUI's own Settings window.
+struct SettingsButton<Label: View>: View {
+    @Environment(\.openWindow) private var openWindow
+    @ViewBuilder var label: Label
+
+    var body: some View {
+        Button { openWindow(id: SettingsWindow.id) } label: { label }
     }
 }
 
