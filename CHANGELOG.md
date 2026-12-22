@@ -30,6 +30,7 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A PDF locked with a password says so when you add it, instead of claiming it's scanned pages with no text.
 - Opening several files Disce can't read names every one of them, on a card at the foot of the library. Before, an
   alert named only the first, and its OK cleared the others unseen.
 - In a PDF, Shift-Down no longer quits Disce, Shift-Up and Shift-Down move a line every time instead of often doing

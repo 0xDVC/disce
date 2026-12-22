@@ -33,6 +33,7 @@ nonisolated struct BookRecord: Codable, Identifiable, Hashable {
 
 nonisolated enum ImportError: LocalizedError, Equatable {
     case locked
+    case password
     case scanned
     case unsupported(String)
     case damaged
@@ -40,6 +41,7 @@ nonisolated enum ImportError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .locked: "This book is locked by its store and can\u{2019}t be opened here."
+        case .password: "This PDF is locked with a password, so it can\u{2019}t be opened here yet."
         case .scanned: "This PDF is scanned pages with no text, so it can\u{2019}t be read here yet."
         case .unsupported(let name): "\u{201C}\(name)\u{201D} isn\u{2019}t an EPUB or a PDF."
         case .damaged: "This file is damaged and can\u{2019}t be opened."
@@ -259,6 +261,8 @@ final class Library {
             }
         } else if isPDF {
             guard let doc = PDFDocument(data: data) else { throw ImportError.damaged }
+            // A locked PDF shows no text until it's unlocked, so it would pass for scanned pages.
+            if doc.isLocked { throw ImportError.password }
             let sample = (0..<min(doc.pageCount, 8)).compactMap { doc.page(at: $0)?.string }.joined()
             if sample.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw ImportError.scanned }
             let attrs = doc.documentAttributes ?? [:]

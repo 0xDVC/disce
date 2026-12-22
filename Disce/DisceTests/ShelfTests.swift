@@ -22,6 +22,28 @@ struct ImportTests {
         for f in files { #expect(said.contains(f.lastPathComponent)) }
     }
 
+    /// A PDF that needs a password shows no text until it's opened, which once passed for scanned pages.
+    @Test func aPDFWithAPasswordIsSaidToHaveOne() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let data = NSMutableData()
+        var media = CGRect(x: 0, y: 0, width: 300, height: 400)
+        let locked = [kCGPDFContextUserPassword: "pw", kCGPDFContextOwnerPassword: "pw"] as CFDictionary
+        let ctx = CGContext(consumer: CGDataConsumer(data: data)!, mediaBox: &media, locked)!
+        let font = CTFontCreateWithName("Times-Roman" as CFString, 14, nil)
+        let words = NSAttributedString(string: "Words a reader can select.", attributes: [.init(kCTFontAttributeName as String): font])
+        ctx.beginPDFPage(nil)
+        CTFrameDraw(CTFramesetterCreateFrame(CTFramesetterCreateWithAttributedString(words), CFRange(),
+                                             CGPath(rect: CGRect(x: 40, y: 200, width: 200, height: 100), transform: nil), nil), ctx)
+        ctx.endPDFPage()
+        ctx.closePDF()
+        let file = dir.appending(path: "locked.pdf")
+        try (data as Data).write(to: file)
+        let library = Library(root: dir.appending(path: "Library"))
+        await #expect(throws: ImportError.password) { try await library.importFile(file) }
+    }
+
     /// A PDF whose crop box leaves out a black band at the sheet's left, as arXiv's side stamp or printers' marks are
     /// left out. Its cover is the page the reader sees, so it has none of the band.
     @Test func aPDFCoverIsThePageInsideItsCropBox() async throws {
