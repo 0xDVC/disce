@@ -10,6 +10,7 @@ struct ReaderScriptTests {
         let window: NSWindow
         private(set) var place: Int?
         private(set) var end: Int?
+        private(set) var selected: [Double]?
         private var ready: CheckedContinuation<Void, Never>?
 
         init(_ html: String, size: CGSize) async {
@@ -34,6 +35,7 @@ struct ReaderScriptTests {
             switch body["type"] as? String {
             case "ready": ready?.resume(); ready = nil
             case "place": place = body["offset"] as? Int; end = body["end"] as? Int
+            case "select": selected = (body["rect"] as? [NSNumber])?.map(\.doubleValue)
             default: break
             }
         }
@@ -81,6 +83,30 @@ struct ReaderScriptTests {
             await page.resize(size)
         }
         #expect(page.place == before)
+    }
+
+    /// Words chosen from the end of one line to the start of the next are boxed from their first line, so the
+    /// capsule goes above them, not over the first line's words.
+    @Test(arguments: ["scroll", "single", "two"]) func aSelectionAcrossALineBreakIsBoxedFromItsFirstLine(layout: String) async throws {
+        let settings = Self.settings.replacingOccurrences(of: #""layout":"two""#, with: #""layout":"\#(layout)""#)
+        let page = await Page("<html><body>\(Self.body)</body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        try await Task.sleep(for: .milliseconds(300))
+        // The paragraph's last few characters of its first line through the first few of its second: the second
+        // line's part lies left of where the first line's part starts.
+        let lineTop = try #require(try await page.web.evaluateJavaScript("""
+            (() => { const t = document.querySelectorAll('p')[6].firstChild, at = i => { const r = document.createRange();
+                r.setStart(t, i); r.setEnd(t, i + 1); return r.getClientRects()[0].top; };
+              const first = at(0); let i = 0; while (at(i) === first) i++;
+              const r = document.createRange(); r.setStart(t, i - 4); r.setEnd(t, i + 3);
+              getSelection().removeAllRanges(); getSelection().addRange(r);
+              document.dispatchEvent(new KeyboardEvent('keyup', {shiftKey: true}));
+              return first; })()
+            """) as? Double)
+        try await Task.sleep(for: .milliseconds(100))
+        let boxTop = try #require(page.selected?[1])
+        #expect(boxTop == lineTop, "box \(boxTop), line \(lineTop)")
     }
 
     /// Reopening a book in Scroll lands on the place it saved, and that place is saved again: not the line above it,

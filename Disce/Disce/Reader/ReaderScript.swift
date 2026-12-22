@@ -433,7 +433,10 @@ const box = (r, at) => {
     && x.right > 0 && x.left < innerWidth && x.bottom > 0 && x.top < innerHeight);
   if (!q.length) { const b = r.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; }
   const ref = (at && q.find(x => at[0] >= x.left && at[0] <= x.right && at[1] >= x.top && at[1] <= x.bottom)) || q[q.length - 1];
-  q = q.filter(x => x.left < ref.right && x.right > ref.left);
+  // The page a line is on, by its middle. Kept to lines across from the last one instead, words from a first line's
+  // end to the next line's start lost their first line, and the capsule sat on top of it.
+  const col = paged() ? step() / columns() : Infinity, on = x => Math.floor((x.left + x.right) / 2 / col);
+  q = q.filter(x => on(x) === on(ref));
   const l = Math.min(...q.map(x => x.left)), t = Math.min(...q.map(x => x.top));
   return [l, t, Math.max(...q.map(x => x.right)) - l, Math.max(...q.map(x => x.bottom)) - t];
 };
