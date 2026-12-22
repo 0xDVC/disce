@@ -600,7 +600,8 @@ struct BookmarkCommand: View {
         Button(model?.backLabel.map { "Back to Page \($0)" } ?? "Back") { model?.goBack() }
             .keyboardShortcut("[").disabled(model?.back == nil)
         Button(model?.currentBookmark != nil ? "Remove Bookmark" : "Add Bookmark") { model?.toggleBookmark() }
-            .keyboardShortcut("d").disabled(model == nil)
+            // Practice or what he saved covers the page, as the toolbar's ribbon knows: there's no page to mark.
+            .keyboardShortcut("d").disabled(model == nil || model?.covered == true)
     }
 }
 

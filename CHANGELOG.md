@@ -10,6 +10,9 @@ Unreleased to the version and date, and copy that section into the update's note
 
 ## [Unreleased]
 
+### Fixed
+- Back (⌘[) over Practice or what you saved now takes you back to the page, instead of moving the hidden page underneath; Add Bookmark (⌘D) waits until the page is showing.
+
 ## [0.4] - 2026-12-22
 
 ### Added

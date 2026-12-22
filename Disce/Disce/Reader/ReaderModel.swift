@@ -452,6 +452,8 @@ final class ReaderModel {
 
     func goBack() {
         guard let b = back else { return }
+        // A jump like any other: over Practice or what he saved, it gives the page back, not moves it unseen.
+        practicing = false; digging = false; focus = nil
         back = nil
         jumped = true
         if let pdfView, let p = pdf?.page(at: b.spine) {
