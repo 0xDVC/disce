@@ -30,6 +30,7 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A book renamed with a name pasted across lines keeps all of it on one line, instead of showing only the first line.
 - A PDF with no table of contents says so in the sidebar, with ⌘F to find a page or passage, instead of leaving it blank.
 - A PDF locked with a password says so when you add it, instead of claiming it's scanned pages with no text.
 - Opening several files Disce can't read names every one of them, on a card at the foot of the library. Before, an

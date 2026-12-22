@@ -115,6 +115,12 @@ struct ImportTests {
         #expect(library.books.filter { $0.id == record.id }.count == 1)
         #expect(again.position == Position(spine: 3, offset: 0) && again.progress == 0.4)
 
+        // A name pasted with line breaks becomes one line, which the shelf and the title bar can show whole.
+        library.rename(record.id, to: "On the Origin\nof  Species\n")
+        #expect(library.record(record.id)?.title == "On the Origin of Species")
+        library.rename(record.id, to: " \n ")
+        #expect(library.record(record.id)?.title == "On the Origin of Species")
+
         // Removed, then Disce quits: the next launch can't bring it back, and leaves nothing of it behind.
         library.remove(record.id)
         let next = Library(root: library.root)

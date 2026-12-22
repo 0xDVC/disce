@@ -152,7 +152,8 @@ final class Library {
     /// A book's name as he gives it, such as for a PDF with a junk title (\u{201C}true\u{201D}) and nothing better in
     /// the file. Blank leaves it as it was.
     func rename(_ id: String, to title: String) {
-        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A title copied from a web page can bring line breaks; a title is one line, so they become spaces.
+        let t = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         guard !t.isEmpty, let i = books.firstIndex(where: { $0.id == id }), books[i].title != t else { return }
         books[i].title = t
         save()
@@ -267,7 +268,7 @@ final class Library {
             if sample.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw ImportError.scanned }
             let attrs = doc.documentAttributes ?? [:]
             // Some PDFs carry junk for a title ("true", "Untitled", "Microsoft Word - ch1.doc"); the file's name says more.
-            let given = (attrs[PDFDocumentAttribute.titleAttribute] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+            let given = (attrs[PDFDocumentAttribute.titleAttribute] as? String)?.split(whereSeparator: \.isWhitespace).joined(separator: " ") ?? ""
             let title = junk(given) ? name : given
             passages = { PDFDocument(data: data).map { pdfPassages($0, title: title) } ?? [] }
             record = BookRecord(id: id, title: title, author: attrs[PDFDocumentAttribute.authorAttribute] as? String ?? "",
