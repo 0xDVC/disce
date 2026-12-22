@@ -50,6 +50,9 @@ function sheet() {
      centres its headings still does; this only stands in for the body's justify. */
   :where(h1,h2,h3,h4,h5,h6){text-align:start}
   body :is(h1,h2,h3,h4,h5,h6){-webkit-hyphens:manual!important;hyphens:manual!important;text-wrap:balance}
+  /* Links and code keep their letters as written: a hyphen put into a web address makes another address. One too
+     long for the line breaks without one. */
+  body :is(a,code,pre,kbd,samp,tt){-webkit-hyphens:manual!important;hyphens:manual!important;overflow-wrap:break-word}
   /* A footnote kept beside its marker opens in place, as in Books, so the page doesn't read it a second time. */
   aside:is([epub|type~="footnote"],[epub|type~="endnote"],[epub|type~="rearnote"],[epub\\:type~="footnote"],
     [epub\\:type~="endnote"],[role~="doc-footnote"],[role~="doc-endnote"]){display:none!important}
