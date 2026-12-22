@@ -111,6 +111,13 @@ struct GatewayTests {
         #expect(RabbitHole.finished(from, to, depths: [0, 1, 1, 2, 2, 1, 0]) == finished)
     }
 
+    /// A page can open past the next chapter's heading, in one of its parts: Introduction, then a spread holding 2,
+    /// 2.1 and 2.2 lands on 2.2. The Introduction is still done.
+    @Test func `landing in the next chapter's parts still ends the last one`() {
+        // 1 / 2 / 2.1 / 2.2
+        #expect(RabbitHole.finished(0, 3, depths: [0, 0, 1, 1]) == 0)
+    }
+
     @Test func `looking into saved words takes his first reply as a guess and the next as a question`() async throws {
         let words = "halves its congestion window"
         var hole = RabbitHole(at: Highlight(spine: 7, start: 0, end: 28, text: words, meaning: .key))

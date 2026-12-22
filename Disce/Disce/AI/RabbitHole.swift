@@ -15,10 +15,15 @@ nonisolated struct RabbitHole: Codable, Identifiable, Equatable, Sendable {
     static let minutes = 10
 
     /// The section reading on from one contents entry to another finishes, the widest one: past 2.1.2 into 2.2 it is
-    /// 2.1. Going into the parts under an entry finishes nothing.
+    /// 2.1. Going into the parts under an entry finishes nothing. Landing in a later chapter's parts, as a page that
+    /// holds 2, 2.1 and 2.2 does, still finishes the one before it.
     static func finished(_ from: Int, _ to: Int, depths: [Int]) -> Int? {
-        guard depths.indices.contains(from), depths.indices.contains(to), to > from, depths[to] <= depths[from] else { return nil }
-        return depths[...from].lastIndex { $0 <= depths[to] } ?? from
+        guard depths.indices.contains(from), depths.indices.contains(to), to > from else { return nil }
+        // The entry and the sections it lies in, narrowest first.
+        var within = [from]
+        for i in stride(from: from - 1, through: 0, by: -1) where depths[i] < depths[within.last!] { within.append(i) }
+        // A section holds `to` when every entry after it up to `to` sits deeper. Those left behind come first.
+        return within.last { k in depths[(k + 1)...to].contains { $0 <= depths[k] } }
     }
 }
 
