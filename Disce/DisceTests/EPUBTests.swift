@@ -387,8 +387,17 @@ struct EPUBTests {
         #expect(headingOffset(["1.4.2 End-to-End Metrics", "End-to-End Metrics"], in: page) == heading)
         // A title the PDF set with a broken ligature and a line-end hyphen, wrapped over two lines.
         let broken = "1.3.2 Fi ne-Tuning for Domain-\nSpecifi c Quality\nIf you can fi ne-tune a small model"
-        #expect(headingOffset(["Fine-Tuning for Domain- Specific Quality"], in: broken) == nil)  // its number is on the page
+        #expect(headingOffset(["Fine-Tuning for Domain- Specific Quality"], in: broken) == 0)
         #expect(headingOffset(["1.3.2 Fine-Tuning for Domain- Specific Quality"], in: broken) == 0)
+        // Llama 2's page 5: its outline says "Pretraining Data" and the page "2.1 Pretraining Data". Unfound, every
+        // section starting there began at the page's top, and all but the last were left with no text.
+        let llama = "Figure 4: Training of Llama 2-Chat.\n2 Pretraining\nTo create the new family\n2.1 Pretraining Data\n"
+            + "Our training corpus\n2.2 TrainingDetails\nWe adopt most of"
+        for (title, line) in [("Pretraining", "2 Pretraining\n"), ("Pretraining Data", "2.1 Pretraining Data"), ("Training Details", "2.2 Training")] {
+            #expect(headingOffset([title], in: llama) == (llama as NSString).range(of: line).location)
+        }
+        // A page number before the section's own is a running head, not the heading.
+        #expect(headingOffset(["End-to-End Metrics"], in: "38 1.4.2 End-to-End Metrics\nThe naive approach") == nil)
         #expect(headingOffset(["Distillation"], in: broken) == nil)
         // The model copies the sentence whole; the page has it as the PDF set it.
         let r = Grounding.locate("If you can fine-tune a small model", in: broken)

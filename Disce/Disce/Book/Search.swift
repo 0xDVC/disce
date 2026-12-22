@@ -196,17 +196,23 @@ nonisolated func headingOffset(_ titles: [String], in text: String, after skip: 
     let wants = Set(titles.map(bare).filter { !$0.isEmpty })
     guard !wants.isEmpty else { return nil }
     let ns = text as NSString
-    var lines: [(at: Int, bare: String)] = []
+    // A PDF whose outline leaves out the numbers still prints them: "2.1 Pretraining Data" is the heading of
+    // "Pretraining Data". One section number may lead the line; a page number and a section number may not.
+    let number = /^\s*(?:\d+|[A-Z])(?:\.\d+)*\.?\s+/
+    var lines: [(at: Int, bare: String, unnumbered: String)] = []
     ns.enumerateSubstrings(in: NSRange(location: skip, length: ns.length - skip), options: .byLines) { line, r, _, _ in
-        lines.append((r.location, bare(line ?? "")))
+        let l = line ?? ""
+        lines.append((r.location, bare(l), bare(l.replacing(number, with: "", maxReplacements: 1))))
     }
     var found: Int?
     for s in lines.indices where !lines[s].bare.isEmpty {
-        var run = ""
-        for l in lines[s..<min(lines.count, s + 3)] {
-            run += l.bare
-            if wants.contains(run) { found = lines[s].at; break }
-            if !wants.contains(where: { $0.hasPrefix(run) }) { break }
+        for first in Set([lines[s].bare, lines[s].unnumbered]) where !first.isEmpty {
+            var run = first
+            for l in lines[s + 1..<min(lines.count, s + 3)] {
+                if wants.contains(run) || !wants.contains(where: { $0.hasPrefix(run) }) { break }
+                run += l.bare
+            }
+            if wants.contains(run) { found = lines[s].at }
         }
     }
     return found

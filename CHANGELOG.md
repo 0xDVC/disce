@@ -30,6 +30,9 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- In a PDF whose contents leave out the section numbers its pages print, a section that starts partway down a page
+  has its own text again. Show Me This Section on one said it couldn't draw it, and its ideas were filed under the
+  next section.
 - Ask or a note on words that run across both pages of a spread opens whole at the foot of the page, with room to
   type. Before, it ran off the bottom of the window, its question field out of reach.
 - A book renamed with a name pasted across lines keeps all of it on one line, instead of showing only the first line.
