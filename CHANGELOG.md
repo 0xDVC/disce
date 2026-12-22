@@ -63,6 +63,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - A right first answer in practice gets its "Are you sure?" every time it's due, instead of now and then going
   straight to the book's words.
 - Practice no longer quits Disce after you've paged backwards in a PDF, as "Recall where you left off" could.
+- Check for Updates… finds a new test build the first time you ask. It could say Disce was up to date until you
+  asked again.
 
 ### Changed
 - Settings is laid out like System Settings: a sidebar of pages (Models, Practice, Show Me, Privacy) you can
