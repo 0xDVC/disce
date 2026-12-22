@@ -11,6 +11,9 @@ Unreleased to the version and date, and copy that section into the update's note
 ## [Unreleased]
 
 ### Added
+- Save for Later, when you right-click words or open their More menu, keeps something you'd like to look into without
+  opening anything or marking the page. When you finish a section, Disce offers what you saved: pick one, say your
+  guess, then dig for ten minutes with your page kept. What you found becomes a note on those words.
 - Show Me on what you choose: right-click selected words, a highlight or one of the book's own figures, and Disce
   draws it in motion while you read on, whether or not Show Me is on in Settings. It uses the section around a few
   words to make sense of them, and says so when there is nothing to draw.

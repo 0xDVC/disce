@@ -38,8 +38,10 @@ struct ReaderView: View {
                 // choosing anything there gives the page back at that place.
                 .overlay {
                     if model.practicing { PracticeSpace(model: model).transition(.opacity) }
+                    if model.digging { RabbitHoleSpace(model: model).transition(.opacity) }
                 }
                 .animation(.easeOut(duration: 0.2), value: model.practicing)
+                .animation(.easeOut(duration: 0.2), value: model.digging)
                 // Show Me opens beside the page, as Books' notes do, and can be widened.
                 .inspector(isPresented: Binding(get: { model.showing != nil }, set: { if !$0 { model.closeShowMe() } })) {
                     // The figure runs up under the title bar as the page does, and fades out beneath its buttons.
@@ -77,13 +79,13 @@ struct ReaderView: View {
                         ToolbarSpacer(.flexible)
                     }
                     // Search, as in Books: a magnifier on the page's side, opening the sidebar's field as ⌘F does.
-                    if !model.practicing { ToolbarItem(placement: .primaryAction) {
+                    if !model.covered { ToolbarItem(placement: .primaryAction) {
                         Button { model.beginSearch() } label: { Image(systemName: "magnifyingglass") }
                             .help("Find in Book (\u{2318}F)")
                             .accessibilityLabel("Find in Book")
                     } }
                     // The ribbon, as in Books: an outline until this page is marked, then red.
-                    if !model.practicing { ToolbarItem(placement: .primaryAction) {
+                    if !model.covered { ToolbarItem(placement: .primaryAction) {
                         let marked = model.currentBookmark != nil
                         Button { model.toggleBookmark() } label: {
                             Image(systemName: marked ? "bookmark.fill" : "bookmark")
@@ -93,7 +95,7 @@ struct ReaderView: View {
                         .help(marked ? "Remove Bookmark" : "Add Bookmark")
                         .accessibilityLabel(marked ? "Remove Bookmark" : "Add Bookmark")
                     } }
-                    if !model.practicing { ToolbarItem(placement: .primaryAction) {
+                    if !model.covered { ToolbarItem(placement: .primaryAction) {
                         Button { showType.toggle() } label: {
                             Text("A").font(.system(size: 11, weight: .semibold)) + Text("A").font(.system(size: 16, weight: .semibold))
                         }
@@ -753,6 +755,8 @@ struct PageArea: View {
     @State private var stopped: ShowMeStatus.Stop?
     /// What came of the figure he last asked for, said for a few seconds.
     @State private var asked: ShowMeStatus.Asked?
+    /// He just saved words for later, said for a moment.
+    @State private var savedLater = false
     /// The pointer is moving over the page.
     @State private var pointing = false
     @State private var rest = Rest()
@@ -793,7 +797,7 @@ struct PageArea: View {
                     TurnZone(dir: 1, model: model, shown: pointing)
                         .frame(width: side - 12, height: geo.size.height).offset(x: geo.size.width - side + 12)
                 }
-                if paged, model.invite == nil, model.justMarked == nil, model.endAt == nil, stopped == nil, asked == nil {
+                if paged, model.invite == nil, model.justMarked == nil, model.endAt == nil, stopped == nil, asked == nil, !savedLater, !model.offersHoles {
                     PageFoot(model: model, detail: pointing)
                         .frame(width: geo.size.width - side * 2).offset(x: side, y: geo.size.height - 30)
                 }
@@ -803,7 +807,7 @@ struct PageArea: View {
                 }
                 // After a jump, the way back to where he was stays in view at the foot's left, as in Books, with the
                 // page it returns to, until he's back or reading on from where he landed.
-                if model.back != nil, !model.practicing {
+                if model.back != nil, !model.covered {
                     BackButton(model: model)
                         .position(x: max(side, 24) + 6, y: geo.size.height - 23)
                         .transition(.opacity)
@@ -823,11 +827,43 @@ struct PageArea: View {
                         Button("Still Reading") { model.keepReading() }
                             .buttonStyle(.coralLink).font(.system(size: 13, weight: .semibold))
                             .padding(.leading, 4)
+                        if !model.holes.isEmpty {
+                            Button("What You Saved") { model.openHoles() }
+                                .buttonStyle(.coralLink).font(.system(size: 13, weight: .semibold))
+                                .padding(.leading, 4)
+                        }
                     }
                     .padding(.horizontal, 14).frame(height: 30)
                     .glassEffect(.regular, in: .capsule)
                     .position(x: geo.size.width / 2, y: geo.size.height - 40)
                     .transition(.opacity.combined(with: .offset(y: 10)).combined(with: .scale(scale: 0.96)))
+                }
+                if savedLater {
+                    Text("Saved for the end of this section").font(.system(size: 13, weight: .medium))
+                        .padding(.horizontal, 14).frame(height: 34)
+                        .glassEffect(.regular, in: .capsule)
+                        .position(x: geo.size.width / 2, y: geo.size.height - 40)
+                        .transition(.opacity.combined(with: .offset(y: 8)))
+                }
+                // A section is done, and he saved things on the way: offered here, opened only when he takes it.
+                if model.offersHoles, !savedLater, asked == nil, stopped == nil, model.endAt == nil, model.removed == nil, model.justMarked == nil {
+                    HStack(spacing: 6) {
+                        Button { model.openHoles() } label: {
+                            Text(model.holes.count == 1 ? "Look into what you saved" : "Look into one of \(model.holes.count) things you saved")
+                                .font(.system(size: 13, weight: .medium))
+                                .padding(.horizontal, 18).frame(height: 40).contentShape(Capsule())
+                                .glassEffect(.regular, in: .capsule)
+                        }
+                        .buttonStyle(Pressed(scale: 0.97))
+                        Button { model.closeHoles() } label: {
+                            Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                                .frame(width: 40, height: 40).contentShape(Circle())
+                                .glassEffect(.regular, in: .circle)
+                        }
+                        .buttonStyle(Pressed()).help("Next Section").accessibilityLabel("Next Section")
+                    }
+                    .position(x: geo.size.width / 2, y: geo.size.height - 40)
+                    .transition(.opacity.combined(with: .offset(y: 8)))
                 }
                 if model.removed != nil {
                     HStack(spacing: 10) {
@@ -910,6 +946,20 @@ struct PageArea: View {
             if !Task.isCancelled { asked = nil }
         }
         .animation(.smooth(duration: 0.25), value: asked)
+        .task(id: model.savedLater) {
+            guard model.savedLater > 0 else { return }
+            savedLater = true
+            try? await Task.sleep(for: .seconds(1.8))
+            if !Task.isCancelled { savedLater = false }
+        }
+        .animation(.smooth(duration: 0.2), value: savedLater)
+        .animation(.smooth(duration: 0.3), value: model.offersHoles)
+        // Left alone, the offer goes and he is reading; the next section's end brings it back.
+        .task(id: model.offersHoles) {
+            guard model.offersHoles else { return }
+            try? await Task.sleep(for: .seconds(30))
+            if !Task.isCancelled { model.closeHoles() }
+        }
         .ignoresSafeArea(edges: .top)
         .animation(.smooth(duration: 0.2), value: model.removed?.id)
         .animation(.smooth(duration: 0.2), value: model.justMarked)
@@ -1345,7 +1395,7 @@ struct SelectionCapsule: View {
                 Label("Ask", systemImage: "text.bubble").padding(.horizontal, 7).frame(height: Self.height).contentShape(Rectangle())
             }
             .buttonStyle(Pressed())
-            MoreMenu(model: model, text: selection.text, rect: selection.rect, showMe: { model.showMe(selection) }, remove: nil, height: Self.height)
+            MoreMenu(model: model, text: selection.text, rect: selection.rect, showMe: { model.showMe(selection) }, later: { model.saveForLater(selection) }, remove: nil, height: Self.height)
         }
         .font(.system(size: 13))
         .padding(.leading, 6).padding(.trailing, 2)
@@ -1388,6 +1438,7 @@ struct MoreMenu: View {
     let text: String
     let rect: CGRect
     let showMe: (() -> Void)?
+    let later: (() -> Void)?
     let remove: (() -> Void)?
     var height: CGFloat = 40
 
@@ -1395,6 +1446,7 @@ struct MoreMenu: View {
         Menu {
             if let showMe {
                 Button("Show Me", systemImage: "play.circle", action: showMe)
+                if let later { Button("Save for Later", systemImage: "clock", action: later) }
                 Divider()
             }
             Button("Look Up \u{201C}\(text.prefix(24))\(text.count > 24 ? "\u{2026}" : "")\u{201D}", systemImage: "character.book.closed") {
@@ -1485,7 +1537,8 @@ struct NoteCard: View {
                     }
                     .buttonStyle(.plain)
                     Rectangle().fill(.separator).frame(width: 0.5, height: 14)
-                    MoreMenu(model: model, text: mark.text, rect: model.markRect, showMe: { model.showMe(mark) }) { model.remove(mark.id) }
+                    MoreMenu(model: model, text: mark.text, rect: model.markRect, showMe: { model.showMe(mark) },
+                             later: mark.wordless ? nil : { model.saveForLater(mark) }) { model.remove(mark.id) }
                         .padding(.horizontal, 3)
                 }
                 .background(.quaternary.opacity(0.7), in: Capsule())

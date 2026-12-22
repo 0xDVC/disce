@@ -208,7 +208,7 @@ struct PDFPageView: NSViewRepresentable {
 /// pane keep their keys.
 func pageKeys(_ model: ReaderModel, in view: NSView) -> Any? {
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view, weak model] e in
-        guard let view, let model, let w = view.window, e.window === w, !model.practicing,
+        guard let view, let model, let w = view.window, e.window === w, !model.covered,
               e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
               !(w.firstResponder is NSText) else { return e }
         // Esc puts away an open note, an open figure, then the Show Me pane.

@@ -335,6 +335,7 @@ final class ReaderModel {
         marks = ((try? Data(contentsOf: marksURL)).flatMap { try? JSONDecoder().decode([Highlight].self, from: $0) } ?? []).sorted(by: Highlight.inBook)
         bookmarks = (try? Data(contentsOf: bookmarksURL)).flatMap { try? JSONDecoder().decode([Bookmark].self, from: $0) } ?? []
         talks = (try? Data(contentsOf: talksURL)).flatMap { try? JSONDecoder().decode([UUID: [AskTurn]].self, from: $0) } ?? [:]
+        holes = (try? Data(contentsOf: holesURL)).flatMap { try? JSONDecoder().decode([RabbitHole].self, from: $0) } ?? []
         nest()
         updateCurrentEntry(nil)
         _ = searchIndex()
@@ -406,7 +407,7 @@ final class ReaderModel {
     }
 
     func go(entry id: Int) {
-        practicing = false; focus = nil
+        practicing = false; digging = false; focus = nil
         guard let e = contents.first(where: { $0.id == id }), e.id != currentEntry || e.spine != spine else { return }
         // The row clicked is the one selected, at once, as in Preview; the page catches up after.
         chosen = id
@@ -441,7 +442,7 @@ final class ReaderModel {
     /// Lets go of the slider at a stop: a jump, so Back returns to where he was.
     func go(stop i: Int) {
         guard stops.indices.contains(i), i != stopIndex else { return }
-        practicing = false; focus = nil
+        practicing = false; digging = false; focus = nil
         back = Position(spine: spine, offset: offset)
         backLabel = pageLabel
         jumped = true
@@ -536,7 +537,7 @@ final class ReaderModel {
         if pdf == nil, s.mark.spine == spine { call("hold", s.mark.offset) }
         // The figure goes on the view first, and the pane slides in with it already there.
         stage.load(s, theme: figureTheme) { [weak self] in
-            guard let self, !self.closed, !self.practicing else { return }
+            guard let self, !self.closed, !self.covered else { return }
             withAnimation(Self.paneIn) { self.showing = s }
         }
     }
@@ -1209,7 +1210,7 @@ final class ReaderModel {
 
     /// Goes to a highlight's words and opens its card there.
     func go(mark h: Highlight) {
-        practicing = false; focus = nil
+        practicing = false; digging = false; focus = nil
         back = Position(spine: spine, offset: offset)
         backLabel = pageLabel
         jumped = true
@@ -1271,7 +1272,7 @@ final class ReaderModel {
     }
 
     func go(bookmark b: Bookmark) {
-        practicing = false; focus = nil; openMark = nil
+        practicing = false; digging = false; focus = nil; openMark = nil
         back = Position(spine: spine, offset: pdf == nil ? offset : page)
         backLabel = pageLabel
         jumped = true
@@ -1404,7 +1405,7 @@ final class ReaderModel {
     }
 
     func go(hit h: SearchHit) {
-        practicing = false; focus = nil
+        practicing = false; digging = false; focus = nil
         markSearchStart()
         jumped = true
         currentHit = h.id
@@ -1434,7 +1435,7 @@ final class ReaderModel {
     }
 
     func go(jump j: PageJump) {
-        practicing = false; focus = nil
+        practicing = false; digging = false; focus = nil
         markSearchStart()
         jumped = true
         if let pdfView, let p = pdf?.page(at: j.spine) {
@@ -1480,7 +1481,7 @@ final class ReaderModel {
     private func moved(at t: Date = .now) {
         // Practice over the page isn't reading it: otherwise sitting in practice would count as reading the page
         // beneath, and a chapter set aside would seem read again.
-        guard windowActive, !closed, !practicing else { return }
+        guard windowActive, !closed, !covered else { return }
         if let s = clock.tick(t) { logSpell(s) }
         if clock.spell?.seconds == 0 { spellFrom = here }
         spellTo = here
@@ -1558,6 +1559,11 @@ final class ReaderModel {
     /// Reading on from one contents entry into the very next one finishes the first.
     private func noteSectionEnd(from before: Int?) {
         defer { jumped = false }
+        if !jumped, !holes.isEmpty, let i = contents.firstIndex(where: { $0.id == before }),
+           let j = contents.firstIndex(where: { $0.id == currentEntry }), let done = RabbitHole.finished(i, j, depths: contents.map(\.depth)) {
+            holesTitle = contents[done].title
+            holesDue = true
+        }
         guard !jumped, let before, let now = currentEntry, now != before,
               let i = contents.firstIndex(where: { $0.id == before }), i + 1 < contents.count, contents[i + 1].id == now else { return }
         logEvent(.finishedSection, ["entry": before, "title": contents[i].title])
@@ -1592,7 +1598,7 @@ final class ReaderModel {
 
     private func offer(_ s: Practice.Stretch) {
         // The questions he went back to the book for stay offered over a check on what he just read.
-        guard !practicing, invite?.again != true, ConceptWriter.concepts(ConceptWriter.shared.folder, book: record.id)
+        guard !covered, invite?.again != true, ConceptWriter.concepts(ConceptWriter.shared.folder, book: record.id)
             .contains(where: { s.contains(Position(spine: $0.spine, offset: $0.offset)) }) else { return }
         withAnimation(.smooth(duration: 0.3)) { invite = s }
     }
@@ -1602,7 +1608,7 @@ final class ReaderModel {
     /// takes it or puts it off: its questions are asked only in this book's practice, which takes it down.
     /// Modeled in tla/ReadAgainOffer.tla.
     private func offerAgain() {
-        guard !practicing, invite?.again != true, Date.now.timeIntervalSince(lastCheck) >= Self.checkGap else { return }
+        guard !covered, invite?.again != true, Date.now.timeIntervalSince(lastCheck) >= Self.checkGap else { return }
         // Read again from the log only when an answer or a chapter set aside has been logged since, in any book.
         if rereads?.practiced != log.practiced { rereads = EventLog.Rereads(log, book: record.id, pdf: pdf != nil) }
         guard let rereads, !rereads.asides.isEmpty else { return }
@@ -1640,6 +1646,107 @@ final class ReaderModel {
         invite = nil
         focus = s
         startPractice()
+    }
+
+    // MARK: - Saved for later
+
+    /// What he saved to look into and hasn't yet, oldest first.
+    private(set) var holes: [RabbitHole] = []
+    /// He has read to a section's end since: the page's foot offers them until he takes it or puts it off.
+    private(set) var holesDue = false
+    /// What he just finished.
+    private(set) var holesTitle = ""
+    /// He is among them, over the page.
+    private(set) var digging = false
+    /// Words were just saved: the page's foot says so for a moment.
+    private(set) var savedLater = 0
+    /// Something is over the page, so he isn't reading it.
+    var covered: Bool { practicing || digging }
+    /// A check on what he just read comes first: it is about the book.
+    var offersHoles: Bool { holesDue && !holes.isEmpty && !covered && invite == nil }
+
+    func saveForLater(_ s: PageSelection) {
+        let first = s.spine ?? spine
+        saveForLater(Highlight(spine: first, start: s.start, end: s.end, endSpine: s.endSpine == first ? nil : s.endSpine, text: s.text,
+                               meaning: .key, prefix: s.prefix, suffix: s.suffix, figure: s.figure, page: pdf == nil ? s.page ?? pageLabel : nil))
+        selection = nil
+        call("clearSelection")
+        pdfView?.clearSelection()
+    }
+
+    /// Saves the words and nothing more: no card opens, no mark stays on the page to pull him back, and nothing is
+    /// asked of a model until he comes back to them.
+    func saveForLater(_ h: Highlight) {
+        openMark = nil
+        savedLater += 1
+        guard !holes.contains(where: { ($0.at.spine, $0.at.start, $0.at.end) == (h.spine, h.start, h.end) }) else { return }
+        holes.append(RabbitHole(at: h))
+        saveHoles()
+    }
+
+    func openHoles() {
+        guard !covered, !holes.isEmpty else { return }
+        if holesTitle.isEmpty || endAt != nil { holesTitle = record.title }
+        if let s = clock.stop(.now) { logSpell(s) }
+        selection = nil
+        openMark = nil
+        showing = nil
+        digging = true
+        // The question each leaves open, written now that he has come to them; his saved words stand until it is.
+        guard ModelConfig.hasKey else { return }
+        for h in holes where h.question == nil {
+            let around = context(h.at)
+            Task {
+                guard let q = await Gateway.shared.wonder(h.at.text, around: around), let i = holes.firstIndex(where: { $0.id == h.id }) else { return }
+                withAnimation(.easeOut(duration: 0.2)) { holes[i].question = q }
+                saveHoles()
+            }
+        }
+    }
+
+    /// Back to the page, or put off: what's left waits for the next section's end.
+    func closeHoles() {
+        let was = digging
+        digging = false
+        holesDue = false
+        if was { moved() }
+    }
+
+    func forget(_ id: UUID) {
+        holes.removeAll { $0.id == id }
+        saveHoles()
+    }
+
+    /// His guess at one, or what he asks after it.
+    func look(into id: UUID, _ words: String) {
+        guard let i = holes.firstIndex(where: { $0.id == id }) else { return }
+        // Tried again, what failed is asked in its own place.
+        if holes[i].turns.last?.failed == true { holes[i].turns.removeLast() }
+        let hole = holes[i], around = context(hole.at)
+        let asked = AskTurn(depth: .question, question: words)
+        holes[i].turns.append(asked)
+        Task {
+            var t = await Gateway.shared.dig(hole, words, around: around)
+            t.id = asked.id
+            guard let i = holes.firstIndex(where: { $0.id == id }), !holes[i].turns.isEmpty else { return }
+            holes[i].turns[holes[i].turns.count - 1] = t
+            saveHoles()
+        }
+    }
+
+    /// What he found, in his words, becomes the note on the words that sent him looking, and practice on the chapter
+    /// can use it as it does any note.
+    func keepFound(_ id: UUID, _ found: String) {
+        guard let h = holes.first(where: { $0.id == id })?.at else { return }
+        if let on = mark(h.id) ?? marks.first(where: { Self.overlap($0, h) && !$0.holds(h) && !h.holds($0) }) {
+            setNote(on.id, on.note.isEmpty ? found : on.note + "\n" + found)
+        } else {
+            marks.append(h)
+            saveMarks()
+            logEvent(.highlighted, at: Position(spine: h.spine, offset: h.start), ref: h.id, ["meaning": h.meaning.rawValue, "text": h.text])
+            setNote(h.id, found)
+        }
+        forget(id)
     }
 
     // MARK: - Practice
@@ -1733,7 +1840,7 @@ final class ReaderModel {
     }
 
     func startPractice(_ drill: Practice.Drill? = nil) {
-        guard !practicing else { return }
+        guard !covered else { return }
         self.drill = drill
         // The reading so far goes in the log; the clock waits until the page is back.
         if let s = clock.stop(.now) { logSpell(s) }
@@ -2066,6 +2173,7 @@ final class ReaderModel {
             item(h.note.isEmpty ? "Add Note" : "Edit Note", "note.text") { [self] in markRect = at; asking = false; openMark = MarkRef(id: id) }
             item("Ask", "text.bubble") { [self] in markRect = at; asking = true; openMark = MarkRef(id: id) }
             item("Show Me", "play.circle") { [self] in showMe(h) }
+            if !h.wordless { item("Save for Later", "clock") { [self] in saveForLater(h) } }
         } else if let s = selection {
             text = s.text
             meanings({ [self] m in mark(m) }, current: nil)
@@ -2073,6 +2181,7 @@ final class ReaderModel {
             item("Add Note", "note.text") { [self] in mark(lastMeaning, openNote: true) }
             item("Ask", "text.bubble") { [self] in mark(.question, ask: true) }
             item("Show Me", "play.circle") { [self] in showMe(s) }
+            item("Save for Later", "clock") { [self] in saveForLater(s) }
         } else { return nil }
         // A figure highlighted itself has no words to look up or copy.
         if id.flatMap(mark)?.wordless != true {
@@ -2220,6 +2329,13 @@ final class ReaderModel {
 
     private var bookmarksURL: URL { marksURL.deletingPathExtension().appendingPathExtension("bookmarks.json") }
     private var talksURL: URL { marksURL.deletingPathExtension().appendingPathExtension("talks.json") }
+
+    private var holesURL: URL { marksURL.deletingPathExtension().appendingPathExtension("holes.json") }
+    /// A guess still waiting for its answer is saved once the answer comes.
+    private func saveHoles() {
+        let done = holes.map { h in var h = h; h.turns.removeAll { $0.answer.isEmpty && !$0.failed }; return h }
+        if let data = try? JSONEncoder().encode(done) { try? data.write(to: holesURL, options: .atomic) }
+    }
 
     /// Every finished exchange; a question still waiting for its answer is saved once the answer comes.
     private func saveTalks() {

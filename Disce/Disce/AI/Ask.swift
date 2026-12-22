@@ -65,6 +65,14 @@ nonisolated extension Grounding {
     /// The book's chapter names, so the model knows where each passage sits and what the book's shape is.
     static let askOutline = 1_200
 
+    /// A reply's last field on one line, without the stray mark it sometimes ends in: a tag, or a closing quote or
+    /// bracket nothing opened.
+    static func tidy(_ s: String) -> String {
+        var s = squash(s).replacing(/\s*<\/?br\s*\/?>$/, with: "")
+        for (open, close) in [("\u{201C}", "\u{201D}"), ("[", "]")] where s.hasSuffix(close) && !s.contains(open) { s.removeLast() }
+        return s
+    }
+
     /// The passages around `i`, nearest first in both directions, kept in reading order, until `most` characters.
     static func around(_ passages: [Passage], at i: Int, most: Int = askText) -> [Passage] {
         guard passages.indices.contains(i) else { return [] }
@@ -96,9 +104,7 @@ nonisolated extension Grounding {
             if !cites.contains(where: { $0.quote == cite.quote }) { cites.append(cite) }
         }
         guard !cites.isEmpty else { return nil }
-        // Its last field sometimes ends in a stray mark: a tag, or a closing quote or bracket nothing opened.
-        var beyond = squash(f.beyond).replacing(/\s*<\/?br\s*\/?>$/, with: "")
-        for (open, close) in [("\u{201C}", "\u{201D}"), ("[", "]")] where beyond.hasSuffix(close) && !beyond.contains(open) { beyond.removeLast() }
+        let beyond = tidy(f.beyond)
         let room = depth == .deeper ? 130 : 70
         return (answer, cites, beyond.split(separator: " ").count <= room ? beyond : "", depth == .question && f.check == true)
     }

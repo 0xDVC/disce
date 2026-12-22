@@ -81,6 +81,7 @@ nonisolated struct Spend: Codable, Equatable, Sendable {
     static func job(_ form: String) -> String {
         switch form {
         case Gateway.askForm.name: "Ask"
+        case Gateway.holeForm.name: "What you saved for later"
         case Gateway.labelForm.name: "Reading your answers"
         case Gateway.turnForm.name, Gateway.bridgeForm.name, Gateway.connectForm.name: "Tutor"
         case Gateway.conceptForm.name: "Practice questions"

@@ -104,6 +104,34 @@ struct GatewayTests {
         #expect(await ask(Fake(org: "org-zdr", error: "overloaded")) == nil)
     }
 
+    /// What he saved is offered when a section is done: not on the way into its own parts, nor going back.
+    @Test(arguments: [(0, 1, nil), (1, 2, 1), (2, 3, nil), (3, 5, 2), (3, 6, 0), (1, 6, 0), (6, 1, nil), (2, 2, nil)] as [(Int, Int, Int?)])
+    func `a section ends when he reads past it, not into its parts`(from: Int, to: Int, finished: Int?) {
+        // 2 / 2.1 / 2.2 / 2.2.1 / 2.2.2 / 2.3 / 3
+        #expect(RabbitHole.finished(from, to, depths: [0, 1, 1, 2, 2, 1, 0]) == finished)
+    }
+
+    @Test func `looking into saved words takes his first reply as a guess and the next as a question`() async throws {
+        let words = "halves its congestion window"
+        var hole = RabbitHole(at: Highlight(spine: 7, start: 0, end: 28, text: words, meaning: .key))
+        let here = Passage(spine: 7, start: 0, text: passage, chapter: "Congestion", chapterKey: 7, page: "263")
+        func dig(_ said: String, _ f: Fake) async throws -> (AskTurn, String) {
+            let t = await Gateway(config: confirmed, transport: f).dig(hole, said, around: [here])
+            let sent = try json(#require(await f.lastBody))
+            return (t, (sent["messages"] as? [[String: Any]])?.first?["content"] as? String ?? "")
+        }
+        // A guess that got no answer is still a guess the next time.
+        let lost = await Gateway(config: confirmed, transport: Fake(org: "org-zdr", error: "overloaded")).dig(hole, "To be polite", around: [here])
+        #expect(lost.failed)
+        hole.turns = [lost]
+        let (guess, first) = try await dig("To be polite", Fake(org: "org-zdr", reply: ["say": "Partly: it clears the queue fast."]))
+        #expect(guess.answer == "Partly: it clears the queue fast." && !guess.failed)
+        #expect(first.contains("HIS GUESS: To be polite") && first.contains(words) && !first.contains("SO FAR"))
+        hole.turns = [guess]
+        let (_, next) = try await dig("Who chose half?", Fake(org: "org-zdr", reply: ["say": "Van Jacobson, in 1988."]))
+        #expect(next.contains("HE ASKS: Who chose half?") && next.contains("You said: Partly: it clears the queue fast."))
+    }
+
     @Test func `Ask can answer from a chapter he read earlier, and its link says which chapter`() async throws {
         let read = "A cache keeps recent data close to the processor, so most reads never reach main memory."
         let earlier = Passage(spine: 2, start: 40, text: read, chapter: "Caches", chapterKey: 2, page: "40")

@@ -78,3 +78,10 @@ The **Concept** set in a world he knows, which the tutor turns to once narrower 
 **Bridge**:
 The step from his reasoning in a **Familiar case** to the book's terms, where he names the book's term for each of
 his own phrases.
+
+### Reading
+
+**Rabbit hole**:
+Words he saved while reading because they made him curious, to look into for ten minutes once the section is done. Its
+answers are general knowledge, never the book's. The app itself says "Save for Later" and "what you saved".
+_Avoid_: bookmark, highlight
