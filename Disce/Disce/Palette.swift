@@ -32,6 +32,8 @@ enum Corner {
     static let card = 12.0
     /// A row that lights under the pointer, a field.
     static let row = 8.0
+    /// A Settings page's icon tile, drawn as System Settings draws its own: a small app icon, not a card.
+    static let icon = 5.0
 }
 
 extension ButtonStyle where Self == CoralLink {

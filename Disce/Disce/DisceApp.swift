@@ -29,7 +29,7 @@ struct DisceApp: App {
         }
         .defaultSize(width: 1180, height: 800)
 
-        Settings { KeySettings() }
+        Settings { SettingsWindow() }
     }
 }
 

@@ -31,7 +31,7 @@ nonisolated enum Keychain {
     }
 }
 
-/// Disce › Settings (⌘,): who answers for Ask, the tutor and the grader, Anthropic or models of his choosing through
+/// Settings' Models page: who answers for Ask, the tutor and the grader, Anthropic or models of his choosing through
 /// OpenRouter, with each provider's key. Like the Mac's own settings, a change takes effect as he makes it: a key once
 /// he leaves its field, a model as he picks it. Each is checked at once, and its trouble shows on its own row.
 struct KeySettings: View {
@@ -43,15 +43,11 @@ struct KeySettings: View {
     @AppStorage(ModelConfig.carefulKey) private var careful = ""
     @AppStorage(ModelConfig.thinkBrieflyKey) private var thinkBriefly = false
     @AppStorage(FigureWriter.key) private var showMe = false
-    @AppStorage(ConceptWriter.key) private var concepts = false
-    @AppStorage(Reports.consentKey) private var reports: String?
     @State private var key = Keychain.key(ModelConfig.bundle.provider) ?? ""
     @State private var checks: [Row: Check] = [:]
     /// How many checks each row has started, so a result that arrives after he changed the row again is dropped.
     @State private var runs: [Row: Int] = [:]
     @State private var picking: Row?
-    /// The form's own height, once it is laid out.
-    @State private var height: CGFloat?
     @FocusState private var typing: Bool
     @Environment(\.openURL) private var openURL
     private let catalog = ModelCatalog.shared
@@ -74,6 +70,8 @@ struct KeySettings: View {
                             .onSubmit(saveKey)
                     }
                 }
+            } header: {
+                Text("Provider")
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     if case .failed(let why) = checks[.key] {
@@ -90,48 +88,12 @@ struct KeySettings: View {
                 }
                 .font(.callout)
             }
-            Section {
+            Section("Which Model Answers") {
                 model(.quick)
                 model(.careful)
             }
-            Section {
-                Toggle("Write practice questions as I read", isOn: $concepts)
-                    // Open books start writing from where they are.
-                    .onChange(of: concepts) { NotificationCenter.default.post(name: .disceConcepts, object: nil) }
-            } footer: {
-                Text("One request for each section, sent while you read.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            Section {
-                Toggle("Write Show Me figures as I read", isOn: $showMe)
-                    // Open books start writing from where they are, or stop.
-                    .onChange(of: showMe) { NotificationCenter.default.post(name: .disceFigures, object: nil) }
-            } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    if showMe, let stop = ShowMeStatus.shared.stop {
-                        Text("Stopped at \(stop.at.formatted(date: .omitted, time: .shortened)): \(stop.why)").foregroundStyle(.red)
-                    }
-                    Text("One long request for each figure, so it costs more than Ask.")
-                        .foregroundStyle(.secondary)
-                    if showMe { ShowMeQueue().padding(.top, 12) }
-                }
-                .font(.callout)
-            }
-            Section {
-                Toggle("Send problem reports", isOn: Binding(get: { reports == "send" }, set: {
-                    reports = $0 ? "send" : "dont"
-                    if $0 { Reports.shared.flush() }
-                }))
-            } footer: {
-                Text("Never includes your books, highlights, notes or answers.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
         }
         .formStyle(.grouped)
-        // As tall as its settings, up to the screen's height; past that the form scrolls.
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom } action: { height = $1 }
-        .frame(width: 480, height: height.map { min($0, (NSScreen.main?.visibleFrame.height ?? 800) - 40) })
-        .fixedSize(horizontal: false, vertical: true)
         .onChange(of: typing) { if !typing { saveKey() } }
         // A check said how the saved key went; once he edits it, it no longer says anything.
         .onChange(of: key) { if typing { checks[.key] = nil } }
