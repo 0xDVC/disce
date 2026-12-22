@@ -145,7 +145,7 @@ struct KeySettings: View {
             }
         } label: {
             Text(row == .quick ? "Quick model" : "Careful model")
-            Text(row == .quick ? "Ask, the tutor and grading" : "Show Me and questions written ahead")
+            Text(row == .quick ? "Ask, the tutor and Show Me you ask for" : "Show Me and questions written ahead")
             if case .failed(let why) = checks[row] {
                 Text(why).foregroundStyle(.red)
             }

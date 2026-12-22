@@ -93,8 +93,11 @@ function sheet() {
   .disce-show.in::before{content:'';position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 1.5px ${S.link};
     animation:disce-ring 1.1s cubic-bezier(.23,1,.32,1) 260ms both}
   @keyframes disce-ring{from{opacity:.7;transform:scale(1)}to{opacity:0;transform:scale(2.2)}}
-  @media (hover:hover){.disce-show.in:hover{transform:scale(1.12)}}
-  .disce-show.in:active{transform:scale(.92)}
+  .disce-show.coming{background:${S.fg};cursor:default}
+  .disce-show.coming.in{opacity:.4}
+  .disce-show.coming.in::before{content:none}
+  @media (hover:hover){.disce-show.in:not(.coming):hover{transform:scale(1.12)}}
+  .disce-show.in:not(.coming):active{transform:scale(.92)}
   @media (prefers-reduced-motion:reduce){.disce-show{transform:none;transition:opacity 160ms}.disce-show.in::before{animation:none;opacity:0}}
   .disce-next{display:none}
   html.scroll .disce-next{display:block;margin:48px auto 0;padding:8px 16px;border:0;border-radius:999px;background:rgba(118,118,128,.12);
@@ -563,13 +566,20 @@ T.spot = (o, text) => {
 let showList = [];
 const seen = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { e.target.classList.add('in'); seen.unobserve(e.target); } });
 function showMarks() {
-  for (const b of document.querySelectorAll('.disce-show')) b.remove();
+  // One already in its place stays as it is, so a figure coming elsewhere doesn't make it arrive again.
+  const key = s => s.id + '|' + s.at + '|' + !!s.coming, there = new Set(), wanted = new Set(showList.map(key));
+  for (const b of document.querySelectorAll('.disce-show')) wanted.has(b.dataset.key) ? there.add(b.dataset.key) : b.remove();
   for (const s of showList) {
+    if (there.has(key(s))) continue;
     const p = nodeEnd(s.at); if (!p) continue;
     // After the sentence's own full stop or closing quote, which the saved place stops short of.
     while (p[1] < p[0].length && /[.?!,;:)\]"'\u201D\u2019]/.test(p[0].data[p[1]])) p[1]++;
     const b = document.createElementNS('http://www.w3.org/1999/xhtml', 'button');
-    b.className = 'disce-show'; b.dataset.id = s.id; b.title = 'Show Me: ' + s.title; b.setAttribute('aria-label', b.title);
+    b.className = 'disce-show'; b.dataset.id = s.id; b.dataset.key = key(s);
+    b.title = s.coming ? 'Show Me is drawing this' : 'Show Me: ' + s.title;
+    // Not `disabled`, which would keep its tooltip from showing.
+    if (s.coming) { b.classList.add('coming'); b.setAttribute('aria-disabled', 'true'); }
+    b.setAttribute('aria-label', b.title);
     const r = document.createRange(); r.setStart(p[0], p[1]); r.insertNode(b);
     seen.observe(b);
   }
@@ -580,7 +590,7 @@ T.hold = o => { lastOffset = o; };
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('.disce-show'); if (!b) return;
   e.preventDefault(); e.stopPropagation();
-  post({type: 'showMe', id: b.dataset.id});
+  if (!b.classList.contains('coming')) post({type: 'showMe', id: b.dataset.id});
 }, true);
 T.reveal = id => { const h = hlRanges.find(x => x[0] === id); if (h) post({type: 'tapHighlight', id, rect: box(h[1])}); };
 T.clearSelection = () => getSelection().removeAllRanges();

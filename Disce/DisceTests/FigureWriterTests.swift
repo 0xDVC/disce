@@ -266,6 +266,34 @@ private actor Routed: Transport {
         #expect(cuts.withLock { $0 } == 0)
     }
 
+    /// Fails as the connection does, `codes` in order, then answers.
+    private actor Flaky: Transport {
+        private var codes: [URLError.Code]
+        private let then: Routed
+        private(set) var tries = 0
+        init(_ codes: [URLError.Code], then: Routed) { self.codes = codes; self.then = then }
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            guard request.url!.path != "/v1/models" else { return try await then.send(request) }
+            tries += 1
+            guard codes.isEmpty else { throw URLError(codes.removeFirst()) }
+            return try await then.send(request)
+        }
+    }
+
+    /// Offline requests cost nothing, so both waits are used; one cut off may have been paid for, so it goes once more.
+    @Test(arguments: [([.notConnectedToInternet, .cannotFindHost], 4, true), ([.networkConnectionLost], 3, true),
+                      ([.networkConnectionLost, .networkConnectionLost], 2, false)] as [([URLError.Code], Int, Bool)])
+    func `a dropped connection is tried again before Show Me stops`(codes: [URLError.Code], tries: Int, drawn: Bool) async throws {
+        let figure = try JSONSerialization.data(withJSONObject: ["title": "The mechanism", "quote": Self.opens, "script": FigureKit.example("caravan")])
+        let transport = Flaky(codes, then: Routed(opens: [Self.opens], figure: figure))
+        let gateway = Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: transport)
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let writer = FigureWriter(gateway: gateway, folder: folder, isOn: { true }, waits: [.zero, .zero])
+        await writer.prepare(.init(book: "b", level: 1, reader: .init()) { Chunk.cut(Self.section) })
+        #expect(await transport.tries == tries)
+        #expect(FigureWriter.figures(folder, book: "b").isEmpty != drawn)
+    }
+
     /// He selected the words and asked: they are drawn with Show Me off, once, and the section's own plan is untouched.
     @Test func `words he asks for are drawn with Show Me off, once, and marked where they end`() async throws {
         let figure = try JSONSerialization.data(withJSONObject: ["title": "The mechanism", "quote": Self.opens, "script": FigureKit.example("caravan")])
@@ -276,10 +304,18 @@ private actor Routed: Transport {
         let words = "one segment per round trip", at = (Self.section[0].text as NSString).range(of: words)
         let spot = ShowMe.Spot(text: words, spine: 4, offset: at.location, length: at.length), book = UUID().uuidString
         let ask = FigureWriter.Request(book: book, level: 1, reader: reader, asked: .passage(spot)) { Chunk.cut(Self.section + [Self.next.0]) }
+        // While it is drawn, the page has a greyed mark where the figure's own will be, and none after.
+        let coming = Mutex<[ShowMeStatus.Coming]>([])
+        await transport.whenFigure { _ in
+            let now = await MainActor.run { ShowMeStatus.shared.coming[book] ?? [] }
+            coming.withLock { $0 = now }
+        }
         await writer.prepare(ask)
+        #expect(ShowMeStatus.shared.coming[book] == nil)
         #expect(await transport.asked == ["plan", "figure"])
         let drawn = try #require(FigureWriter.figures(folder, book: book).first)
         #expect(drawn.mark == spot)
+        #expect(coming.withLock { $0 } == [.init(id: drawn.id, mark: spot)])
         #expect(ShowMeStatus.shared.asked[book] == .ready(id: drawn.id))
 
         await writer.prepare(ask)
@@ -290,6 +326,36 @@ private actor Routed: Transport {
         await writer.prepare(.init(book: book, level: 1, reader: reader) { Chunk.cut(Self.section) })
         #expect(await transport.asked == ["plan", "figure", "plan", "figure"])
         #expect(Set(FigureWriter.figures(folder, book: book).map(\.id)).count == 2)
+    }
+
+    /// Planned, then left when he read on: asked for by name it is drawn from its plan, not planned or paid for again.
+    @Test func `an idea he read past is drawn when he asks for it`() async throws {
+        let figure = try JSONSerialization.data(withJSONObject: ["title": "The mechanism", "quote": Self.opens, "script": FigureKit.example("caravan")])
+        let transport = Routed(opens: [Self.opens], figure: figure), book = UUID().uuidString
+        let gateway = Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: transport)
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let writer = FigureWriter(gateway: gateway, folder: folder, isOn: { false })
+        let chunk = try #require(Chunk.cut(Self.section).first)
+        let pick = try #require(try await writer.plan(chunk).picks.first)
+        let plan = FigureWriter.Saved(picks: [pick], failed: [pick.id: ["crowded"]], model: "m", retention: "zero")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONEncoder().encode([chunk.key: plan]).write(to: FigureWriter.file(folder, book: book))
+
+        await writer.prepare(.init(book: book, level: 1, reader: .init(), asked: .idea(pick.id)) { Chunk.cut(Self.section) })
+        #expect(await transport.asked == ["plan", "figure"])
+        #expect(FigureWriter.figures(folder, book: book).map(\.id) == [pick.id])
+        #expect(FigureWriter.load(folder, book: book)[chunk.key]?.failed.isEmpty == true)
+        #expect(ShowMeStatus.shared.coming[book] == nil)
+    }
+
+    @Test func `the wait for a figure counts the ones before it, less what the one being written has had`() {
+        let spot = ShowMe.Spot(text: "", spine: 0, offset: 0, length: 0), t = Date()
+        let coming = [("a", 60.0), ("b", 180), ("c", 180)].map { ShowMeStatus.Coming(id: $0.0, mark: spot, seconds: $0.1) }
+        let now = ShowMeStatus.Now(work: .writing(mechanism: "", id: "b"), since: t.addingTimeInterval(-100))
+        func wait(_ id: String, _ now: ShowMeStatus.Now?) -> Double? { ShowMeStatus.wait(for: id, in: coming, now: now, at: t) }
+        // b is out already, so a, though he asked for it, comes after it.
+        #expect(wait("b", now) == 80 && wait("a", now) == 140 && wait("c", now) == 320)
+        #expect(wait("c", nil) == 420 && wait("gone", now) == nil)
     }
 
     /// One of the book's own figures, with no caption: the model sees it both times, and its mark goes after the

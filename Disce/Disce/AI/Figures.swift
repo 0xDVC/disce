@@ -286,6 +286,8 @@ extension Notification.Name {
         /// In a few words, for the reader.
         let brief: String
         let at: Date
+        /// The connection failed, not the key or the account, so it may work now.
+        var passing = false
     }
 
     var stop: Stop?
@@ -312,6 +314,33 @@ extension Notification.Name {
         case failed(String?)
     }
     var asked: [String: Asked] = [:]
+
+    /// Figures still to come, by book, where their marks will be: the page shows each greyed until it's ready. Only
+    /// what the writer is really working through is here, so a mark never waits on a figure nobody is making.
+    struct Coming: Equatable {
+        let id: String
+        let mark: ShowMe.Spot
+        /// About how long its request takes: a minute when he asked for it, three when it's drawn ahead of him.
+        var seconds = 60.0
+    }
+
+    /// About how many seconds until a figure still to come is ready: its own and those before it, less what the one
+    /// being written has had. Nil when nobody is making it.
+    nonisolated static func wait(for id: String, in coming: [Coming], now: Now?, at date: Date) -> TimeInterval? {
+        let writing: String? = if case .writing(_, let id)? = now?.work { id } else { nil }
+        let queue = coming.filter { $0.id == writing } + coming.filter { $0.id != writing }
+        guard let i = queue.firstIndex(where: { $0.id == id }) else { return nil }
+        let had = queue[0].id == writing ? min(date.timeIntervalSince(now!.since), queue[0].seconds) : 0
+        return queue[...i].reduce(0) { $0 + $1.seconds } - had
+    }
+
+    private(set) var coming: [String: [Coming]] = [:]
+
+    func expect(_ all: [Coming], book: String) {
+        guard coming[book] ?? [] != all else { return }
+        coming[book] = all.isEmpty ? nil : all
+        NotificationCenter.default.post(name: .disceFigures, object: book)
+    }
 
     /// Show Me's requests for a book and what they took.
     struct Spent: Codable, Equatable {
@@ -385,11 +414,16 @@ actor FigureWriter {
     let folder: URL
     /// Whether Show Me is on: the setting, or a test's own answer.
     private let isOn: @Sendable () -> Bool
+    /// How long to wait before trying again when the connection fails.
+    private let waits: [Duration]
     /// The latest request for each book being written now: a job finishing takes up where he has read to since.
     private var latest: [String: Request] = [:]
     /// What he asked for himself in each book, oldest first. Reading on never replaces one of these.
     private var asked: [String: [Request]] = [:]
     private var running: Set<String> = []
+    /// The marks still to come: for what he asked for himself, and for the sections being written.
+    private var askedMarks: [String: [ShowMeStatus.Coming]] = [:]
+    private var sectionMarks: [String: [ShowMeStatus.Coming]] = [:]
 
     /// A reader window's word that it has closed. The window sets it the moment it closes, without waiting for the
     /// writer, so even work the writer is busy with (cutting the book into sections, say) sees it before its next
@@ -400,10 +434,12 @@ actor FigureWriter {
         func close() { closed.withLock { $0 = true } }
     }
 
-    init(gateway: Gateway, folder: URL, isOn: @escaping @Sendable () -> Bool = { FigureWriter.on }) {
+    init(gateway: Gateway, folder: URL, isOn: @escaping @Sendable () -> Bool = { FigureWriter.on },
+         waits: [Duration] = [.seconds(5), .seconds(30)]) {
         self.gateway = gateway
         self.folder = folder
         self.isOn = isOn
+        self.waits = waits
     }
 
     nonisolated struct Request: Sendable {
@@ -423,6 +459,8 @@ actor FigureWriter {
         case section
         /// With the book's own figure, when that's what he pointed at: the words are then its caption, if it has one.
         case passage(ShowMe.Spot, Picture? = nil)
+        /// One already planned that nobody is making, by its id: he read past it, or its request failed.
+        case idea(String)
     }
 
     /// One of the book's own figures, as the model sees it.
@@ -447,6 +485,7 @@ actor FigureWriter {
         var asked: Bool? = nil
         /// The book's figure it was picked for: two without captions can sit at the same place in the text.
         var picture: String? = nil
+        var spot: ShowMe.Spot { .init(text: opens, spine: spine, offset: offset, length: length) }
         var id: String { asked == true ? "asked:\(spine):\(offset):\(length)" + (picture.map { ":\($0)" } ?? "") : "show:\(spine):\(offset)" }
     }
 
@@ -502,6 +541,8 @@ actor FigureWriter {
     func prepare(_ r: Request) async {
         guard !r.reader.isClosed else { return }
         if r.asked != nil { asked[r.book, default: []].append(r) } else { latest[r.book] = r }
+        if case .passage(let spot, let picture)? = r.asked, spot.length > 0 { await expect(spot, as: Self.key(spot, picture), r.book) }
+        if case .idea(let id)? = r.asked, let p = Self.planned(id, in: Self.load(folder, book: r.book))?.pick { await expect(p.after ?? p.spot, as: id, r.book) }
         guard !running.contains(r.book) else { return }
         running.insert(r.book)
         defer { running.remove(r.book) }
@@ -510,6 +551,40 @@ actor FigureWriter {
             // Inside the loop, so a request that arrives while this waits is still taken up.
             await doing(r.book, nil)
         }
+        askedMarks[r.book] = nil
+        sectionMarks[r.book] = nil
+        await showMarks(r.book)
+    }
+
+    nonisolated static func planned(_ id: String, in saved: [String: Saved]) -> (key: String, pick: Pick)? {
+        for (key, s) in saved { if let p = s.picks.first(where: { $0.id == id }) { return (key, p) } }
+        return nil
+    }
+
+    nonisolated static func key(_ spot: ShowMe.Spot, _ picture: Picture?) -> String {
+        "asked:\(spot.spine):\(spot.offset):\(spot.length)" + (picture.map { ":\($0.ref)" } ?? "")
+    }
+
+    private func expect(_ spot: ShowMe.Spot, as key: String, _ book: String) async {
+        guard askedMarks[book]?.contains(where: { $0.id == key }) != true else { return }
+        askedMarks[book, default: []].append(.init(id: key, mark: spot))
+        await showMarks(book)
+    }
+
+    /// The figures left to write in these sections, each marked where it will go.
+    private func expect(_ chunks: [Chunk], in saved: [String: Saved], _ r: Request) async {
+        sectionMarks[r.book] = chunks.flatMap { chunk in
+            (Self.earlier(chunk, in: saved) + [chunk.key]).flatMap { saved[$0]?.left ?? [] }
+                .filter { chunk.holds(spine: $0.spine, offset: $0.offset) }
+                .map { .init(id: $0.id, mark: $0.after ?? Self.end(of: chunk) ?? $0.spot, seconds: r.asked == nil ? 180 : 60) }
+        }
+        await showMarks(r.book)
+    }
+
+    private func showMarks(_ book: String) async {
+        let his = askedMarks[book] ?? []
+        let all = his + (sectionMarks[book] ?? []).filter { s in !his.contains { $0.id == s.id } }
+        await MainActor.run { ShowMeStatus.shared.expect(all, book: book) }
     }
 
     /// What to work on next: what he asked for, in the order he asked, before what is written as he reads.
@@ -532,8 +607,9 @@ actor FigureWriter {
         guard let chunk = chunks.first(where: { $0.holds(spine: spot.spine, offset: spot.offset) })
                 ?? chunks.last(where: { c in c.passages.first.map { ($0.spine, $0.start) <= (spot.spine, spot.offset) } ?? false })
                 ?? chunks.first else { return await say(.failed(nil), r) }
-        let key = "asked:\(spot.spine):\(spot.offset):\(spot.length)" + (picture.map { ":\($0.ref)" } ?? "")
+        let key = Self.key(spot, picture)
         let captioned = spot.length > 0
+        if !captioned, let end = Self.end(of: chunk, before: (spot.spine, spot.offset)) { await expect(end, as: key, r.book) }
         let before = Self.load(folder, book: r.book)[key]
         // Asked for twice, it is drawn, and paid for, once.
         if let done = before?.figures.first { return await say(.ready(id: done.id), r) }
@@ -545,7 +621,7 @@ actor FigureWriter {
                 : "THE LEARNER'S FIGURE is the picture above. " + (captioned ? "Its caption:\n\(spot.text.prefix(3_000))" : "The book gives it no caption.")
             let text = "Section: \(chunk.section)\n\n\(chunk.text)\n\n\(his)"
             guard let plan = await attempt(r, { () async throws -> Plan in
-                let data = try await self.gateway.fill(Gateway.planForm, tier: .ahead, system: FigureKit.planRules + "\n\n" + Gateway.askedPlanRules,
+                let data = try await self.gateway.fill(Gateway.planForm, tier: .live, system: FigureKit.planRules + "\n\n" + Gateway.askedPlanRules,
                                                        text: text, images: picture.map { [$0.png] } ?? [], cancelled: { r.reader.isClosed })
                 guard let plan = Self.picks(data, in: chunk) else { throw Gateway.Refusal.badReply }
                 return plan
@@ -555,17 +631,32 @@ actor FigureWriter {
                         offset: spot.offset, length: spot.length,
                         after: captioned ? spot : Self.end(of: chunk, before: (spot.spine, spot.offset)), asked: true, picture: picture?.ref)
             var saved = Self.load(folder, book: r.book)
-            saved[key] = Saved(picks: [pick!], why: plan.why, model: await gateway.config.careful, retention: await gateway.config.retention)
+            saved[key] = Saved(picks: [pick!], why: plan.why, model: await gateway.config.quick, retention: await gateway.config.retention)
             store(saved, book: r.book)
         }
-        guard let pick, wanted(r) else { return }
+        guard let pick else { return }
+        await write(pick, under: key, in: chunk, r, picture: picture?.png)
+    }
+
+    /// One planned idea he asks for in Settings.
+    private func draw(idea id: String, _ r: Request, in chunks: [Chunk]) async {
+        let saved = Self.load(folder, book: r.book)
+        guard let (key, pick) = Self.planned(id, in: saved) else { return }
+        if saved[key]?.figures.contains(where: { $0.id == id }) == true { return await say(.ready(id: id), r) }
+        guard let chunk = chunks.first(where: { $0.holds(spine: pick.spine, offset: pick.offset) }) else { return await say(.failed(nil), r) }
+        await write(pick, under: key, in: chunk, r)
+    }
+
+    /// Writes a figure he is waiting for and saves what came of it under its plan's key.
+    private func write(_ pick: Pick, under key: String, in chunk: Chunk, _ r: Request, picture: Data? = nil) async {
+        guard wanted(r) else { return }
         await doing(r.book, .writing(mechanism: pick.mechanism, id: pick.id))
-        guard let (figure, problems) = await attempt(r, { try await self.write(pick, in: chunk, level: r.level, for: r.reader, asked: true, picture: picture?.png) })
+        guard let (figure, problems) = await attempt(r, { try await self.write(pick, in: chunk, level: r.level, for: r.reader, asked: true, live: true, picture: picture) })
         else { return await say(.failed(refusal), r) }
         var saved = Self.load(folder, book: r.book)
         if let figure {
-            saved[key]?.figures = [figure]
-            saved[key]?.failed = [:]
+            saved[key]?.figures.append(figure)
+            saved[key]?.failed[pick.id] = nil
         } else {
             saved[key]?.failed[pick.id] = problems
             await MainActor.run { Reports.shared.note("figure failed its check", "\(problems.count) problems") }
@@ -615,6 +706,13 @@ actor FigureWriter {
         case .passage(let spot, let picture)?:
             await say(.drawing, r)
             await draw(spot, picture, r, in: chunks)
+            askedMarks[r.book]?.removeAll { $0.id == Self.key(spot, picture) }
+            await showMarks(r.book)
+        case .idea(let id)?:
+            await say(.drawing, r)
+            await draw(idea: id, r, in: chunks)
+            askedMarks[r.book]?.removeAll { $0.id == id }
+            await showMarks(r.book)
         case .section?:
             await say(.drawing, r)
             await work(r, chunks)
@@ -660,6 +758,7 @@ actor FigureWriter {
             store(saved, book: r.book)
             guard !plans.contains(where: { $0.1 == nil }) else { return }
         }
+        await expect(chunks, in: saved, r)
         for chunk in chunks {
             saved = Self.load(folder, book: r.book)
             for key in Self.earlier(chunk, in: saved) + [chunk.key] {
@@ -674,7 +773,10 @@ actor FigureWriter {
                         guard asked[r.book]?.isEmpty != false else { latest[r.book] = r; return }
                     }
                     await doing(r.book, .writing(mechanism: pick.mechanism, id: pick.id))
-                    guard let written = await attempt(r, { try await self.write(pick, in: chunk, level: r.level, for: r.reader, asked: r.asked != nil) }) else { return }
+                    guard let written = await attempt(r, { try await self.write(pick, in: chunk, level: r.level, for: r.reader, asked: r.asked != nil, live: r.asked != nil) }) else {
+                        // Refused or failed, so nothing is being written now.
+                        return await expect([], in: saved, r)
+                    }
                     let (figure, problems) = written
                     saved = Self.load(folder, book: r.book)
                     if let figure { saved[key]?.figures.append(figure) } else {
@@ -684,6 +786,7 @@ actor FigureWriter {
                     }
                     store(saved, book: r.book)
                     if figure != nil { await MainActor.run { NotificationCenter.default.post(name: .disceFigures, object: r.book) } }
+                    await expect(chunks, in: saved, r)
                 }
             }
         }
@@ -708,16 +811,30 @@ actor FigureWriter {
 
     private func attempt<T: Sendable>(_ r: Request, _ request: () async throws -> T) async -> T? {
         do {
-            let result = try await request()
+            let result = try await patiently(r, request)
             if stopped != nil { stopped = nil; await MainActor.run { ShowMeStatus.shared.stop = nil } }
             return result
         } catch {
             guard !r.reader.isClosed, !(error is CancellationError) else { return nil }
-            let stop = ShowMeStatus.Stop(book: r.book, why: Gateway.reason(error), brief: Gateway.brief(error), at: .now)
+            let stop = ShowMeStatus.Stop(book: r.book, why: Gateway.reason(error), brief: Gateway.brief(error), at: .now, passing: error is URLError)
             stopped = stop.why
             brief = stop.brief
             await MainActor.run { ShowMeStatus.shared.stop = stop }
             return nil
+        }
+    }
+
+    /// A request that never got through costs nothing, so it is tried again after each wait. One cut off part way may
+    /// have been paid for, so it is tried only once more.
+    private func patiently<T: Sendable>(_ r: Request, _ request: () async throws -> T) async throws -> T {
+        var left = waits[...]
+        while true {
+            do { return try await request() } catch let error as URLError {
+                guard let wait = left.popFirst(), !r.reader.isClosed else { throw error }
+                if [.networkConnectionLost, .timedOut].contains(error.code) { left = [] }
+                try await Task.sleep(for: wait)
+                guard wanted(r) else { throw error }
+            }
         }
     }
 
@@ -740,13 +857,14 @@ actor FigureWriter {
     /// that fails goes back once with what failed, since most failures are a crowded spot or a long sentence that a
     /// rewrite fixes, and throwing the figure away would waste the long request that wrote it.
     /// `asked` when he asked for it himself, so its rewrite doesn't wait on Show Me being on; `picture` is the book's
-    /// own figure he asked about.
+    /// own figure he asked about. With `live` he is waiting for it, so the quick model writes it, thinking less: about
+    /// a minute, where the careful one takes three.
     func write(_ p: Pick, in chunk: Chunk, level: Int, for reader: Closing = Closing(), asked: Bool = false,
-               picture: Data? = nil) async throws -> (ShowMe?, [String]) {
+               live: Bool = false, picture: Data? = nil) async throws -> (ShowMe?, [String]) {
         let text = Self.brief(p, in: chunk, level: level) + (picture == nil ? "" : "\n\n" + Gateway.pictureRules)
         let images = picture.map { [$0] } ?? []
         struct Filled: Decodable { let title: String; let quote: String; let script: String }
-        var data = try await gateway.fill(Gateway.figureForm, tier: .ahead, system: FigureKit.writeRules, text: text, tokens: Self.tokens, images: images,
+        var data = try await gateway.fill(Gateway.figureForm, tier: live ? .live : .ahead, system: FigureKit.writeRules, text: text, tokens: Self.tokens, effort: live ? "medium" : nil, images: images,
                                           cancelled: { reader.isClosed })
         guard var f = try? JSONDecoder().decode(Filled.self, from: data) else { return (nil, ["The reply wasn't a figure."]) }
         var problems = await FigureCheck.problems(f.script)
@@ -768,7 +886,7 @@ actor FigureWriter {
 
                 Write the figure again with each of these fixed, keeping what works.
                 """
-            data = try await gateway.fill(Gateway.figureForm, tier: .ahead, system: FigureKit.writeRules, text: text, own: fix, tokens: Self.tokens, images: images,
+            data = try await gateway.fill(Gateway.figureForm, tier: live ? .live : .ahead, system: FigureKit.writeRules, text: text, own: fix, tokens: Self.tokens, effort: live ? "medium" : nil, images: images,
                                           cancelled: { reader.isClosed })
             guard let again = try? JSONDecoder().decode(Filled.self, from: data) else { return (nil, problems) }
             f = again

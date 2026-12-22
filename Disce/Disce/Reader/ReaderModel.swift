@@ -160,6 +160,8 @@ struct ShowMark: Identifiable, Equatable {
     let id: String
     let title: String
     let at: CGPoint
+    /// Its figure is still being made: greyed, and nothing opens.
+    var coming = false
 }
 
 /// One open book: where the reader is, what the page should look like, and the marks on it.
@@ -511,7 +513,14 @@ final class ReaderModel {
 
     /// The figures on this EPUB file, for the page to draw their marks after the sentences their explanations end on.
     private var showMeJSON: [[String: Any]] {
-        pdf != nil ? [] : showMes.filter { $0.mark.spine == spine }.map { ["id": $0.id, "at": $0.mark.offset + $0.mark.length, "title": $0.title] }
+        guard pdf == nil else { return [] }
+        return showMes.filter { $0.mark.spine == spine }.map { ["id": $0.id, "at": $0.mark.offset + $0.mark.length, "title": $0.title] }
+            + coming.filter { $0.mark.spine == spine }.map { ["id": $0.id, "at": $0.mark.offset + $0.mark.length, "coming": true] }
+    }
+
+    /// The figures being made for this book now, less any already here.
+    private var coming: [ShowMeStatus.Coming] {
+        (ShowMeStatus.shared.coming[record.id] ?? []).filter { c in !showMes.contains { $0.id == c.id } }
     }
 
     /// The window's view for Show Me figures, made with the book's first figure and kept while the window is open.
@@ -578,11 +587,12 @@ final class ReaderModel {
     /// a two-column page's right column gets its mark in the right margin, so the mark never sits on the left column's
     /// words.
     private func placeShowMarks() {
-        guard let pdfView, let pdf, !showMes.isEmpty || !showMarks.isEmpty else { return }
+        let all = showMes.map { (id: $0.id, title: $0.title, mark: $0.mark, coming: false) } + coming.map { (id: $0.id, title: "", mark: $0.mark, coming: true) }
+        guard let pdfView, let pdf, !all.isEmpty || !showMarks.isEmpty else { return }
         var out: [ShowMark] = []
         for pg in pdfView.visiblePages {
             let i = pdf.index(for: pg)
-            for s in showMes where s.mark.spine == i {
+            for s in all where s.mark.spine == i {
                 // A word or two he selected is too short to look for, so it is taken from its own place.
                 let place = Self.selection(s.mark.text, near: s.mark.offset, on: pg)
                     ?? pg.selection(for: NSRange(location: s.mark.offset, length: s.mark.length))
@@ -594,7 +604,7 @@ final class ReaderModel {
                 guard let line = showLines[s.id] else { continue }
                 let r = pdfRect(line), edge = pdfRect(pg.bounds(for: pdfView.displayBox), on: pg)
                 let x = r.minX > edge.midX ? (r.maxX + edge.maxX) / 2 : (edge.minX + r.minX) / 2
-                out.append(ShowMark(id: s.id, title: s.title, at: CGPoint(x: x, y: r.midY)))
+                out.append(ShowMark(id: s.id, title: s.title, at: CGPoint(x: x, y: r.midY), coming: s.coming))
             }
         }
         if out != showMarks { showMarks = out }
@@ -892,12 +902,14 @@ final class ReaderModel {
     @ObservationIgnored private let figureReader = FigureWriter.Closing()
 
     /// How hard a figure written now should ask.
-    private var figureLevel: Int {
-        let picks = log.events(book: record.id, kinds: [.figured]).compactMap { e -> Bool? in
+    private var figureLevel: Int { Self.figureLevel(record.id) }
+    static func figureLevel(_ book: String) -> Int {
+        let log = EventLog.shared
+        let picks = log.events(book: book, kinds: [.figured]).compactMap { e -> Bool? in
             let d = e.data.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
             return d?["first"] as? Bool == true ? d?["right"] as? Bool : nil
         }
-        return FigureWriter.level(book: record.id, answers: log.answers(), picks: picks)
+        return FigureWriter.level(book: book, answers: log.answers(), picks: picks)
     }
 
     /// Draws the words he selected or highlighted, whether or not Show Me writes as he reads. The section around them
@@ -1531,6 +1543,8 @@ final class ReaderModel {
             if !opened { opened = true; lookBack(); logEvent(.opened) }
             windowActive = true
             moved()
+            // Back at the book after the connection failed: Show Me goes on from here.
+            if ShowMeStatus.shared.stop.map({ $0.passing && $0.at.timeIntervalSinceNow < -60 }) == true { figureEntry = .none; writeFiguresAhead() }
             presence = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
                     let idle = Self.sinceInput

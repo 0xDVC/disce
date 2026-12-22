@@ -202,9 +202,18 @@ private struct ShowMeSettings: View {
                 Text("Figures")
             } footer: {
                 if showMe, let stop = ShowMeStatus.shared.stop {
-                    Label("Stopped at \(stop.at.formatted(date: .omitted, time: .shortened)): \(stop.why)",
-                          systemImage: "exclamationmark.triangle")
-                        .font(.callout).foregroundStyle(.red)
+                    HStack(alignment: .firstTextBaseline) {
+                        Label("Stopped at \(stop.at.formatted(date: .omitted, time: .shortened)): \(stop.why)",
+                              systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.red)
+                        // Open books go on from where they are; it says so again if it still can't.
+                        Button("Try Again") {
+                            ShowMeStatus.shared.stop = nil
+                            NotificationCenter.default.post(name: .disceFigures, object: nil)
+                        }
+                        .buttonStyle(.coralLink)
+                    }
+                    .font(.callout)
                 }
             }
             if showMe {

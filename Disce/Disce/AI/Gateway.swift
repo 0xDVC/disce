@@ -83,9 +83,11 @@ actor Gateway {
     /// Asks the model to fill in `form`, and returns what it filled in as JSON for the caller to decode and check.
     /// `own` follows `text` and holds Disce's own words and the model's earlier work, such as a figure's script sent
     /// back to be fixed. `tokens` raises the reply's length for a form that holds a lot, such as a figure's script.
+    /// `effort` is how hard the provider's own model thinks, when its default takes longer than the job is worth; one he
+    /// chose himself may not take the setting, and OpenRouter would refuse the request.
     /// `images`, PNGs, go before the text: pictures of a figure, for the look-back and the figure eval's judge.
     /// `cancelled` is asked just before the book's text goes out: work for a window that has closed by then sends nothing.
-    func fill(_ form: Form, tier: Tier, system: String, text: String, own: String = "", tokens: Int? = nil, images: [Data] = [],
+    func fill(_ form: Form, tier: Tier, system: String, text: String, own: String = "", tokens: Int? = nil, effort: String? = nil, images: [Data] = [],
               cancelled: @escaping @Sendable () -> Bool = { false }) async throws -> Data {
         // The limit is on the book's text. The system is Disce's own fixed instructions, which for a figure carry the
         // whole figure skill, and `own` isn't the book's: a figure's script sent back with a long section would
@@ -115,7 +117,7 @@ actor Gateway {
                 "messages": [["role": "user", "content": images.isEmpty ? words as Any : (pictures + [["type": "text", "text": words]]) as Any]],
             ]
             let body = try JSONSerialization.data(withJSONObject: head).dropLast()
-                + Data(#","output_config":{"format":{"type":"json_schema","schema":"#.utf8) + form.schema + Data("}}}".utf8)
+                + Data(#","output_config":{\#(effort.map { #""effort":"\#($0)","# } ?? "")"format":{"type":"json_schema","schema":"#.utf8) + form.schema + Data("}}}".utf8)
             let (data, _) = try await send(Self.anthropicMessages, body: body, timeout: timeout)
             let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             used = .anthropic(json?["usage"] as? [String: Any], model: model)
@@ -137,6 +139,7 @@ actor Gateway {
             // Its thinking counts against the reply's tokens: a model left to think at length, such as Gemini 4 Neon,
             // cuts its grades off before the tutor speaks.
             if tier == .live && config.thinkBriefly { head["reasoning"] = ["effort": "low"] }
+            else if let effort, model == config.provider.models.quick || model == config.provider.models.careful { head["reasoning"] = ["effort": effort] }
             let body = try JSONSerialization.data(withJSONObject: head).dropLast()
                 + Data(#","response_format":{"type":"json_schema","json_schema":{"name":"\#(form.name)","strict":true,"schema":"#.utf8)
                 + form.schema + Data("}}}".utf8)
@@ -169,7 +172,13 @@ actor Gateway {
     /// Why a request failed, in a sentence: the provider's own words when it gave some.
     nonisolated static func reason(_ error: any Error) -> String {
         guard let refusal = error as? Refusal else {
-            return error is URLError ? "Disce couldn\u{2019}t reach the model\u{2019}s provider." : "\(error)"
+            switch (error as? URLError)?.code {
+            case nil: return "\(error)"
+            case .notConnectedToInternet: return "This Mac is offline."
+            case .networkConnectionLost: return "The connection dropped before the model answered."
+            case .timedOut: return "The model took too long to answer."
+            default: return "Disce couldn\u{2019}t reach the model\u{2019}s provider."
+            }
         }
         switch refusal {
         case .http(let code, let message): return message.isEmpty ? "The provider answered with error \(code)." : message
@@ -253,7 +262,15 @@ actor Gateway {
             request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         }
         request.setValue("application/json", forHTTPHeaderField: "content-type")
-        let (data, response) = try await transport.send(request)
+        let (data, response): (Data, HTTPURLResponse)
+        do { (data, response) = try await transport.send(request) } catch let error as URLError {
+            // An offline Mac isn't a fault; a request cut off on the way is worth knowing about.
+            if ![.notConnectedToInternet, .cancelled].contains(error.code) {
+                let host = endpoint.host
+                await MainActor.run { Reports.shared.note("model request cut off", "\(host) \(error.code.rawValue)") }
+            }
+            throw error
+        }
         guard (200..<300).contains(response.statusCode) else {
             let error = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? [String: Any]
             let status = response.statusCode, host = endpoint.host

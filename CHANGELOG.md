@@ -10,6 +10,19 @@ Unreleased to the version and date, and copy that section into the update's note
 
 ## [Unreleased]
 
+### Added
+- A greyed Show Me button marks where each figure being drawn will appear, on the page itself, and turns coral when
+  the figure is ready. One being drawn for a section waits at that section's end.
+- In Settings, Show Me says about how many minutes each figure has left. One nobody is making, such as an idea in a
+  section you've read past, says Not drawn and has Draw It, where it used to say Waiting for good. Show More lists
+  every idea.
+
+### Changed
+- A figure you ask for with Show Me comes in about a minute, not three: the quick model draws it. Figures drawn ahead
+  of your reading still come from the careful one.
+- Show Me tries again by itself when the connection drops, and goes on when you come back to the book. Before, one
+  drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
+
 ### Fixed
 - What you saved for later is offered when you read past a chapter, even when the next page opens in the following chapter's subsections, and names the chapter you finished.
 - Back (⌘[) over Practice or what you saved now takes you back to the page, instead of moving the hidden page underneath; Add Bookmark (⌘D) waits until the page is showing.

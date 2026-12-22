@@ -970,13 +970,13 @@ struct PageArea: View {
         .animation(.smooth(duration: 0.22), value: model.openMark)
     }
 
-    /// A figure takes minutes, so the notice says so and goes; it comes back when the figure is ready to open.
+    /// A figure takes a minute or more, so the notice says so and goes; it comes back when the figure is ready to open.
     private func askedNotice(_ a: ShowMeStatus.Asked) -> some View {
         HStack(spacing: 8) {
             switch a {
             case .drawing:
                 ProgressView().controlSize(.mini)
-                Text("Drawing it. Read on, it takes a few minutes")
+                Text("Drawing it. Read on, it takes about a minute")
             case .ready(let id):
                 Text("Your figure is ready")
                 Button("Show Me") { asked = nil; model.openShowMe(id) }

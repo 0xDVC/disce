@@ -139,6 +139,14 @@ struct GatewayTests {
         #expect(next.contains("HE ASKS: Who chose half?") && next.contains("You said: Partly: it clears the queue fast."))
     }
 
+    @Test func `a job told how hard to think sends that beside its form`() async throws {
+        let f = Fake(org: "org-zdr", reply: ["say": "x"])
+        _ = try await Gateway(config: confirmed, transport: f).fill(Gateway.holeForm, tier: .live, system: "", text: "x", effort: "medium")
+        let sent = try json(#require(await f.lastBody))
+        let output = try #require(sent["output_config"] as? [String: Any])
+        #expect(output["effort"] as? String == "medium" && output["format"] != nil)
+    }
+
     @Test func `Ask can answer from a chapter he read earlier, and its link says which chapter`() async throws {
         let read = "A cache keeps recent data close to the processor, so most reads never reach main memory."
         let earlier = Passage(spine: 2, start: 40, text: read, chapter: "Caches", chapterKey: 2, page: "40")

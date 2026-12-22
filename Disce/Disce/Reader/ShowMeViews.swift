@@ -114,22 +114,28 @@ struct ShowMeMark: View {
     var body: some View {
         Button(action: open) {
             ZStack {
-                Circle().stroke(Color.coralText, lineWidth: 1.5)
-                    .scaleEffect(ring ? 2.2 : 1).opacity(ring ? 0 : reduce ? 0 : 0.7)
-                Circle().fill(Color.coralText)
+                if !mark.coming {
+                    Circle().stroke(Color.coralText, lineWidth: 1.5)
+                        .scaleEffect(ring ? 2.2 : 1).opacity(ring ? 0 : reduce ? 0 : 0.7)
+                }
+                Circle().fill(mark.coming ? Color.secondary : Color.coralText)
                 Image(systemName: "play.fill").font(.system(size: 8, weight: .black)).foregroundStyle(paper).offset(x: 0.7)
             }
             .frame(width: 18, height: 18)
-            .scaleEffect(hover ? 1.12 : 1)
+            .opacity(mark.coming ? 0.4 : 1)
+            .scaleEffect(hover && !mark.coming ? 1.12 : 1)
             .frame(width: 30, height: 30)
             .contentShape(Circle())
         }
         .buttonStyle(MarkPress())
+        .disabled(mark.coming)
         .onHover { h in withAnimation(h ? .easeOut(duration: 0.12) : .easeOut(duration: 0.2)) { hover = h } }
-        .help("Show Me: \(mark.title)")
-        .accessibilityLabel("Show Me: \(mark.title)")
-        .onAppear {
-            guard !reduce else { return }
+        .help(mark.coming ? "Show Me is drawing this" : "Show Me: \(mark.title)")
+        .accessibilityLabel(mark.coming ? "Show Me is drawing this" : "Show Me: \(mark.title)")
+        .animation(.easeOut(duration: 0.25), value: mark.coming)
+        // The ring says a figure is here, so it waits until one is.
+        .onChange(of: mark.coming, initial: true) {
+            guard !reduce, !mark.coming else { return }
             withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 1.1).delay(0.26)) { ring = true }
         }
     }
