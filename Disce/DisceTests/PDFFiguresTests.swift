@@ -159,4 +159,24 @@ struct PDFTextTests {
         #expect(pdfText(listing) == "def countdown(n):\n    if n <= 0:\n        print('Blastoff!')")
         #expect(codeListing(on: p, at: CGPoint(x: 80, y: 553)) == nil)
     }
+
+    @Test func `shift and an arrow grow a PDF selection by a word or a line, and stop at the page's last line`() throws {
+        let p = page("Times-Roman", [(50, "The cache holds recently used lines"), (50, "of memory near the processor.")])
+        let doc = try #require(p.document), text = try #require(p.string as NSString?)
+        func select(_ words: String) throws -> PDFSelection {
+            let r = text.range(of: words)
+            return try #require(doc.selection(from: p, atCharacterIndex: r.location, to: p, atCharacterIndex: NSMaxRange(r) - 1))
+        }
+        func grown(_ words: String, _ key: UInt16) throws -> String? {
+            try pdfGrown(select(words), by: key)?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        // A step of one character would land on the space after "cache", which whole words drop again.
+        #expect(try grown("The cache", 124) == "The cache holds")
+        #expect(try grown("The cache holds", 123) == "The cache")
+        // Just below a line PDFKit finds no character and says NSNotFound, which once overflowed and crashed.
+        #expect(try grown("The cache", 125)?.hasPrefix("The cache holds recently used lines\nof m") == true)
+        let up = try #require(try grown("The cache holds recently used lines\nof memory", 126))
+        #expect(up.hasPrefix("The cache") && !up.contains("\n"))
+        #expect(try grown("the processor", 125) == nil)
+    }
 }

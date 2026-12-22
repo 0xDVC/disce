@@ -27,6 +27,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- In a PDF, Shift-Down no longer quits Disce, Shift-Up and Shift-Down move a line every time instead of often doing
+  nothing, and Shift-Right grows the selection a word at a time.
 - Practice no longer says Done for today after two or three questions while ideas you've read are still unasked, which
   happened most on days you missed a few. Each time you start it, up to six new ideas come up.
 - Shift and an arrow key grow or shrink the words you've selected, in books and PDFs, instead of turning the page.

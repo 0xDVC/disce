@@ -2138,28 +2138,9 @@ final class ReaderModel {
     /// ⇧ and an arrow grow or shrink the words selected on a PDF page from their far end, a word or a line at a time,
     /// as everywhere on a Mac. PDFKit leaves the keys to its own view, which only scrolls with them.
     func pdfExtend(_ key: UInt16) -> Bool {
-        guard let v = pdfView, let pdf, let sel = v.currentSelection, let first = sel.pages.first, let page = sel.pages.last,
-              case let n = sel.numberOfTextRanges(on: page), n > 0, let text = page.string as NSString? else { return false }
-        let start = sel.range(at: 0, on: first).location
-        var end = NSMaxRange(sel.range(at: n - 1, on: page))
-        let space = { (i: Int) in (text.substring(with: NSRange(location: i, length: 1)) as String).allSatisfy(\.isWhitespace) }
-        switch key {
-        case 124: end = min(text.length, end + 1)
-        case 123:
-            // Back past the last word to the end of the one before it, never past the first.
-            var i = end - 1
-            while i > 0, !space(i) { i -= 1 }
-            while i > 0, space(i - 1) { i -= 1 }
-            guard first != page || i > start else { return true }
-            end = i
-        case 125, 126:
-            let b = page.characterBounds(at: max(0, end - 1))
-            let i = page.characterIndex(at: CGPoint(x: b.midX, y: key == 125 ? b.minY - b.height * 0.8 : b.maxY + b.height * 0.8))
-            guard i >= 0, key == 125 ? i >= end : i < end - 1 else { return true }
-            end = key == 125 ? i + 1 : max(first == page ? start + 1 : 0, i + 1)
-        default: return false
-        }
-        guard let grown = pdf.selection(from: first, atCharacterIndex: start, to: page, atCharacterIndex: max(0, end - 1)) else { return true }
+        guard (123...126).contains(key), let v = pdfView, let sel = v.currentSelection,
+              let page = sel.pages.last, sel.numberOfTextRanges(on: page) > 0 else { return false }
+        guard let grown = pdfGrown(sel, by: key) else { return true }
         v.setCurrentSelection(grown, animate: false)
         _ = take(grown)
         return true
@@ -2547,6 +2528,48 @@ nonisolated func pdfText(_ sel: PDFSelection) -> String {
         let measured = Int(((l.x - left) / pitch).rounded())
         return String(repeating: " ", count: measured > 0 ? measured : l.lead) + l.text
     }.joined(separator: "\n")
+}
+
+/// The words selected on a PDF page grown or shrunk from their far end by an arrow key (123 to 126), a word or a line at a
+/// time, or nil when the key can't move it: at the page's last line, say, or when PDFKit's ranges don't fit its text.
+nonisolated func pdfGrown(_ sel: PDFSelection, by key: UInt16) -> PDFSelection? {
+    guard let first = sel.pages.first, let page = sel.pages.last, let pdf = page.document,
+          sel.numberOfTextRanges(on: first) > 0, case let n = sel.numberOfTextRanges(on: page), n > 0,
+          let text = page.string as NSString?, text.length > 0 else { return nil }
+    let start = sel.range(at: 0, on: first).location
+    // PDFKit's ranges and its page's text don't always agree on length; past the text, nothing can be looked at.
+    var end = min(text.length, NSMaxRange(sel.range(at: n - 1, on: page)))
+    guard start != NSNotFound, end > 0 else { return nil }
+    let space = { (i: Int) in i < 0 || i >= text.length || CharacterSet.whitespacesAndNewlines.contains(UnicodeScalar(text.character(at: i)) ?? " ") }
+    switch key {
+    case 124:
+        // On to the end of the next word: a step of one character lands on a space, which whole words drop again.
+        var i = end
+        while i < text.length, space(i) { i += 1 }
+        while i < text.length, !space(i) { i += 1 }
+        guard i > end else { return nil }
+        end = i
+    case 123:
+        // Back past the last word to the end of the one before it, never past the first.
+        var i = end - 1
+        while i > 0, !space(i) { i -= 1 }
+        while i > 0, space(i - 1) { i -= 1 }
+        guard first != page || i > start else { return nil }
+        end = i
+    case 125, 126:
+        // The line below or above, straight down or up from the far end. Between lines PDFKit finds no character and
+        // says NSNotFound, so look on a little at a time, as far as two more lines.
+        let b = page.characterBounds(at: max(0, end - 1))
+        let line = page.selectionForLine(at: CGPoint(x: b.midX, y: b.midY))?.bounds(for: page) ?? b
+        var i = NSNotFound
+        for step in 1...Int(max(8, line.height * 3) / 2) where !(0..<text.length).contains(i) {
+            i = page.characterIndex(at: CGPoint(x: b.midX, y: key == 125 ? line.minY - CGFloat(step * 2) : line.maxY + CGFloat(step * 2)))
+        }
+        guard (0..<text.length).contains(i), key == 125 ? i >= end : i < end - 1 else { return nil }
+        end = key == 125 ? i + 1 : max(first == page ? start + 1 : 1, i + 1)
+    default: return nil
+    }
+    return pdf.selection(from: first, atCharacterIndex: start, to: page, atCharacterIndex: max(0, end - 1))
 }
 
 /// The code listing a point on a PDF page falls in: the line there, when it is set in a typewriter face, and the
