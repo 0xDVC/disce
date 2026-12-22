@@ -107,6 +107,9 @@ final class ChromeView: NSView {
         stop()
         guard let w = window else { return }
         w.acceptsMouseMovedEvents = true
+        // A boundless window keeps no strip for a tab bar: merged into tabs, or opened as one with Prefer Tabs set
+        // to Always, the bar lay over the page and the title over the tabs. Books keeps its windows apart too.
+        w.tabbingMode = .disallowed
         quiet()
         // SwiftUI builds the split view after the window appears.
         DispatchQueue.main.async { [weak self] in self?.quiet(); self?.noteButton() }
