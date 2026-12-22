@@ -40,8 +40,11 @@ Unreleased to the version and date, and copy that section into the update's note
 - A PDF locked with a password says so when you add it, instead of claiming it's scanned pages with no text.
 - Opening several files Disce can't read names every one of them, on a card at the foot of the library. Before, an
   alert named only the first, and its OK cleared the others unseen.
-- In a PDF, Shift-Down no longer quits Disce, Shift-Up and Shift-Down move a line every time instead of often doing
-  nothing, and Shift-Right grows the selection a word at a time.
+- In a PDF, Shift-Down no longer quits Disce, and Shift-Right grows the selection a word at a time. Shift-Up and
+  Shift-Down move a line every time, through short lines, gaps and headings, where they used to stop or skip lines. In
+  Scroll they carry on to the next page, and the page follows; they also work after you've scrolled away from the bar.
+- The bar over selected words stays put while Shift and the arrow keys change the selection, instead of flickering at
+  every key.
 - Practice no longer says Done for today after two or three questions while ideas you've read are still unasked, which
   happened most on days you missed a few. Each time you start it, up to six new ideas come up.
 - Shift and an arrow key grow or shrink the words you've selected, in books and PDFs, instead of turning the page.

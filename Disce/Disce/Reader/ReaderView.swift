@@ -1912,7 +1912,8 @@ struct PageLayer: View {
             // Above the words unless that would put it in the title bar, as over a PDF page's first line.
             let h = SelectionCapsule.height, above = s.rect.minY - 8 - h > PageArea.bar
             // It grows a little out of the words (above them or below) and fades in; it leaves with a plain fade.
-            // Kept barely there, as it shows on every selection. A new selection is a new capsule, not a slide.
+            // Kept barely there, as it shows on every selection. A new selection is a new capsule, not a slide; words
+            // growing or shrinking under the arrow keys keep the one they have.
             SelectionCapsule(model: model, selection: s)
                 .hitFrame(hits, "capsule")
                 // The glass arrives as a material: growing out of the words, coming into focus as it does.
@@ -1925,7 +1926,7 @@ struct PageLayer: View {
                 .id(PageSelectionKey(s))
                 // Kept inside the layer: past its edge it would still draw, but take no clicks. Words that fill the
                 // page from top to foot get it over their last line.
-                .position(x: clamp(s.rect.midX, 150, size.width - 150),
+                .position(x: clamp(model.capsuleX, 150, size.width - 150),
                           y: above ? s.rect.minY - 8 - h / 2 : min(s.rect.maxY + 8 + h / 2, size.height - h / 2 - 4))
         }
         if let ref = model.openMark, let h = model.mark(ref.id) {
@@ -1983,10 +1984,10 @@ struct PageLayer: View {
     private func clamp(_ v: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat { max(lo, min(max(lo, hi), v)) }
 }
 
-/// Which words a capsule belongs to, so a different selection brings a new capsule.
+/// Which words a capsule belongs to, by where they start, so a selection somewhere else brings a new capsule.
 struct PageSelectionKey: Hashable {
-    let spine: Int?, start: Int, end: Int
-    init(_ s: PageSelection) { spine = s.spine; start = s.start; end = s.end }
+    let spine: Int?, start: Int
+    init(_ s: PageSelection) { spine = s.spine; start = s.start }
 }
 
 /// Frames of the floating controls, so the layer above the web view takes clicks only on them.

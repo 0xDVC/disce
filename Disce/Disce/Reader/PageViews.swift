@@ -210,9 +210,10 @@ func pageKeys(_ model: ReaderModel, in view: NSView) -> Any? {
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view, weak model] e in
         guard let view, let model, let w = view.window, e.window === w, !model.covered,
               !(w.firstResponder is NSText) else { return e }
-        // ⇧ and an arrow change the words selected on a PDF page; the page script does it for a book.
+        // ⇧ and an arrow change the words selected on a PDF page, with their capsule showing or closed by a scroll; the
+        // page script does it for a book.
         if e.modifierFlags.intersection([.command, .option, .control, .shift]) == .shift, (123...126).contains(e.keyCode),
-           model.pdf != nil, model.selection != nil {
+           model.pdf != nil {
             return model.pdfExtend(e.keyCode) ? nil : e
         }
         guard e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return e }

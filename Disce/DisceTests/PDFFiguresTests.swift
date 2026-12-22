@@ -160,7 +160,7 @@ struct PDFTextTests {
         #expect(codeListing(on: p, at: CGPoint(x: 80, y: 553)) == nil)
     }
 
-    @Test func `shift and an arrow grow a PDF selection by a word or a line, and stop at the page's last line`() throws {
+    @Test func `shift and an arrow grow a PDF selection by a word or a line, and stop at the book's last line`() throws {
         let p = page("Times-Roman", [(50, "The cache holds recently used lines"), (50, "of memory near the processor.")])
         let doc = try #require(p.document), text = try #require(p.string as NSString?)
         func select(_ words: String) throws -> PDFSelection {
@@ -168,7 +168,7 @@ struct PDFTextTests {
             return try #require(doc.selection(from: p, atCharacterIndex: r.location, to: p, atCharacterIndex: NSMaxRange(r) - 1))
         }
         func grown(_ words: String, _ key: UInt16) throws -> String? {
-            try pdfGrown(select(words), by: key)?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+            try pdfGrown(select(words), by: key)?.words.string?.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         // A step of one character would land on the space after "cache", which whole words drop again.
         #expect(try grown("The cache", 124) == "The cache holds")
@@ -178,5 +178,33 @@ struct PDFTextTests {
         let up = try #require(try grown("The cache holds recently used lines\nof memory", 126))
         #expect(up.hasPrefix("The cache") && !up.contains("\n"))
         #expect(try grown("the processor", 125) == nil)
+    }
+
+    @Test func `shift and down go through short lines, over gaps and on to the next page, and shift and up come back`() throws {
+        let p = page("Times-Roman", [(50, "A queue in front of a model hides its real"), (50, "cost."), (50, ""), (50, ""), (50, ""), (50, ""),
+                                     (50, "Agents make many calls in turn, each of them")])
+        let doc = try #require(p.document)
+        doc.insert(page("Times-Roman", [(50, "a small delay that the reader feels"), (50, "in the end.")]), at: 1)
+        let text = try #require(p.string as NSString?), r = text.range(of: "front of a model")
+        var sel = try #require(doc.selection(from: p, atCharacterIndex: r.location, to: p, atCharacterIndex: NSMaxRange(r) - 1))
+        var x: CGFloat?
+        func press(_ key: UInt16) throws -> String {
+            let g = try #require(pdfGrown(sel, by: key, x: x))
+            (sel, x) = g
+            return try #require(sel.string?.split(whereSeparator: \.isNewline).last.map(String.init))
+        }
+        // A short line gives its last letter, and the long one after it the place the first line's words ended.
+        #expect(try press(125) == "cost.")
+        let third = try press(125)
+        #expect(third.hasPrefix("Agents make many calls") && !third.hasSuffix("them"))
+        let over = try press(125)
+        #expect(sel.pages.count == 2 && over.hasPrefix("a small delay that"))
+        #expect(try press(125) == "in the end.")
+        #expect(pdfGrown(sel, by: 125, x: x) == nil)
+        #expect(try press(126) == over)
+        #expect(try press(126) == third)
+        #expect(try press(126) == "cost.")
+        // From a line's end, back a word.
+        #expect(try press(123).hasSuffix("its real"))
     }
 }
