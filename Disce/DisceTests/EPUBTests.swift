@@ -406,7 +406,10 @@ struct EPUBTests {
 
     @Test(arguments: [("One: The Basics", "1", "The Basics"), ("Chapter 12. Delays", "12", "Delays"),
                       ("Part One: Structure", nil, "Part One: Structure"), ("Preface", nil, "Preface"),
-                      ("1.1 What Is the Internet?", nil, "1.1 What Is the Internet?")])
+                      ("1.1 What Is the Internet?", nil, "1.1 What Is the Internet?"),
+                      ("He rode a black horse. CHAPTER III.", nil, "CHAPTER III."),
+                      ("\u{201C}Protested he must be entirely mistaken.\u{201D} CHAPTER XXIII.", nil, "CHAPTER XXIII."),
+                      ("Mr. Bingley's Chapter", nil, "Mr. Bingley's Chapter")])
     func `chapter numbers split from titles`(label: String, number: String?, title: String) {
         let (n, t) = EPUBBook.splitNumber(label)
         #expect(n == number && t == title)

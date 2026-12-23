@@ -34,6 +34,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- Contents in Project Gutenberg's illustrated books names each chapter, such as CHAPTER III., not the caption of the
+  picture before it.
 - A PDF highlight that runs on over a page leaves out the page's number. The number at the page's foot was marked and
   quoted with the words.
 - A bookmark on a page that opens with its chapter's heading lists the words after it in the sidebar, not the heading

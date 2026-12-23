@@ -206,6 +206,10 @@ nonisolated struct EPUBBook: Sendable {
 
     /// "One: The Basics" → ("1", "The Basics"); "Chapter 3. Delays" → ("3", "Delays"); others unchanged.
     static func splitNumber(_ label: String) -> (String?, String) {
+        // Project Gutenberg's illustrated books head a chapter with its picture, whose caption goes into the contents
+        // before the heading: "He rode a black horse. CHAPTER III." The heading is the label.
+        let captioned = /^.+[.!?\u{201D}"]\s+((?:chapter|book|part|volume)\s+(?:[ivxlc]+|[0-9]{1,3})\.?)$/.ignoresCase()
+        if let m = label.wholeMatch(of: captioned) { return (nil, String(m.1)) }
         // "1.1 What Is the Internet?" is a section number, not chapter 1, so a digit can't follow the separator.
         let pattern = /^(?:chapter\s+)?([0-9]{1,3}|[a-z]+)\s*[:.\u{2013}\u{2014}-](?!\d)\s*(.+)$/.ignoresCase()
         guard let m = label.wholeMatch(of: pattern) else { return (nil, label) }
