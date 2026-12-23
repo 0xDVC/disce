@@ -10,6 +10,8 @@ struct LibraryView: View {
     @State private var settled = false
     /// The shelf is scrolled to its top. Scrolled down, the covers pass under the title band, so the title steps away.
     @State private var atTop = true
+    /// How tall the cards at the window's foot stand.
+    @State private var notices: CGFloat = 0
     @Environment(\.openWindow) private var openWindow
     @State private var newName = ""
 
@@ -51,6 +53,8 @@ struct LibraryView: View {
                     .padding(.bottom, 40)
                 }
                 .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top < 8 } action: { atTop = $1 }
+                // The shelf scrolls on far enough to bring its last row up clear of the cards at the foot.
+                .contentMargins(.bottom, notices, for: .scrollContent)
             }
         }
         // The whole window, so the title sits in the title bar's band and a drop lands anywhere.
@@ -76,9 +80,6 @@ struct LibraryView: View {
                 }
             }
         }
-        // First-launch questions and Undo stand at the foot of the window. An inset, so the shelf scrolls up clear of
-        // them: laid over it, they hid the last row's books for good.
-        .safeAreaInset(edge: .bottom, spacing: 0) { LibraryNotices() }
         .overlay {
             if dropping {
                 // Concentric with the window's corner, 8pt in from its edge.
@@ -93,6 +94,10 @@ struct LibraryView: View {
             return true
         } isTargeted: { dropping = $0 }
         .onAppear { library.opener = { openWindow(value: $0) } }
+        // First-launch questions and Undo stand at the foot of the window, over it, so they never make it taller.
+        .overlay(alignment: .bottom) {
+            LibraryNotices().onGeometryChange(for: CGFloat.self) { $0.size.height } action: { notices = $0 }
+        }
     }
 
     /// No books yet: one thing to do, said once, with a button for it. The window is the drop target; while a file is
