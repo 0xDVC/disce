@@ -422,6 +422,8 @@ struct GatewayTests {
         let idea = "how the window halves after a loss"
         #expect(try await ask(.question, show: "Show me \(idea).").0 == idea)
         #expect(try await ask(.question, show: "").0 == nil)
+        #expect(try await ask(.question, show: "How the queue grows").0 == "how the queue grows")
+        #expect(try await ask(.question, show: "TCP's window halving after a loss").0 == "TCP's window halving after a loss")
         #expect(try await ask(.hint, show: idea).0 == nil)
         #expect(try await ask(.question, show: Array(repeating: "long", count: 13).joined(separator: " ")).0 == nil)
         var offered = AskTurn(depth: .question, question: "Why?", answer: "It backs off.")

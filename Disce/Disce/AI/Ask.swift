@@ -117,7 +117,10 @@ nonisolated extension Grounding {
     /// The model's offer as it follows \u{201C}Show me\u{201D}, or nil when it made none or one too long for its line.
     static func showable(_ s: String) -> String? {
         let s = tidy(s).replacing(/^show me\s+/.ignoresCase(), with: "").trimmingCharacters(in: CharacterSet(charactersIn: " .?!"))
-        return (3...12).contains(s.split(separator: " ").count) ? s.prefix(1).lowercased() + s.dropFirst() : nil
+        let words = s.split(separator: " ")
+        guard (3...12).contains(words.count) else { return nil }
+        // \u{201C}How the queue grows\u{201D} follows \u{201C}Show me\u{201D} in lower case; \u{201C}TCP\u{2019}s window\u{201D} and \u{201C}iPhone\u{201D} keep theirs.
+        return words[0].dropFirst().contains(where: \.isUppercase) ? s : s.prefix(1).lowercased() + s.dropFirst()
     }
 }
 
