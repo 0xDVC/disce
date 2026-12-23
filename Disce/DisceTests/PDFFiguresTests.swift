@@ -150,6 +150,34 @@ struct PDFTextTests {
         #expect(pdfText(sel) == "The cache holds recently used lines of memory near the processor.")
     }
 
+    @Test func `words over a PDF's page break leave out the page numbers, not a number in the words`() throws {
+        let data = NSMutableData()
+        var media = CGRect(x: 0, y: 0, width: 400, height: 600)
+        let ctx = CGContext(consumer: CGDataConsumer(data: data)!, mediaBox: &media, nil)!
+        // Page 1 numbered at its foot, page 2 at its head; the year stands on a line of its own in the words.
+        let pages: [[(CGFloat, CGFloat, String)]] = [
+            [(50, 550, "The census counted heads in"), (50, 536, "1841"), (50, 522, "and again ten years on."), (195, 40, "1")],
+            [(195, 570, "2"), (50, 550, "Each count was taken in a night."), (50, 536, "Clerks tallied the forms.")]]
+        for lines in pages {
+            ctx.beginPDFPage(nil)
+            for (x, y, text) in lines {
+                let f = CTFontCreateWithName("Times-Roman" as CFString, 10, nil)
+                ctx.textPosition = CGPoint(x: x, y: y)
+                CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.init(kCTFontAttributeName as String): f])), ctx)
+            }
+            ctx.endPDFPage()
+        }
+        ctx.closePDF()
+        let doc = try #require(PDFDocument(data: data as Data))
+        Self.open.append(doc)
+        let a = try #require(doc.page(at: 0)), b = try #require(doc.page(at: 1))
+        let from = (try #require(a.string as NSString?)).range(of: "counted").location
+        let to = NSMaxRange((try #require(b.string as NSString?)).range(of: "night")) - 1
+        let sel = try #require(doc.selection(from: a, atCharacterIndex: from, to: b, atCharacterIndex: to))
+        #expect(pdfText(sel) == "counted heads in 1841 and again ten years on. Each count was taken in a night")
+        #expect(pdfLines(sel).count == 4)
+    }
+
     @Test func `a right click in a PDF's code takes the listing and no prose round it`() throws {
         let p = page([("Times-Roman", 50, "For example, here is a function that counts down:"),
                       ("Courier", 50, "def countdown(n):"), ("Courier", 74, "if n <= 0:"), ("Courier", 98, "print('Blastoff!')"),

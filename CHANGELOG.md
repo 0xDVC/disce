@@ -34,6 +34,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A PDF highlight that runs on over a page leaves out the page's number. The number at the page's foot was marked and
+  quoted with the words.
 - A bookmark on a page that opens with its chapter's heading lists the words after it in the sidebar, not the heading
   twice.
 - View › Contents and Highlights & Bookmarks open the sidebar when it is hidden, as in a narrow window. They switched it

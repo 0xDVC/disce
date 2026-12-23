@@ -2119,7 +2119,7 @@ final class ReaderModel {
             }
             var drawn: [PDFAnnotation] = []
             for part in h.around(marks).compactMap(pdfSelection) {
-                let lines = part.selectionsByLine().flatMap { line in line.pages.map { (page: $0, box: line.bounds(for: $0)) } }
+                let lines = pdfLines(part).flatMap { line in line.pages.map { (page: $0, box: line.bounds(for: $0)) } }
                 for (line, box) in zip(lines, pdfBands(lines.map { (ObjectIdentifier($0.page), $0.box) })) {
                     let a = MarkAnnotation(box, color: h.meaning.inkColor(settings.theme, dark: dark))
                     line.page.addAnnotation(a)
@@ -2150,9 +2150,12 @@ final class ReaderModel {
     /// on its page or the two either side, or nil when they are nowhere near.
     private func pdfPlace(_ h: Highlight) -> Highlight? {
         guard let pdf else { return nil }
-        if let sel = pdfSelection(h), bareText(pdfProse(sel.string ?? "")) == bareText(h.text) {
-            guard h.prefix == nil, let a = pdf.page(at: h.spine)?.string, let b = pdf.page(at: h.endSpine ?? h.spine)?.string else { return h }
+        if let sel = pdfSelection(h), case let words = bareText(h.text), case let all = bareText(pdfProse(sel.string ?? "")),
+           all == words || h.endSpine != nil && bareText(pdfText(sel)) == words {
             var f = h
+            // One over a page break saved before its page number was left out still has the number in its words.
+            if all == words, h.endSpine != nil, case let text = pdfText(sel), bareText(text) != words { f.text = text }
+            guard h.prefix == nil, let a = pdf.page(at: h.spine)?.string, let b = pdf.page(at: h.endSpine ?? h.spine)?.string else { return f }
             f.prefix = a.around(h.start).before
             f.suffix = b.around(h.end).after
             return f
@@ -2609,9 +2612,10 @@ nonisolated func pdfProse(_ raw: String) -> String {
 /// where prose's “ill” and “mom” differ by a third or more. PDFKit's own font names can't say, since it reports
 /// most books' text as Helvetica.
 nonisolated func pdfText(_ sel: PDFSelection) -> String {
-    let prose = pdfProse(sel.string ?? "")
+    let kept = pdfLines(sel)
+    let prose = pdfProse(kept.count == sel.selectionsByLine().count ? sel.string ?? "" : kept.compactMap(\.string).joined(separator: "\n"))
     var lines: [(x: CGFloat, text: String, lead: Int, widths: [CGFloat])] = []
-    for line in sel.selectionsByLine() {
+    for line in kept {
         guard let page = line.pages.first else { continue }
         let raw = (line.string ?? "").trimmingCharacters(in: .newlines)
         let text = raw.trimmingCharacters(in: .whitespaces)
@@ -2629,6 +2633,22 @@ nonisolated func pdfText(_ sel: PDFSelection) -> String {
         let measured = Int(((l.x - left) / pitch).rounded())
         return String(repeating: " ", count: measured > 0 ? measured : l.lead) + l.text
     }.joined(separator: "\n")
+}
+
+/// A PDF selection's lines, less the page number printed where its words run on over a page's end: going on to the
+/// next page takes the rest of the page, its number at the foot or head included, and that number was highlighted
+/// and quoted along with the words.
+nonisolated func pdfLines(_ sel: PDFSelection) -> [PDFSelection] {
+    let lines = sel.selectionsByLine()
+    guard let first = sel.pages.first, let last = sel.pages.last, first != last else { return lines }
+    return lines.indices.filter { i in
+        guard let page = lines[i].pages.first,
+              case let t = (lines[i].string ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+              t.count <= 4, t.allSatisfy(\.isNumber) || t == page.label else { return true }
+        let opens = page != first && (i == 0 || lines[i - 1].pages.first != page)
+        let closes = page != last && (i == lines.count - 1 || lines[i + 1].pages.first != page)
+        return !opens && !closes
+    }.map { lines[$0] }
 }
 
 /// The bands a PDF highlight's lines are drawn as, from PDFKit's boxes for them in reading order, each with its page.
