@@ -44,6 +44,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- Practice says Done for today once you've flagged every question a book had. It said Nothing to practise yet, as if
+  you hadn't read the book.
 - ⌘− on a PDF that already fits the window leaves it there. It shrank the pages to a small square in the middle of
   the window, and ⌘+ and ⌘− after that zoomed from the wrong size.
 - A chapter heading no longer sits alone at the foot of a page with its chapter starting over the page; it moves over

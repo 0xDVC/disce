@@ -535,7 +535,7 @@ private struct KeptView: View {
         let days = recalled
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text(practice.unasked > 0 ? "Ready for more?" : practice.cards.contains { $0.book == model.record.id } ? "Done for today" : "Nothing to practise yet")
+                Text(practice.unasked > 0 ? "Ready for more?" : practiced ? "Done for today" : "Nothing to practise yet")
                     .font(.system(size: 30, design: .serif)).tracking(-0.4)
                 Text(line)
                     .font(.system(size: 13)).foregroundStyle(.secondary)
@@ -564,6 +564,11 @@ private struct KeptView: View {
         }
     }
 
+    /// Whether this book has had questions: some left, or all of them flagged away.
+    private var practiced: Bool {
+        practice.cards.contains { $0.book == model.record.id } || practice.flaggedBooks.contains(model.record.id)
+    }
+
     private var line: String {
         // A chapter he asked to go over with nothing to ask: say why, not when the next card is due.
         if let t = practice.trouble { return "Disce couldn\u{2019}t write more questions. \(t)" }
@@ -571,6 +576,10 @@ private struct KeptView: View {
             return "There are no questions on \u{201C}\(d.title)\u{201D} yet. Practice asks only about what you\u{2019}ve read."
         }
         guard practice.cards.contains(where: { $0.book == model.record.id }) else {
+            // Every question he had here, he flagged: they're gone, but he has practised.
+            if practice.flaggedBooks.contains(model.record.id), skimmed.isEmpty {
+                return "The questions you flagged won\u{2019}t come up again. Read on, and new ideas come here to think through."
+            }
             return skimmed.isEmpty ? "Practice asks only about what you\u{2019}ve read. Read on, and the ideas you pass come here to think through." : skimmed
         }
         let n = practice.answeredToday

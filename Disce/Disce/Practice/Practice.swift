@@ -78,6 +78,8 @@ final class Practice {
     }
 
     private(set) var cards: [Card] = []
+    /// Books with a question he flagged out of practice: one with none left has been practised, not left unread.
+    private(set) var flaggedBooks: Set<String> = []
     private(set) var memories: [String: Memory] = [:]
     /// Each concept's rung, rebuilt from the same answers as the memories.
     private(set) var ladder = Ladder()
@@ -170,6 +172,7 @@ final class Practice {
         let read = Dictionary(uniqueKeysWithValues: spells.map { ($0.key, Reading($0.value, pdf: pdfs.contains($0.key))) })
         let asked = chapter
         let retired = log.retired()
+        flaggedBooks = Set(all.filter { retired.contains($0.id) }.map(\.book))
         cards = all.filter { c in
             guard !retired.contains(c.id) else { return false }
             if case .highlight = c.source { return true }
@@ -321,7 +324,7 @@ final class Practice {
         var data: [String: Any] = ["what": what.rawValue, "words": words, "how": how, "why": f.why, "retired": what == .question]
         if let r = f.reason { data["reason"] = r }
         log.add(.flagged, book: c.book, at: c.position, ref: c.id, data: data)
-        if what == .question { cards.removeAll { $0.id == c.id } }
+        if what == .question { cards.removeAll { $0.id == c.id }; flaggedBooks.insert(c.book) }
         // Bare, the words are the book's alone: that no question was written is the whole of the problem.
         Reports.shared.flag(f, what.rawValue, words: bare ? nil : words, how: how, page: c.spine, in: reader)
     }
