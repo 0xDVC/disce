@@ -63,7 +63,9 @@ function sheet() {
   body a,body a *{color:inherit!important;text-decoration:none}
   body :is(sup,.en-ref,[role~="doc-noteref"]) a,body a[role~="doc-noteref"],body sup a *{color:${S.link}!important}
   img,svg,video{max-width:100%!important;height:auto;max-height:${paged() ? 'calc(100vh - 2em)' : '80vh'}!important;object-fit:contain;break-inside:avoid}
-  figure,table{break-inside:avoid}
+  /* A heading stays on one page: one holding a picture's caption above the chapter's number split, and its
+     contents row opened on the end of the chapter before. */
+  figure,table,h1,h2,h3,h4,h5,h6{break-inside:avoid}
   /* A box the book sizes in pixels for a wide screen, such as a figure 550px wide, stays within its column instead
      of running on over the next one's words. */
   body :is(div,figure,section,aside,blockquote,p){max-width:100%!important}

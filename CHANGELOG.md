@@ -34,6 +34,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A chapter heading no longer breaks over two pages, so its Contents row opens on the chapter's first page, not
+  the end of the one before.
 - Contents in Project Gutenberg's illustrated books names each chapter, such as CHAPTER III., not the caption of the
   picture before it.
 - A PDF highlight that runs on over a page leaves out the page's number. The number at the page's foot was marked and
