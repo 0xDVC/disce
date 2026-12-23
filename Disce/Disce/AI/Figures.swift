@@ -458,7 +458,8 @@ actor FigureWriter {
     nonisolated enum Asked: Equatable, Sendable {
         case section
         /// With the book's own figure, when that's what he pointed at: the words are then its caption, if it has one.
-        case passage(ShowMe.Spot, Picture? = nil)
+        /// `idea` is what Ask offered to show him about the words, when that's how he came to ask.
+        case passage(ShowMe.Spot, Picture? = nil, idea: String? = nil)
         /// One already planned that nobody is making, by its id: he read past it, or its request failed.
         case idea(String)
     }
@@ -485,8 +486,10 @@ actor FigureWriter {
         var asked: Bool? = nil
         /// The book's figure it was picked for: two without captions can sit at the same place in the text.
         var picture: String? = nil
+        /// What Ask offered to show, so each offer on the same words is a figure of its own.
+        var idea: String? = nil
         var spot: ShowMe.Spot { .init(text: opens, spine: spine, offset: offset, length: length) }
-        var id: String { asked == true ? "asked:\(spine):\(offset):\(length)" + (picture.map { ":\($0)" } ?? "") : "show:\(spine):\(offset)" }
+        var id: String { asked == true ? FigureWriter.key(spot, picture: picture, idea: idea) : "show:\(spine):\(offset)" }
     }
 
     /// What the planner made of a section: the picks code can stand behind, the model's reason for its call, and
@@ -541,7 +544,9 @@ actor FigureWriter {
     func prepare(_ r: Request) async {
         guard !r.reader.isClosed else { return }
         if r.asked != nil { asked[r.book, default: []].append(r) } else { latest[r.book] = r }
-        if case .passage(let spot, let picture)? = r.asked, spot.length > 0 { await expect(spot, as: Self.key(spot, picture), r.book) }
+        if case .passage(let spot, let picture, let idea)? = r.asked, spot.length > 0 {
+            await expect(spot, as: Self.key(spot, picture: picture?.ref, idea: idea), r.book)
+        }
         if case .idea(let id)? = r.asked, let p = Self.planned(id, in: Self.load(folder, book: r.book))?.pick { await expect(p.after ?? p.spot, as: id, r.book) }
         guard !running.contains(r.book) else { return }
         running.insert(r.book)
@@ -561,8 +566,9 @@ actor FigureWriter {
         return nil
     }
 
-    nonisolated static func key(_ spot: ShowMe.Spot, _ picture: Picture?) -> String {
-        "asked:\(spot.spine):\(spot.offset):\(spot.length)" + (picture.map { ":\($0.ref)" } ?? "")
+    /// What words he asked about are saved under, and their figure's id.
+    nonisolated static func key(_ spot: ShowMe.Spot, picture: String?, idea: String?) -> String {
+        "asked:\(spot.spine):\(spot.offset):\(spot.length)" + [picture, idea].compactMap { $0.map { ":\($0)" } }.joined()
     }
 
     private func expect(_ spot: ShowMe.Spot, as key: String, _ book: String) async {
@@ -602,12 +608,12 @@ actor FigureWriter {
     /// Draws the words he selected: the mechanism they're about is picked, then its figure written, its mark after
     /// his last word. Words with nothing to run get no figure, and he is told why. The save is kept apart from the
     /// section's own plan, so the section can still be planned.
-    private func draw(_ spot: ShowMe.Spot, _ picture: Picture?, _ r: Request, in chunks: [Chunk]) async {
+    private func draw(_ spot: ShowMe.Spot, _ picture: Picture?, idea: String?, _ r: Request, in chunks: [Chunk]) async {
         // A figure can sit between two paragraphs, or after a section's last: it goes with the text before it.
         guard let chunk = chunks.first(where: { $0.holds(spine: spot.spine, offset: spot.offset) })
                 ?? chunks.last(where: { c in c.passages.first.map { ($0.spine, $0.start) <= (spot.spine, spot.offset) } ?? false })
                 ?? chunks.first else { return await say(.failed(nil), r) }
-        let key = Self.key(spot, picture)
+        let key = Self.key(spot, picture: picture?.ref, idea: idea)
         let captioned = spot.length > 0
         if !captioned, let end = Self.end(of: chunk, before: (spot.spine, spot.offset)) { await expect(end, as: key, r.book) }
         let before = Self.load(folder, book: r.book)[key]
@@ -619,7 +625,7 @@ actor FigureWriter {
             await doing(r.book, .planning(sections: 1))
             let his = picture == nil ? "THE LEARNER'S WORDS:\n\(spot.text.prefix(3_000))"
                 : "THE LEARNER'S FIGURE is the picture above. " + (captioned ? "Its caption:\n\(spot.text.prefix(3_000))" : "The book gives it no caption.")
-            let text = "Section: \(chunk.section)\n\n\(chunk.text)\n\n\(his)"
+            let text = "Section: \(chunk.section)\n\n\(chunk.text)\n\n\(his)" + (idea.map { "\n\nTHE IDEA TO SHOW HIM: \($0)" } ?? "")
             guard let plan = await attempt(r, { () async throws -> Plan in
                 let data = try await self.gateway.fill(Gateway.planForm, tier: .live, system: FigureKit.planRules + "\n\n" + Gateway.askedPlanRules,
                                                        text: text, images: picture.map { [$0.png] } ?? [], cancelled: { r.reader.isClosed })
@@ -629,7 +635,7 @@ actor FigureWriter {
             guard let p = plan.picks.first else { return await say(plan.dropped.isEmpty ? .nothing(plan.why) : .failed(nil), r) }
             pick = Pick(mechanism: p.mechanism, shape: p.shape, changes: p.changes, opens: captioned ? spot.text : p.opens, spine: spot.spine,
                         offset: spot.offset, length: spot.length,
-                        after: captioned ? spot : Self.end(of: chunk, before: (spot.spine, spot.offset)), asked: true, picture: picture?.ref)
+                        after: captioned ? spot : Self.end(of: chunk, before: (spot.spine, spot.offset)), asked: true, picture: picture?.ref, idea: idea)
             var saved = Self.load(folder, book: r.book)
             saved[key] = Saved(picks: [pick!], why: plan.why, model: await gateway.config.quick, retention: await gateway.config.retention)
             store(saved, book: r.book)
@@ -703,10 +709,10 @@ actor FigureWriter {
         guard !r.reader.isClosed else { return }
         let chunks = r.chunks()
         switch r.asked {
-        case .passage(let spot, let picture)?:
+        case .passage(let spot, let picture, let idea)?:
             await say(.drawing, r)
-            await draw(spot, picture, r, in: chunks)
-            askedMarks[r.book]?.removeAll { $0.id == Self.key(spot, picture) }
+            await draw(spot, picture, idea: idea, r, in: chunks)
+            askedMarks[r.book]?.removeAll { $0.id == Self.key(spot, picture: picture?.ref, idea: idea) }
             await showMarks(r.book)
         case .idea(let id)?:
             await say(.drawing, r)
@@ -945,13 +951,20 @@ actor FigureWriter {
 
     /// What a figure is written from: the pick, the learner's level and the section.
     nonisolated static func brief(_ p: Pick, in chunk: Chunk, level: Int) -> String {
-        """
+        // What Ask offered is the mechanism then: the planner's name for it is often wider, and the words he asked about
+        // can be about its opposite.
+        let start = p.idea.map { """
+            Disce offered to show him \($0), and he said yes. The run after his answer is where he sees exactly that \
+            happen, so the question asks what happens in that case, and the title names it. The opposite case is only \
+            for what he tries afterwards.
+            """ } ?? "The text starts on it at: \(p.opens)"
+        return """
         Section: \(chunk.section)
         The learner's level: \(level)
-        The mechanism: \(p.mechanism)
+        The mechanism: \(p.idea ?? p.mechanism)
         Shape: \(p.shape)
         What the learner changes: \(p.changes)
-        The text starts on it at: \(p.opens)
+        \(start)
 
         The section:
 
@@ -1032,6 +1045,8 @@ extension Gateway {
         gets into the ones it passes on, not the layers themselves. Prefer "stepped", so he walks through it at his \
         own pace. A chart counts when moving along it, or changing what it plots, shows why it has its shape. None \
         only for a photo, a logo or a plain list.
+        When THE IDEA TO SHOW HIM comes too, Disce answered his question about those words or that figure, offered to \
+        show him this, and he said yes. It settles which idea to pick: pick that one, from what the section says of it.
         """
 
     /// Added to a figure's brief when it brings one of the book's own figures to life.

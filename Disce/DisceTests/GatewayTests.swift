@@ -409,6 +409,34 @@ struct GatewayTests {
         #expect(try #require(await ask(.explain, check: true)).depth == .explain)
     }
 
+    /// The offer is one line under the answer, made once: not with a hint, and not again later in the conversation.
+    @Test func `Ask offers to show an idea once, and never with a hint`() async throws {
+        let here = Passage(spine: 4, start: 0, text: passage, chapter: "3", chapterKey: 3, page: "249")
+        func ask(_ depth: Depth, show: String, before: [AskTurn] = []) async throws -> (String?, String) {
+            let f = Fake(org: "org-zdr", reply: ["check": false, "answer": "It cuts the window in half.",
+                                                 "quotes": ["the sender halves its congestion window"], "beyond": "", "show": show])
+            let t = try #require(await Gateway(config: confirmed, transport: f).ask(depth, question: "What happens?", selected: "a loss",
+                                                                                    around: [here], before: before))
+            return (t.show, String(decoding: try #require(await f.lastBody), as: UTF8.self))
+        }
+        let idea = "how the window halves after a loss"
+        #expect(try await ask(.question, show: "Show me \(idea).").0 == idea)
+        #expect(try await ask(.question, show: "").0 == nil)
+        #expect(try await ask(.hint, show: idea).0 == nil)
+        #expect(try await ask(.question, show: Array(repeating: "long", count: 13).joined(separator: " ")).0 == nil)
+        var offered = AskTurn(depth: .question, question: "Why?", answer: "It backs off.")
+        offered.show = idea
+        let (again, sent) = try await ask(.explain, show: idea, before: [offered])
+        #expect(again == nil && sent.contains("You offered to show him \(idea)"))
+    }
+
+    /// Conversations are kept with the book: one saved before Ask made offers still opens.
+    @Test func `a conversation saved before Ask made offers still opens`() throws {
+        let old = #"[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","depth":"explain","question":"Explain it","answer":"a","cites":[],"beyond":"","failed":false}]"#
+        let turns = try JSONDecoder().decode([AskTurn].self, from: Data(old.utf8))
+        #expect(turns.first?.answer == "a" && turns.first?.show == nil)
+    }
+
     @Test func `a conversation about a passage never gets too long for one more question`() async throws {
         let here = Passage(spine: 4, start: 0, text: passage, chapter: "3", chapterKey: 3, page: "249")
         let f = Fake(org: "org-zdr", reply: ["check": false, "answer": "It backs off by half.",

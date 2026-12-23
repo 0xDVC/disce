@@ -577,6 +577,8 @@ final class ReaderModel {
     func openShowMe(_ id: String) {
         guard showing?.id != id else { return closeShowMe() }
         guard let s = showMes.first(where: { $0.id == id }) else { return }
+        // However he opens it, the notice that it's ready has done its job.
+        if ShowMeStatus.shared.asked[record.id] == .ready(id: id) { ShowMeStatus.shared.asked[record.id] = nil }
         selection = nil
         openMark = nil
         footnote = nil
@@ -640,7 +642,10 @@ final class ReaderModel {
                 guard let line = showLines[s.id] else { continue }
                 let r = pdfRect(line), edge = pdfRect(pg.bounds(for: pdfView.displayBox), on: pg)
                 let x = r.minX > edge.midX ? (r.maxX + edge.maxX) / 2 : (edge.minX + r.minX) / 2
-                out.append(ShowMark(id: s.id, title: s.title, at: CGPoint(x: x, y: r.midY), coming: s.coming))
+                // Two figures for the same words sit one under the other, not on top of each other.
+                var at = CGPoint(x: x, y: r.midY)
+                while out.contains(where: { abs($0.at.x - at.x) < 20 && abs($0.at.y - at.y) < 20 }) { at.y += 22 }
+                out.append(ShowMark(id: s.id, title: s.title, at: at, coming: s.coming))
             }
         }
         if out != showMarks { showMarks = out }
@@ -950,19 +955,39 @@ final class ReaderModel {
 
     /// Draws the words he selected or highlighted, whether or not Show Me writes as he reads. The section around them
     /// goes with them, so a few words are enough.
-    private func showMe(_ text: String, spine first: Int, start: Int, endSpine: Int?, end: Int, picture: FigureWriter.Picture? = nil) {
-        let whole = endSpine == nil || endSpine == first
-        let spot = ShowMe.Spot(text: text, spine: first, offset: start, length: whole ? end - start : (text as NSString).length)
-        let files = aheadFiles() ?? first..<(first + 1)
-        ask(.passage(spot, picture), chunks(min(files.lowerBound, first)..<max(files.upperBound, first + 1)))
+    private func showMe(_ spot: ShowMe.Spot, picture: FigureWriter.Picture? = nil, idea: String? = nil) {
+        let files = aheadFiles() ?? spot.spine..<(spot.spine + 1)
+        ask(.passage(spot, picture, idea: idea), chunks(min(files.lowerBound, spot.spine)..<max(files.upperBound, spot.spine + 1)))
     }
 
-    func showMe(_ s: PageSelection) { showMe(s.text, spine: s.spine ?? spine, start: s.start, endSpine: s.endSpine, end: s.end) }
-    /// A highlight of one of the book's figures stands for the figure, so the model is shown it.
-    func showMe(_ h: Highlight) {
+    private static func spot(_ text: String, spine: Int, start: Int, endSpine: Int?, end: Int) -> ShowMe.Spot {
+        let whole = endSpine == nil || endSpine == spine
+        return ShowMe.Spot(text: text, spine: spine, offset: start, length: whole ? end - start : (text as NSString).length)
+    }
+    private static func spot(_ h: Highlight) -> ShowMe.Spot { spot(h.text, spine: h.spine, start: h.start, endSpine: h.endSpine, end: h.end) }
+
+    func showMe(_ s: PageSelection) { showMe(Self.spot(s.text, spine: s.spine ?? spine, start: s.start, endSpine: s.endSpine, end: s.end)) }
+    /// A highlight of one of the book's figures stands for the figure, so the model is shown it. `idea` is what Ask
+    /// offered to show about it; one already drawn opens.
+    func showMe(_ h: Highlight, idea: String? = nil) {
+        if let idea, let drawn = offered(idea, on: h) {
+            // Already open beside the page: the card just gets out of its way.
+            guard showing?.id != drawn else { openMark = nil; return }
+            return openShowMe(drawn)
+        }
         let picture = h.figure.flatMap { ref in figurePNG(h).map { FigureWriter.Picture(ref: ref, png: $0) } }
         guard picture != nil || !h.wordless else { ShowMeStatus.shared.asked[record.id] = .failed(nil); return }
-        showMe(h.text, spine: h.spine, start: h.start, endSpine: h.endSpine, end: h.end, picture: picture)
+        showMe(Self.spot(h), picture: picture, idea: idea)
+    }
+
+    /// The figure already drawn for something Ask offered to show.
+    private func offered(_ idea: String, on h: Highlight) -> String? {
+        let id = FigureWriter.key(Self.spot(h), picture: h.figure, idea: idea)
+        return showMes.contains { $0.id == id } ? id : nil
+    }
+    func isDrawing(_ idea: String, on h: Highlight) -> Bool {
+        let id = FigureWriter.key(Self.spot(h), picture: h.figure, idea: idea)
+        return coming.contains { $0.id == id }
     }
 
     /// Show Me for one contents entry and the sections under it, and nothing else.
@@ -1148,7 +1173,7 @@ final class ReaderModel {
             let config = await Gateway.shared.config
             logEvent(.asked, at: Position(spine: h.spine, offset: h.start), ref: h.id,
                      ["depth": t.depth.rawValue, "question": q, "answer": t.answer, "quotes": t.cites.map(\.quote),
-                      "beyond": t.beyond, "earlier": earlier.map(Gateway.place), "ahead": t.ahead?.chapter ?? "",
+                      "beyond": t.beyond, "show": t.show ?? "", "earlier": earlier.map(Gateway.place), "ahead": t.ahead?.chapter ?? "",
                       "model": config.quick, "retention": config.retention])
         }
         return true

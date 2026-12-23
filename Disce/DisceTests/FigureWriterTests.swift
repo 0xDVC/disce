@@ -43,6 +43,8 @@ private actor Routed: Transport {
     private var onFigure: @Sendable (Int) async -> Void = { _ in }
     private(set) var asked: [String] = []
     private(set) var pictures = 0
+    private(set) var plans: [String] = []
+    private(set) var briefs: [String] = []
 
     init(opens: [String], figure: Data) {
         self.opens = opens
@@ -60,12 +62,14 @@ private actor Routed: Transport {
         let text: Data
         if body.contains(FigureKit.planRules.prefix(60)) {
             asked.append("plan")
+            plans.append(body)
             let picks: [[String: Any]] = opens.first(where: body.contains).map {
                 [["mechanism": "The mechanism", "opens": $0, "after": $0, "shape": "stepped", "changes": "When it happens"]]
             } ?? []
             text = try JSONSerialization.data(withJSONObject: ["figures": picks, "why": "seen"])
         } else {
             asked.append("figure")
+            briefs.append(body)
             await onFigure(asked.count { $0 == "figure" })
             text = figure
         }
@@ -326,6 +330,31 @@ private actor Routed: Transport {
         await writer.prepare(.init(book: book, level: 1, reader: reader) { Chunk.cut(Self.section) })
         #expect(await transport.asked == ["plan", "figure", "plan", "figure"])
         #expect(Set(FigureWriter.figures(folder, book: book).map(\.id)).count == 2)
+    }
+
+    /// Two things Ask offered to show about the same words, and the words themselves, are three figures: none opens in
+    /// another's place, and each is planned and written for what was offered.
+    @Test func `each idea Ask offers on the same words is a figure of its own`() async throws {
+        let figure = try JSONSerialization.data(withJSONObject: ["title": "The mechanism", "quote": Self.opens, "script": FigureKit.example("caravan")])
+        let transport = Routed(opens: [Self.opens], figure: figure), book = UUID().uuidString
+        let gateway = Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: transport)
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let writer = FigureWriter(gateway: gateway, folder: folder, isOn: { false })
+        let words = "one segment per round trip", at = (Self.section[0].text as NSString).range(of: words)
+        let spot = ShowMe.Spot(text: words, spine: 4, offset: at.location, length: at.length)
+        let ideas = [nil, "how the window grows", "how a loss halves it", "how the window grows"]
+        for idea in ideas {
+            await writer.prepare(.init(book: book, level: 1, reader: .init(), asked: .passage(spot, idea: idea)) { Chunk.cut(Self.section) })
+            // The id the reader looks for to open it.
+            #expect(ShowMeStatus.shared.asked[book] == .ready(id: FigureWriter.key(spot, picture: nil, idea: idea)))
+        }
+        #expect(await transport.asked == ["plan", "figure", "plan", "figure", "plan", "figure"])
+        #expect(await transport.plans.map { p in ideas.dropFirst().first { p.contains("THE IDEA TO SHOW HIM: \($0!)") } ?? nil }
+            == [nil, "how the window grows", "how a loss halves it"])
+        #expect(await transport.briefs.map { p in ideas.dropFirst().first { p.contains("offered to show him \($0!),") } ?? nil }
+            == [nil, "how the window grows", "how a loss halves it"])
+        #expect(FigureWriter.figures(folder, book: book).count == 3)
+        #expect(ShowMeStatus.shared.coming[book] == nil)
     }
 
     /// Planned, then left when he read on: asked for by name it is drawn from its plan, not planned or paid for again.

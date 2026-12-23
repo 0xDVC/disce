@@ -11,6 +11,9 @@ Unreleased to the version and date, and copy that section into the update's note
 ## [Unreleased]
 
 ### Added
+- When an answer in Ask turns on something easier to see than to read, a line under it offers to show you, such as
+  "Show me how the queue grows when requests outpace the server". Nothing is drawn unless you click it, and later the
+  same line opens the figure.
 - A flag beside every practice question and tutor's message. Say what's off, in a click or in your own words. The first
   time, Disce asks whether flags may go to its makers or stay on your Mac; Settings › Privacy changes it. A flagged
   question isn't asked again. A flag you send is deleted 90 days after its issue is closed.

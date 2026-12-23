@@ -51,6 +51,9 @@ nonisolated struct AskTurn: Identifiable, Codable, Sendable, Equatable {
     var beyond = ""
     /// Where the book comes back to it later, if it does.
     var ahead: Signpost?
+    /// An idea in the answer that is easier to see at work than to read, in words that finish \u{201C}Show me\u{201D}. It is only
+    /// offered: nothing is drawn, or paid for, until he takes it up.
+    var show: String?
     /// The model couldn't be used or its reply failed the checks.
     var failed = false
     /// Why it couldn't be asked, when it's the key or account and Settings can put it right; nil for a passing failure.
@@ -88,8 +91,8 @@ nonisolated extension Grounding {
 
     /// The model's answer, kept only when it rests on the book: every quote is found word for word in a passage it was
     /// given (and the ones that aren't are dropped), at least one is left, and the answer is the length asked for.
-    static func ask(_ data: Data, depth: Depth, passages: [(text: String, at: Passage, earlier: Bool)]) -> (answer: String, cites: [Cite], beyond: String, check: Bool)? {
-        struct Filled: Decodable { let check: Bool?; let answer: String; let quotes: [String]; let beyond: String }
+    static func ask(_ data: Data, depth: Depth, passages: [(text: String, at: Passage, earlier: Bool)]) -> (answer: String, cites: [Cite], beyond: String, check: Bool, show: String?)? {
+        struct Filled: Decodable { let check: Bool?; let answer: String; let quotes: [String]; let beyond: String; let show: String? }
         guard let f = try? JSONDecoder().decode(Filled.self, from: data) else { return nil }
         let answer = f.answer.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let most = switch depth { case .hint: 40; case .explain, .deeper: 140; default: 110 }
@@ -106,19 +109,28 @@ nonisolated extension Grounding {
         guard !cites.isEmpty else { return nil }
         let beyond = tidy(f.beyond)
         let room = depth == .deeper ? 130 : 70
-        return (answer, cites, beyond.split(separator: " ").count <= room ? beyond : "", depth == .question && f.check == true)
+        return (answer, cites, beyond.split(separator: " ").count <= room ? beyond : "", depth == .question && f.check == true,
+                // A hint leaves the seeing to him, so it never offers to show what it points at.
+                depth == .hint ? nil : showable(f.show ?? ""))
+    }
+
+    /// The model's offer as it follows \u{201C}Show me\u{201D}, or nil when it made none or one too long for its line.
+    static func showable(_ s: String) -> String? {
+        let s = tidy(s).replacing(/^show me\s+/.ignoresCase(), with: "").trimmingCharacters(in: CharacterSet(charactersIn: " .?!"))
+        return (3...12).contains(s.split(separator: " ").count) ? s.prefix(1).lowercased() + s.dropFirst() : nil
     }
 }
 
 extension Gateway {
     nonisolated static let askForm = Form(name: "ask_answer", description: "An answer from the book.", schema: Data("""
-        {"type": "object", "required": ["check", "answer", "quotes", "beyond"], "additionalProperties": false,
+        {"type": "object", "required": ["check", "answer", "quotes", "beyond", "show"], "additionalProperties": false,
          "properties": {
            "check": {"type": "boolean", "description": "True when he says what he understood in his own words, false when he asks something."},
            "answer": {"type": "string", "description": "The answer, from the book's text given only."},
            "quotes": {"type": "array", "items": {"type": "string"},
                       "description": "One to three stretches copied exactly from the book's text given that the answer rests on."},
-           "beyond": {"type": "string", "description": "General knowledge beyond the book, tied to its point; usually empty."}}}
+           "beyond": {"type": "string", "description": "General knowledge beyond the book, tied to its point; usually empty."},
+           "show": {"type": "string", "description": "What a small working model would show him, finishing the words \u{201C}Show me\u{201D}; empty unless seeing it beats reading it."}}}
         """.utf8))
 
     /// The book leads: the answer comes from the text around his passage, as its author means it. Anything from
@@ -137,6 +149,13 @@ extension Gateway {
         - "beyond": only when something outside the book makes the book's point clearer (a term the book assumes, \
         a real case), one or two sentences of general knowledge, tied to what the book says. If the world disagrees \
         with the book or has moved past it, say so here. Otherwise leave it empty. Never put outside knowledge in "answer".
+        - "show": Disce can draw a small working model that he runs and changes. Offer one only when the idea your \
+        answer turns on is a mechanism BOOK TEXT itself explains, whose parts move, fill, pass something on or take \
+        turns, or whose result shifts as one value changes, so that watching it tells him more than your words did. \
+        Then "show" is what he would see, at most 9 plain words that finish the sentence \u{201C}Show me\u{201D}, such as \
+        \u{201C}how the queue grows when requests outpace the server\u{201D}. Leave it empty for a definition, a name, a reason, \
+        an opinion, a history, advice or a list, for "hint", and for anything already offered under EARLIER, ABOUT \
+        THIS PASSAGE. Most answers need none. Never mention the offer in "answer".
         Depth:
         - "question": answer his question directly, at most 90 words. When he isn't asking but saying what he \
         understood, "check" is true and he wants to know how close he is: say which part of his words the book bears \
@@ -174,7 +193,8 @@ extension Gateway {
         let book = around.map { (text: Self.shown($0, in: around), at: $0, earlier: false) }
         var back = read.map { (text: Self.shown($0, in: read), at: $0, earlier: true) }
         var said = before.filter { !$0.failed }.map { "\($0.depth == .check ? "He said" : "He asked"): \($0.question)\nYou answered: \($0.answer)"
-            + ($0.beyond.isEmpty ? "" : "\nAnd, from beyond the book: \($0.beyond)") }
+            + ($0.beyond.isEmpty ? "" : "\nAnd, from beyond the book: \($0.beyond)")
+            + ($0.show.map { "\nYou offered to show him \($0)" } ?? "") }
         func request() -> String {
             """
             Depth: \(depth.rawValue)
@@ -207,7 +227,8 @@ extension Gateway {
                 return AskTurn(depth: depth, question: question, failed: true, why: why)
             }
             if let a = Grounding.ask(data, depth: depth, passages: book + back) {
-                return AskTurn(depth: a.check ? .check : depth, question: question, answer: a.answer, cites: a.cites, beyond: a.beyond)
+                return AskTurn(depth: a.check ? .check : depth, question: question, answer: a.answer, cites: a.cites, beyond: a.beyond,
+                               show: before.contains { $0.show == a.show } ? nil : a.show)
             }
         }
         return nil

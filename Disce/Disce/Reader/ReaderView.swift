@@ -1779,9 +1779,25 @@ struct AskCard: View {
                     .padding(.top, 8)
                     .transition(.opacity.combined(with: .offset(y: 4)))
                 }
-                if last, !busy { actions(t).padding(.top, 10) }
+                if let idea = t.show { offer(idea).padding(.top, 8) }
+                if last, !busy { actions(t).padding(.top, t.show == nil ? 10 : 2) }
             }
         }
+    }
+
+    /// An idea in the answer that's easier to see: drawn only when he takes it up, and opened if it already was.
+    private func offer(_ idea: String) -> some View {
+        let drawing = model.isDrawing(idea, on: mark)
+        return Row { model.showMe(mark, idea: idea) } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "play.circle").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.coral)
+                Text(drawing ? "Drawing \(idea)" : "Show me \(idea)").font(.system(size: 13.5))
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .disabled(drawing)
+        .opacity(drawing ? 0.5 : 1)
+        .padding(.horizontal, -8)
     }
 
     private func actions(_ t: AskTurn) -> some View {
