@@ -2088,10 +2088,11 @@ final class ReaderModel {
                 continue
             }
             var drawn: [PDFAnnotation] = []
-            for line in h.around(marks).compactMap(pdfSelection).flatMap({ $0.selectionsByLine() }) {
-                for page in line.pages {
-                    let a = MarkAnnotation(line.bounds(for: page), color: h.meaning.inkColor(settings.theme, dark: dark))
-                    page.addAnnotation(a)
+            for part in h.around(marks).compactMap(pdfSelection) {
+                let lines = part.selectionsByLine().flatMap { line in line.pages.map { (page: $0, box: line.bounds(for: $0)) } }
+                for (line, box) in zip(lines, pdfBands(lines.map { (ObjectIdentifier($0.page), $0.box) })) {
+                    let a = MarkAnnotation(box, color: h.meaning.inkColor(settings.theme, dark: dark))
+                    line.page.addAnnotation(a)
                     drawn.append(a)
                 }
             }
@@ -2598,6 +2599,30 @@ nonisolated func pdfText(_ sel: PDFSelection) -> String {
         let measured = Int(((l.x - left) / pitch).rounded())
         return String(repeating: " ", count: measured > 0 ? measured : l.lead) + l.text
     }.joined(separator: "\n")
+}
+
+/// The bands a PDF highlight's lines are drawn as, from PDFKit's boxes for them in reading order, each with its page.
+/// PDFKit makes a line's box taller than the lines are apart, so one line's band reached into the next, doubling
+/// the colour where they met, and the first line's reached up over the words above, which weren't highlighted. Lines
+/// one above the other on a page now meet halfway, and the first and last give up as much at their outer edge.
+nonisolated func pdfBands<Page: Equatable>(_ lines: [(page: Page, box: CGRect)]) -> [CGRect] {
+    var boxes = lines.map(\.box)
+    // How much each line gave up to the line above it and to the one below (PDF space: y grows up the page).
+    var top = [CGFloat](repeating: 0, count: boxes.count), bottom = top
+    for i in boxes.indices.dropFirst() where lines[i].page == lines[i - 1].page {
+        let a = boxes[i - 1], b = boxes[i]
+        let over = b.maxY - a.minY
+        guard over > 0, b.midY < a.midY, a.minX < b.maxX, b.minX < a.maxX else { continue }
+        bottom[i - 1] = over / 2
+        top[i] = over / 2
+    }
+    for i in boxes.indices {
+        // A line with no neighbour on one side gives up there what it gave up on the other.
+        let t = top[i] > 0 || bottom[i] == 0 ? top[i] : bottom[i]
+        let b = bottom[i] > 0 || top[i] == 0 ? bottom[i] : top[i]
+        boxes[i] = CGRect(x: boxes[i].minX, y: boxes[i].minY + b, width: boxes[i].width, height: max(1, boxes[i].height - t - b))
+    }
+    return boxes
 }
 
 /// The words selected in a PDF grown or shrunk from their far end by an arrow key (123 to 126), a word or a line at a

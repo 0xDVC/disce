@@ -207,4 +207,20 @@ struct PDFTextTests {
         // From a line's end, back a word.
         #expect(try press(123).hasSuffix("its real"))
     }
+
+    @Test func `a highlight's lines meet halfway and keep off the words above and below`() {
+        // PDFKit's boxes: 16 points tall, 11 apart, so each reaches 5 points into the next. Then a line at the top
+        // of the next column, and one on the next page.
+        let line = { (y: CGFloat) in CGRect(x: 100, y: y, width: 200, height: 16) }
+        let bands = pdfBands([("a", line(300)), ("a", line(289)), ("a", line(278)),
+                              ("a", CGRect(x: 320, y: 700, width: 200, height: 16)), ("b", line(700))])
+        // One after another with no gap or overlap, each as tall as the lines are apart, the first and last trimmed
+        // at their outer edge as much as where they meet the next.
+        #expect(bands[0] == CGRect(x: 100, y: 302.5, width: 200, height: 11))
+        #expect(bands[1] == CGRect(x: 100, y: 291.5, width: 200, height: 11))
+        #expect(bands[2] == CGRect(x: 100, y: 280.5, width: 200, height: 11))
+        // Lines beside nothing are left as PDFKit drew them.
+        #expect(bands[3] == CGRect(x: 320, y: 700, width: 200, height: 16))
+        #expect(bands[4] == line(700))
+    }
 }
