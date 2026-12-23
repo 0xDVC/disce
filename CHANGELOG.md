@@ -30,6 +30,7 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- In Scroll, Space and Page Up/Down scroll the book after a click in Contents, instead of doing nothing.
 - In a book, View › Show Sidebar says Hide Sidebar while the sidebar is open, in a window and in full screen. It said
   Show Sidebar either way.
 - In a PDF whose contents leave out the section numbers its pages print, a section that starts partway down a page

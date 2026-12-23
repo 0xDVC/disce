@@ -227,6 +227,14 @@ func pageKeys(_ model: ReaderModel, in view: NSView) -> Any? {
         let paged = model.settings.layout != .scroll
         // A list keeps ↑ and ↓ for moving through its rows.
         let list = w.firstResponder is NSTableView
+        // Scrolled, Space and Page Up/Down are the page's own; from the Contents list or a button they went nowhere,
+        // so they take the page in front first.
+        if !paged, [49, 116, 121].contains(e.keyCode) {
+            var v = w.firstResponder as? NSView
+            while let x = v, x !== view { v = x.superview }
+            if v == nil { w.makeFirstResponder(view) }
+            return e
+        }
         let dir: Int? = switch e.keyCode {
         case 124: 1
         case 123: -1
