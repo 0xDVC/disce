@@ -152,3 +152,23 @@ struct ShelfTests {
         #expect(!OrbitShelf.opened(["a", "b", "c", "d"], ["a", "b", "d"]))
     }
 }
+
+/// How a bookmark reads in the list.
+struct BookmarkTests {
+    private func row(_ quote: String, chapter: String, prefix: String = "") -> String? {
+        Bookmark(spine: 0, offset: 0, chapter: chapter, quote: quote, prefix: prefix).opening
+    }
+
+    @Test func `a page that opens on its chapter's heading is listed by the words after it`() {
+        // The page sets the heading in its own case, over two lines.
+        #expect(row("CHAPTER IV.\nNATURAL SELECTION.\n\nNatural Selection: its power", chapter: "Chapter IV. Natural Selection.")
+                == "Natural Selection: its power\u{2026}")
+        // Only the heading, or the start of a long one: nothing more to show.
+        #expect(row("CHAPTER IV. NATURAL", chapter: "CHAPTER IV. NATURAL SELECTION.") == nil)
+        // Words that only begin like the chapter's name are the page's own.
+        #expect(row("Chapter four begins here", chapter: "Chapter IV. Natural Selection.") == "Chapter four begins here")
+        #expect(row("When we look to the individuals", chapter: "CHAPTER I. VARIATION") == "When we look to the individuals")
+        // The second half of a word hyphenated across the turn still goes.
+        #expect(row("tion of species. Then", chapter: "Intro", prefix: "varia") == "of species. Then")
+    }
+}

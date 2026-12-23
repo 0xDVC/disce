@@ -34,6 +34,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A bookmark on a page that opens with its chapter's heading lists the words after it in the sidebar, not the heading
+  twice.
 - View › Contents and Highlights & Bookmarks open the sidebar when it is hidden, as in a narrow window. They switched it
   out of sight and seemed to do nothing.
 - A highlight over tightly set lines in a PDF stays on its own words. Its first line reached up over the line above,

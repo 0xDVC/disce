@@ -653,24 +653,13 @@ struct BookmarkCommand: View {
 struct BookmarkRow: View {
     let bookmark: Bookmark
 
-    /// The page's first words, from its first whole one: a page can open on the second half of a word hyphenated
-    /// across the turn, which shows as lower-case letters straight after the letters before it. (A paragraph after a
-    /// heading can follow a letter too, with no space between the blocks, but it opens on a capital.)
-    private var opening: String? {
-        guard var q = bookmark.quote?.split(whereSeparator: \.isWhitespace).joined(separator: " "), !q.isEmpty else { return nil }
-        if bookmark.prefix?.last?.isLetter == true, q.first?.isLowercase == true, let space = q.firstIndex(of: " ") {
-            q = String(q[q.index(after: space)...])
-        }
-        return q
-    }
-
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: "bookmark.fill").font(.system(size: 11)).foregroundStyle(.red)
             // The chapter, then the page's first words: two marks in one long chapter still read apart.
             VStack(alignment: .leading, spacing: 2) {
                 Text(bookmark.chapter).font(.system(size: 13)).lineLimit(1)
-                if let q = opening {
+                if let q = bookmark.opening {
                     Text(q).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }

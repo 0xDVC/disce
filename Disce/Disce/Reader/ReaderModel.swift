@@ -78,6 +78,36 @@ nonisolated struct Bookmark: Codable, Identifiable, Hashable {
     var prefix: String?
 }
 
+extension Bookmark {
+    /// The page's first words as its row in the list shows them, under the chapter's name. From the first whole word:
+    /// a page can open on the second half of a word hyphenated across the turn, which shows as lower-case letters
+    /// straight after the letters before it. (A paragraph after a heading can follow a letter too, with no space
+    /// between the blocks, but it opens on a capital.) And after the chapter's heading, when the page opens on it:
+    /// the row said the chapter's name twice.
+    var opening: String? {
+        guard var q = quote?.split(whereSeparator: \.isWhitespace).joined(separator: " "), !q.isEmpty else { return nil }
+        if prefix?.last?.isLetter == true, q.first?.isLowercase == true, let space = q.firstIndex(of: " ") {
+            q = String(q[q.index(after: space)...])
+        }
+        // The heading is matched by its letters and digits alone: the page sets it in its own case and breaks.
+        let title = chapter.lowercased().filter { $0.isLetter || $0.isNumber }
+        var seen = "", i = q.startIndex
+        while !title.isEmpty, i < q.endIndex, seen != title {
+            let c = q[i]
+            if c.isLetter || c.isNumber {
+                seen += c.lowercased()
+                guard title.hasPrefix(seen) else { return q }
+            }
+            i = q.index(after: i)
+        }
+        guard !title.isEmpty, title.hasPrefix(seen), !seen.isEmpty else { return q }
+        // Only the heading, or the start of it: nothing else to tell the mark apart by. What's left is a few words, cut
+        // off where the saved ones stop, often inside a word, so it says it goes on.
+        let rest = q[i...].drop { $0.isWhitespace || ".:;,\u{2014}-".contains($0) }
+        return rest.isEmpty ? nil : rest.trimmingCharacters(in: .whitespaces) + "\u{2026}"
+    }
+}
+
 nonisolated struct Highlight: Codable, Identifiable, Hashable {
     var id = UUID()
     var spine: Int
