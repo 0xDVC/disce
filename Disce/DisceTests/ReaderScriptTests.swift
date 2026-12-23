@@ -157,6 +157,33 @@ struct ReaderScriptTests {
         #expect(try await select(code, 0, code, 22) == "def f(n):\n    return n")
     }
 
+    /// However the words before it fall, a chapter's heading is never left at a page's foot with its chapter's
+    /// first words over the page.
+    @Test func aHeadingStaysWithItsChaptersFirstWords() async throws {
+        let html = "<html><body><p id='before'></p><h2>CHAPTER V.</h2><p id='after'>Within a short walk of Longbourn lived a family.</p>"
+            + String(repeating: "<p>And so on and so on, and so on again.</p>", count: 80) + "</body></html>"
+        let page = await Page(html, size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        try await Task.sleep(for: .milliseconds(300))
+        // For each length of the words before it, whether the heading sat in another column from its chapter's
+        // first word, and at how many lengths the heading fell in the first column's lower half at all.
+        let found = try #require(try await page.web.evaluateJavaScript("""
+            (() => { const h = document.querySelector('h2'), a = document.querySelector('#after'), b = document.querySelector('#before');
+              const r = document.createRange(); r.setStart(a.firstChild, 0); r.setEnd(a.firstChild, 1);
+              let apart = [], low = 0;
+              for (let n = 0; n < 160; n++) {
+                b.textContent = 'Here she was interrupted again by the arrival of the post. '.repeat(n);
+                const hr = h.getBoundingClientRect(), wr = r.getClientRects()[0];
+                if (hr.top > innerHeight / 2) low++;
+                if (Math.abs(hr.left - wr.left) > innerWidth / 4) apart.push(n);
+              }
+              return [apart.length, low]; })()
+            """) as? [Int])
+        #expect(found[1] > 3, "the heading never came near a page's foot")
+        #expect(found[0] == 0, "\(found[0]) lengths left the heading apart from its words")
+    }
+
     /// Reopening a book in Scroll lands on the place it saved, and that place is saved again: not the line above it,
     /// a line further back on every reopen. The place is mid-paragraph, where the line above is close.
     @Test func reopeningInScrollKeepsThePlace() async throws {

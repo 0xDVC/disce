@@ -65,9 +65,10 @@ function sheet() {
   img,svg,video{max-width:100%!important;height:auto;max-height:${paged() ? 'calc(100vh - 2em)' : '80vh'}!important;object-fit:contain;break-inside:avoid}
   /* A heading stays on one page, and on the page its words start on: one holding a picture's caption above the
      chapter's number split, and its contents row opened on the end of the chapter before; one at a page's foot
-     stood alone there, its chapter beginning over the page. */
+     stood alone there, its chapter beginning over the page. WebKit's columns ignore break-after, so the heading
+     carries an empty tail as tall as three lines, which it keeps whole with it and which takes no room. */
   figure,table,h1,h2,h3,h4,h5,h6{break-inside:avoid}
-  h1,h2,h3,h4,h5,h6{break-after:avoid}
+  :is(h1,h2,h3,h4,h5,h6)::after{content:'';display:block;height:4.5em;margin-bottom:-4.5em}
   /* A box the book sizes in pixels for a wide screen, such as a figure 550px wide, stays within its column instead
      of running on over the next one's words. */
   body :is(div,figure,section,aside,blockquote,p){max-width:100%!important}
