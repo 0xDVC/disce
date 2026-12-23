@@ -76,6 +76,9 @@ struct LibraryView: View {
                 }
             }
         }
+        // First-launch questions and Undo stand at the foot of the window. An inset, so the shelf scrolls up clear of
+        // them: laid over it, they hid the last row's books for good.
+        .safeAreaInset(edge: .bottom, spacing: 0) { LibraryNotices() }
         .overlay {
             if dropping {
                 // Concentric with the window's corner, 8pt in from its edge.
@@ -90,8 +93,6 @@ struct LibraryView: View {
             return true
         } isTargeted: { dropping = $0 }
         .onAppear { library.opener = { openWindow(value: $0) } }
-        // First-launch questions and Undo stand at the foot of the window, never in front of the shelf.
-        .overlay(alignment: .bottom) { LibraryNotices() }
     }
 
     /// No books yet: one thing to do, said once, with a button for it. The window is the drop target; while a file is
