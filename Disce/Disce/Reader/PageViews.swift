@@ -285,6 +285,24 @@ final class LayerHost: NSHostingView<AnyView> {
 }
 
 
+/// The clicks a page has had, to tell its own double-click from one whose first click went to another window: a cover
+/// in the Library opens its book on one click, and the second click of a reader's habitual double-click landed on the
+/// page that came forward, which took it as a double-click and selected the word under it.
+struct Clicks {
+    /// When the page last had a single click: the first click of any double- or triple-click of its own.
+    private var first: TimeInterval?
+    /// Whether the press under way, from its mouse-down to its mouse-up, is one the page leaves alone.
+    private(set) var stray = false
+
+    /// Notes a mouse-down, and says whether it is stray: a second or later click whose first click the page never had.
+    /// Only the first is asked for, as WebKit takes a triple-click's second click before the view sees it.
+    mutating func down(count: Int, at time: TimeInterval) -> Bool {
+        if count == 1 { first = time }
+        stray = count > 1 && !(first.map { time - $0 <= NSEvent.doubleClickInterval * Double(count - 1) } ?? false)
+        return stray
+    }
+}
+
 /// The EPUB web view, taking trackpad swipes over itself in the paged layouts: it reads the fingers' own phases,
 /// so the page script can follow them one to one and spring when they lift. Mouse wheels and the scroll layout
 /// go to the page as usual.
@@ -299,8 +317,12 @@ final class BookWeb: WKWebView {
 
     // A click on a card's plain parts, its padding or the gap above its buttons, is one SwiftUI has no use for, and
     // AppKit hands it on to the page beneath, which took it as a click away and closed the card. It belongs to the card.
-    override func mouseDown(with e: NSEvent) { if !onLayer(e) { super.mouseDown(with: e) } }
-    override func mouseUp(with e: NSEvent) { if !onLayer(e) { super.mouseUp(with: e) } }
+    override func mouseDown(with e: NSEvent) {
+        if !clicks.down(count: e.clickCount, at: e.timestamp), !onLayer(e) { super.mouseDown(with: e) }
+    }
+    override func mouseDragged(with e: NSEvent) { if !clicks.stray { super.mouseDragged(with: e) } }
+    override func mouseUp(with e: NSEvent) { if !clicks.stray, !onLayer(e) { super.mouseUp(with: e) } }
+    private var clicks = Clicks()
     private func onLayer(_ e: NSEvent) -> Bool {
         guard let floating, let box = floating.superview else { return false }
         return floating.hitTest(box.convert(e.locationInWindow, from: nil)) != nil
@@ -422,6 +444,12 @@ final class PagedPDFView: PDFView {
     // fit, PDFKit took ⌘− for its own zoom and shrank the pages to a stamp in the middle of the window.
     override func zoomIn(_ sender: Any?) { model?.zoomPDF(1) }
     override func zoomOut(_ sender: Any?) { model?.zoomPDF(-1) }
+
+    // A double-click whose first click opened the book from the Library would select the word under it.
+    override func mouseDown(with e: NSEvent) { if !clicks.down(count: e.clickCount, at: e.timestamp) { super.mouseDown(with: e) } }
+    override func mouseDragged(with e: NSEvent) { if !clicks.stray { super.mouseDragged(with: e) } }
+    override func mouseUp(with e: NSEvent) { if !clicks.stray { super.mouseUp(with: e) } }
+    private var clicks = Clicks()
 
     /// The theme's colours on the pages: each page draws itself in its document's (`ThemedDocument`), so a change
     /// redraws them. The strip's pictures were drawn in the old colours, so they go too, and the next turn would

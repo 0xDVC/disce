@@ -49,6 +49,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- Double-clicking a book's cover in the Library no longer selects a word in the book as it opens. The cover opens on
+  one click, and the second click landed on the page.
 - Ask's offer to show an idea keeps a name or acronym it starts with as written, such as TCP, where it lowercased its
   first letter.
 - When Practice can't write more questions because the API key is missing or refused, it offers Open Settings beside

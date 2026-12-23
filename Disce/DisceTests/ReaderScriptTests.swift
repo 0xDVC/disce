@@ -311,4 +311,19 @@ struct ReaderScriptTests {
             """) as? String
         #expect(drawn == "question,key,question true")
     }
+
+    /// A cover in the Library opens its book on one click, so a double-click's second click lands on the page.
+    @Test func aDoubleClickBegunInAnotherWindowIsLeftAlone() {
+        let gap = NSEvent.doubleClickInterval / 2
+        var page = Clicks()
+        // Its own: a double-click, and a triple-click whose second click WebKit kept to itself.
+        let mine = [page.down(count: 1, at: 200), page.down(count: 2, at: 200 + gap),
+                    page.down(count: 1, at: 300), page.down(count: 3, at: 300 + 2 * gap)]
+        #expect(mine == [false, false, false, false])
+        // Not its own: a second click with no first, and one whose single click came long before.
+        var fresh = Clicks()
+        let lone = fresh.down(count: 2, at: 100)
+        let late = page.down(count: 2, at: 400)
+        #expect(lone && late && page.stray)
+    }
 }
