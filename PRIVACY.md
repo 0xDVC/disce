@@ -60,4 +60,5 @@ can read it. The issue holds everything above, and also your name as your invite
 by you or another tester, adds a line to its issue with your name, the version of Disce and of macOS, the time and the
 page, instead of opening a new one.
 
-To have your reports or flags deleted, ask whoever sent your invite.
+Flags are deleted 90 days after their issue is closed, from GitHub and from the server. To have your reports or flags
+deleted sooner, ask whoever sent your invite.

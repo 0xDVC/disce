@@ -13,7 +13,7 @@ Unreleased to the version and date, and copy that section into the update's note
 ### Added
 - A flag beside every practice question and tutor's message. Say what's off, in a click or in your own words. The first
   time, Disce asks whether flags may go to its makers or stay on your Mac; Settings › Privacy changes it. A flagged
-  question isn't asked again.
+  question isn't asked again. A flag you send is deleted 90 days after its issue is closed.
 - Edit › Undo (⌘Z) puts back a bookmark you removed, from the ribbon, ⌘D or the sidebar, as it does a highlight.
 - Copy from the ⋯ menu says it worked: the dots turn to a tick for a moment. Copy with Citation says which page went
   with the words, and Copy in a highlight's right-click menu says Copied at the foot of the page.
