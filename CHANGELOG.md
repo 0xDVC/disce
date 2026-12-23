@@ -34,6 +34,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A highlight over a paragraph break, such as a chapter's last line and the next one's heading, lists a paragraph a
+  line in the sidebar and its card, without the empty lines that pushed its words out of the card.
 - A chapter heading no longer breaks over two pages, so its Contents row opens on the chapter's first page, not
   the end of the one before.
 - Contents in Project Gutenberg's illustrated books names each chapter, such as CHAPTER III., not the caption of the

@@ -786,7 +786,10 @@ function sel(fromMouse) {
   if (fromMouse) wholeWords(s, r);
   const start = offsetOf(r.startContainer, r.startOffset), end = offsetOf(r.endContainer, r.endOffset), full = fullText();
   picked = [start, end];
-  post({type: 'select', text: s.toString().trim(), start, end, rect: box(r), page: labelAt(start),
+  // A paragraph a line: the page reads out a blank line between paragraphs, and more where a heading breaks its
+  // lines, which left the sidebar and a highlight's card with empty lines where the words should be. A line of
+  // code keeps its indent.
+  post({type: 'select', text: s.toString().trim().replace(/[ \t]*\n(?:[ \t]*\n)+/g, '\n'), start, end, rect: box(r), page: labelAt(start),
         prefix: full.slice(Math.max(0, start - CTX), start), suffix: full.slice(end, end + CTX)});
 }
 /* A right click opens Disce's menu for the highlight or selection under it, and no menu anywhere else. */

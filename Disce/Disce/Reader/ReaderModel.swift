@@ -369,6 +369,8 @@ final class ReaderModel {
             loadTarget = .offset(p.offset)
         }
         marks = ((try? Data(contentsOf: marksURL)).flatMap { try? JSONDecoder().decode([Highlight].self, from: $0) } ?? []).sorted(by: Highlight.inBook)
+        // Words saved before the page read them out a paragraph a line still have empty lines between paragraphs.
+        for i in marks.indices { marks[i].text.replace(/[ \t]*\n(?:[ \t]*\n)+/, with: "\n") }
         bookmarks = (try? Data(contentsOf: bookmarksURL)).flatMap { try? JSONDecoder().decode([Bookmark].self, from: $0) } ?? []
         talks = (try? Data(contentsOf: talksURL)).flatMap { try? JSONDecoder().decode([UUID: [AskTurn]].self, from: $0) } ?? [:]
         holes = (try? Data(contentsOf: holesURL)).flatMap { try? JSONDecoder().decode([RabbitHole].self, from: $0) } ?? []

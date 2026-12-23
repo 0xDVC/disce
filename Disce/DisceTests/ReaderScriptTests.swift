@@ -11,6 +11,7 @@ struct ReaderScriptTests {
         private(set) var place: Int?
         private(set) var end: Int?
         private(set) var selected: [Double]?
+        private(set) var words: String?
         private(set) var page: Int?
         private(set) var pages: Int?
         private(set) var left: Int?
@@ -41,7 +42,7 @@ struct ReaderScriptTests {
             case "ready": ready?.resume(); ready = nil
             case "place": place = body["offset"] as? Int; end = body["end"] as? Int; page = body["page"] as? Int; pages = body["pages"] as? Int
                 left = body["left"] as? Int
-            case "select": selected = (body["rect"] as? [NSNumber])?.map(\.doubleValue)
+            case "select": selected = (body["rect"] as? [NSNumber])?.map(\.doubleValue); words = body["text"] as? String
             case "figureContext": figure = body
             case "anchors": lost += body["lost"] as? [String] ?? []
             default: break
@@ -130,6 +131,30 @@ struct ReaderScriptTests {
         try await Task.sleep(for: .milliseconds(100))
         let boxTop = try #require(page.selected?[1])
         #expect(boxTop == lineTop, "box \(boxTop), line \(lineTop)")
+    }
+
+    /// Words selected over a chapter's end and the next one's heading, set as Project Gutenberg sets it, come out a
+    /// paragraph a line, with no empty lines between.
+    @Test func wordsOverAHeadingHaveNoEmptyLines() async throws {
+        let html = "<html><body><p>I quite detest the man.</p><h2 id='c4'><a id='CHAPTER_IV'></a><br/>\nCHAPTER IV.</h2>"
+            + "<p>When Jane and Elizabeth were alone.</p><pre>def f(n):\n    return n</pre></body></html>"
+        let page = await Page(html, size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        try await Task.sleep(for: .milliseconds(300))
+        func select(_ from: String, _ i: Int, _ to: String, _ j: Int) async throws -> String? {
+            await page.js("""
+                (() => { const r = document.createRange(); r.setStart(\(from), \(i)); r.setEnd(\(to), \(j));
+                  getSelection().removeAllRanges(); getSelection().addRange(r);
+                  document.dispatchEvent(new KeyboardEvent('keyup', {shiftKey: true})) })()
+                """)
+            try await Task.sleep(for: .milliseconds(100))
+            return page.words
+        }
+        let p = "document.querySelectorAll('p')"
+        #expect(try await select("\(p)[0].firstChild", 2, "\(p)[1].firstChild", 9) == "quite detest the man.\nCHAPTER IV.\nWhen Jane")
+        let code = "document.querySelector('pre').firstChild"
+        #expect(try await select(code, 0, code, 22) == "def f(n):\n    return n")
     }
 
     /// Reopening a book in Scroll lands on the place it saved, and that place is saved again: not the line above it,
