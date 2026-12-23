@@ -1268,14 +1268,18 @@ final class ReaderModel {
         saveMarks()
         let gone = removed?.id
         Task { try? await Task.sleep(for: .seconds(5)); if removed?.id == gone { removed = nil } }
-        // Edit › Undo (⌘Z) brings it back too, after the notice has gone. The page and the sidebar each answer ⌘Z
-        // with their own undo manager (a web view keeps one of its own), so it goes on each.
-        if let h = removed, let page = (web ?? pdfView) {
-            let managers = [page.undoManager, page.window?.undoManager].compactMap { $0 }
-            for (i, undo) in managers.enumerated() where !managers[..<i].contains(where: { $0 === undo }) {
-                undo.registerUndo(withTarget: self) { $0.restore(h) }
-                undo.setActionName("Remove Highlight")
-            }
+        // Edit › Undo (⌘Z) brings it back too, after the notice has gone.
+        if let h = removed { offerUndo("Remove Highlight") { $0.restore(h) } }
+    }
+
+    /// Puts `undo` on Edit › Undo (⌘Z). The page and the sidebar each answer ⌘Z with their own undo manager (a web
+    /// view keeps one of its own), so it goes on each.
+    private func offerUndo(_ name: String, _ undo: @escaping (ReaderModel) -> Void) {
+        guard let page = (web ?? pdfView) else { return }
+        let managers = [page.undoManager, page.window?.undoManager].compactMap { $0 }
+        for (i, m) in managers.enumerated() where !managers[..<i].contains(where: { $0 === m }) {
+            m.registerUndo(withTarget: self, handler: undo)
+            m.setActionName(name)
         }
     }
 
@@ -1334,24 +1338,29 @@ final class ReaderModel {
 
     /// ⌘D and the ribbon: marks this page, or unmarks it.
     func toggleBookmark() {
-        if let b = currentBookmark {
-            bookmarks.removeAll { $0.id == b.id }
-            logEvent(.unbookmarked, at: Position(spine: b.spine, offset: b.offset), ref: b.id)
-        } else {
-            let b = Bookmark(spine: spine, offset: pdf == nil ? offset : 0, page: pageLabel, chapter: chapterTitle,
-                             quote: pdf == nil ? placeQuote : nil, prefix: pdf == nil ? placePrefix : nil)
-            bookmarks.append(b)
-            Sound.pin.play()
-            logEvent(.bookmarked, at: Position(spine: b.spine, offset: b.offset), ref: b.id)
-            bookmarks.sort { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
-        }
+        if let b = currentBookmark { return removeBookmark(b.id) }
+        let b = Bookmark(spine: spine, offset: pdf == nil ? offset : 0, page: pageLabel, chapter: chapterTitle,
+                         quote: pdf == nil ? placeQuote : nil, prefix: pdf == nil ? placePrefix : nil)
+        bookmarks.append(b)
+        Sound.pin.play()
+        logEvent(.bookmarked, at: Position(spine: b.spine, offset: b.offset), ref: b.id)
+        bookmarks.sort { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
         saveBookmarks()
     }
 
+    /// Removes a bookmark, with ⌘Z to put it back: one on a page far from here is otherwise lost to a slip.
     func removeBookmark(_ id: UUID) {
-        if let b = bookmarks.first(where: { $0.id == id }) { logEvent(.unbookmarked, at: Position(spine: b.spine, offset: b.offset), ref: id) }
+        guard let b = bookmarks.first(where: { $0.id == id }) else { return }
+        logEvent(.unbookmarked, at: Position(spine: b.spine, offset: b.offset), ref: id)
         bookmarks.removeAll { $0.id == id }
         saveBookmarks()
+        offerUndo("Remove Bookmark") { m in
+            guard !m.bookmarks.contains(where: { $0.id == b.id }) else { return }
+            m.bookmarks.append(b)
+            m.bookmarks.sort { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+            m.saveBookmarks()
+            m.logEvent(.bookmarked, at: Position(spine: b.spine, offset: b.offset), ref: b.id)
+        }
     }
 
     func go(bookmark b: Bookmark) {

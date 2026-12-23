@@ -11,6 +11,7 @@ Unreleased to the version and date, and copy that section into the update's note
 ## [Unreleased]
 
 ### Added
+- Edit › Undo (⌘Z) puts back a bookmark you removed, from the ribbon, ⌘D or the sidebar, as it does a highlight.
 - Copy from the ⋯ menu says it worked: the dots turn to a tick for a moment. Copy with Citation says which page went
   with the words, and Copy in a highlight's right-click menu says Copied at the foot of the page.
 - When a round of practice ends and ideas you've read haven't come up yet, Practice says how many and has Keep Going.
