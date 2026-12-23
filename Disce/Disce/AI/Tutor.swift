@@ -627,7 +627,8 @@ extension Gateway {
         // Not every passage takes every kind, so the second try is free of it.
         for kind in [Opening.next(card.id, had: before.count), nil] {
             let rules = Self.openingRules + (kind.map { "\n" + $0.rules } ?? "")
-            guard let data = try? await fill(Self.openingForm, tier: .live, system: rules, text: text) else { return nil }
+            // Left to think as long as it likes, Sonnet took twice as long for questions no better.
+            guard let data = try? await fill(Self.openingForm, tier: .live, system: rules, text: text, effort: "medium") else { return nil }
             if let q = Grounding.opening(data, passage: card.passage, before: before) { return q }
         }
         return nil

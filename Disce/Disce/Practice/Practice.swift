@@ -234,6 +234,8 @@ final class Practice {
             queue = pick.map { [$0] } ?? []
         } else {
             queue = retesting + Planner.plan(pool, memories: memories, now: .now)
+            // Practice opens on a question that's there: one still to be written is, while he answers it.
+            if retesting.isEmpty, let i = queue.firstIndex(where: { !tutor($0).waits }) { queue.insert(queue.remove(at: i), at: 0) }
         }
         total = queue.count
         done = 0
@@ -430,10 +432,26 @@ final class Practice {
         // A highlight's question comes back until he has the book's terms; after that, or when he goes over the chapter
         // again, he gets a different one.
         let openings = answers.filter { $0.card == c.id }.compactMap(\.opening)
-        return TutorSession(card: c, setup: .init(missesInRow: retest ? 0 : missesInRow, rightCold: rightCold,
-                                                  worlds: Worlds.ranked(log.worlds()), newCase: newCase,
-                                                  opening: r >= 2 || drill != nil ? nil : openings.last, openings: openings,
-                                                  skip: !retest && Int.random(in: 0..<Self.skipOneIn) == 0))
+        let setup = TutorSession.Setup(missesInRow: retest ? 0 : missesInRow, rightCold: rightCold,
+                                       worlds: Worlds.ranked(log.worlds()), newCase: newCase,
+                                       opening: r >= 2 || drill != nil ? nil : openings.last, openings: openings,
+                                       skip: !retest && Int.random(in: 0..<Self.skipOneIn) == 0)
+        if let s = Self.sessions[c.id], s.take(up: c, setup) { return s }
+        let s = TutorSession(card: c, setup: setup)
+        Self.sessions[c.id] = s
+        return s
+    }
+
+    /// Each card's latest session, while Disce is open: a question written and not yet answered is asked, not paid for
+    /// and waited for again.
+    private static var sessions: [String: TutorSession] = [:]
+
+    /// Has the next card's question written while he answers this one, so it's there when he gets to it. Only the
+    /// next: he may stop here, and each one costs.
+    func prepareNext() {
+        guard let c = queue.dropFirst().first else { return }
+        let s = tutor(c)
+        if s.waits { Task { await s.start() } }
     }
 
     /// One cold miss in this many skips the tutor, by chance.

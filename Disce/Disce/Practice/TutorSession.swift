@@ -31,7 +31,7 @@ import SwiftUI
         var skip = false
     }
 
-    struct NewCase {
+    struct NewCase: Equatable {
         /// The cases this card has asked before: the next is a different one.
         var before: [String]
         /// The ideas near it that he has too: a mixed case is set among them.
@@ -53,7 +53,7 @@ import SwiftUI
 
     let card: Card
     private let gateway: Gateway
-    private let setup: Setup
+    private var setup: Setup
 
     /// The new case the card asks through, once found.
     private(set) var novel: String?
@@ -82,6 +82,7 @@ import SwiftUI
     private var read: Verdict?
     private var ended = false
     private var work: Task<Void, Never>?
+    private var writing: Task<Void, Never>?
 
     init(card: Card, gateway: Gateway = .shared, setup: Setup = Setup()) {
         self.card = card
@@ -93,6 +94,20 @@ import SwiftUI
     var question: String { novel ?? opening ?? card.cue }
     /// Whether the card's question is still to be written, which `start` does: a new case, or a highlight's first.
     var finds: Bool { setup.newCase != nil || card.source != .concept && opening == nil }
+    /// Whether the question to be written is up already, or on its way.
+    private var written: Bool { finding || novel != nil || opening != nil }
+    /// Whether the card still opens on a wait for its question.
+    var waits: Bool { finds && novel == nil && opening == nil }
+
+    /// Takes this session up for `card` as practice stands now, when its question was written ahead, or he left before
+    /// answering it, and is still the one to ask. False when it isn't, and the card needs a session of its own.
+    func take(up card: Card, _ now: Setup) -> Bool {
+        guard !ended, flagged == nil, first.isEmpty, turns.isEmpty, !shown, written, card == self.card,
+              now.newCase == setup.newCase, now.openings == setup.openings, now.opening == setup.opening else { return false }
+        setup = now
+        return true
+    }
+
     /// He is naming the book's terms for his own phrases.
     var naming: Bool { turns.last?.move == .bridge }
 
@@ -117,7 +132,15 @@ import SwiftUI
     /// on a new case, in a world he knows, a different one each time, and after his first, set among the ideas near
     /// it; once he applies it, whether a case would turn out the same had one thing been different. Without the model
     /// it stays the cold question.
+    ///
+    /// Asked again, it waits for the question already on its way. Leaving practice doesn't stop one: it's paid for, and
+    /// there when he comes back.
     func start() async {
+        if writing == nil { writing = Task { await write() } }
+        await writing?.value
+    }
+
+    private func write() async {
         if card.source != .concept, opening == nil, setup.newCase == nil {
             finding = true
             return await run {

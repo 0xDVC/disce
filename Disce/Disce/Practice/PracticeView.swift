@@ -104,11 +104,15 @@ struct PracticeSpace: View {
             await practice.reload()
             session = practice.queue.first.map(practice.tutor)
         }
-        // A highlight's question, or a new case at rung 2 and up, is written as the card comes up, and the field is his once it's there.
+        // A highlight's question, or a new case at rung 2 and up, is written while he answers the card before. When it
+        // isn't there yet, the field is his once it is.
         .task(id: session.map(ObjectIdentifier.init)) {
-            guard let s = session, s.finds else { return }
-            await s.start()
-            guard session === s else { return }
+            guard let s = session else { return }
+            let waited = s.waits
+            if waited { await s.start() }
+            guard session === s, !Task.isCancelled else { return }
+            practice.prepareNext()
+            guard waited else { return }
             try? await Task.sleep(for: .milliseconds(170))
             typing = true
         }

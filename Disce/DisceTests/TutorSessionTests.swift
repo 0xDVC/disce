@@ -227,6 +227,27 @@ private let pushback = move("Some stocks keep drifting further from their starti
         }
     }
 
+    @Test func `a question written ahead is asked without another request, until he answers it`() async {
+        let mark = Card(id: "h", book: "b", source: .highlight(.key), context: "", cue: "\u{201C}\(passage)\u{201D}", prompt: "",
+                        answer: passage, lead: nil, note: nil, spine: 0, offset: 0)
+        let good = "A tank sits above its usual level after a storm; which way does a loop like this move it, up or down?"
+        let model = Model(labels: [label(.terms)], newCase: filled(["point": "p", "question": good]))
+        let s = TutorSession(card: mark, gateway: Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: model))
+        #expect(!s.take(up: mark, .init()), "nothing is written yet")
+        // Two asks at once, as when he reaches the card with its question still on the way, are one request.
+        async let ahead: Void = s.start()
+        async let reached: Void = s.start()
+        _ = await (ahead, reached)
+        #expect(await model.asked == ["opening"])
+        #expect(s.take(up: mark, .init(rightCold: 1)) && s.question == good && !s.waits)
+        // He has since asked about it, or answered it elsewhere: it wants another question.
+        var asked = mark
+        asked.his = "Asked: does the loop ever push it further away?"
+        #expect(!s.take(up: asked, .init()) && !s.take(up: mark, .init(openings: ["Another?"])))
+        await s.answer("Down, back to where it was.")
+        #expect(!s.take(up: mark, .init()))
+    }
+
     @Test func `at rung 3 the card asks a what-if, and a case that asks no what-if doesn't take its place`() async {
         let whatIf = "Your phone sat near five unread messages until a busy morning left forty, and by evening you had read it back near five. Would it have come back near five if the messages had kept arriving all afternoon?"
         let s = session(Model(newCase: move(whatIf)), newCase: .init(before: [], among: [], whatIf: true))
