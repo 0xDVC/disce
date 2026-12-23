@@ -38,6 +38,26 @@ private actor Fake: Transport {
 
 private func json(_ d: Data) throws -> [String: Any] { try #require(JSONSerialization.jsonObject(with: d) as? [String: Any]) }
 
+/// A connection that fails with these errors, in turn, before it reaches `then`.
+private actor Flaky: Transport {
+    private var failing: [URLError.Code]
+    let then: Fake
+    private(set) var tries = 0
+
+    init(_ failing: [URLError.Code], then: Fake) {
+        self.failing = failing
+        self.then = then
+    }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        // The account check isn't what's being tried.
+        guard request.url?.path != "/v1/models" else { return try await then.send(request) }
+        tries += 1
+        if !failing.isEmpty { throw URLError(failing.removeFirst()) }
+        return try await then.send(request)
+    }
+}
+
 private let passage = """
     TCP\u{2019}s congestion window limits how much unacknowledged data a sender may have in the network. \
     When a loss is detected, the sender halves its congestion window.
@@ -143,6 +163,25 @@ struct GatewayTests {
         let other = try #require(await ask(Fake(org: "org-someone-else")))
         #expect(other.failed && other.why?.contains("another Anthropic account") == true)
         #expect(await ask(Fake(org: "org-zdr", error: "overloaded")) == nil)
+    }
+
+    /// A connection that drops is tried once more; one that won't come back is named as the network, not the book.
+    @Test func `Ask tries a dropped connection again, and says so when it stays down`() async throws {
+        let here = Passage(spine: 7, start: 0, text: passage, chapter: "Congestion", chapterKey: 7, page: "263")
+        func ask(failing: [URLError.Code]) async -> (AskTurn?, Int) {
+            let f = Flaky(failing, then: Fake(org: "org-zdr", reply: ["check": false, "answer": "It cuts the window in half.",
+                                                                      "quotes": ["the sender halves its congestion window"], "beyond": "", "show": ""]))
+            let t = await Gateway(config: confirmed, transport: f).ask(.question, question: "Why halve it?",
+                                                                       selected: "halves its congestion window", around: [here], before: [])
+            return (t, await f.tries)
+        }
+        let (dropped, n) = await ask(failing: [.networkConnectionLost])
+        #expect(dropped?.answer == "It cuts the window in half." && n == 2)
+        // Waiting a whole timeout a second time is worse than saying so.
+        let (slow, once) = await ask(failing: [.timedOut])
+        #expect(slow?.failed == true && slow?.trouble == "The model took too long to answer." && once == 1)
+        let (down, twice) = await ask(failing: [.cannotFindHost, .cannotFindHost])
+        #expect(down?.failed == true && down?.why == nil && down?.trouble?.contains("couldn\u{2019}t reach") == true && twice == 2)
     }
 
     /// What he saved is offered when a section is done: not on the way into its own parts, nor going back.

@@ -1728,7 +1728,7 @@ struct AskCard: View {
                 .padding(.top, 10)
             } else if t.failed {
                 HStack(spacing: 8) {
-                    Text("Couldn\u{2019}t answer this from the book just now.").foregroundStyle(.secondary)
+                    Text(t.trouble ?? "Couldn\u{2019}t answer this from the book just now.").foregroundStyle(.secondary)
                     if last, !busy {
                         Button("Try Again") { model.ask(t.depth, t.question) }.buttonStyle(.coralLink).fontWeight(.medium)
                     }

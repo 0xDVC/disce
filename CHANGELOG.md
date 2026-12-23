@@ -49,6 +49,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- When Ask can't reach Anthropic, it says so, such as "Disce couldn't reach the model's provider", where it said it
+  couldn't answer from the book. A connection that drops or won't open is tried once more by itself before Ask gives up.
 - Double-clicking a book's cover in the Library no longer selects a word in the book as it opens. The cover opens on
   one click, and the second click landed on the page.
 - Ask's offer to show an idea keeps a name or acronym it starts with as written, such as TCP, where it lowercased its

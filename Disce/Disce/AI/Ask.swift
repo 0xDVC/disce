@@ -58,6 +58,8 @@ nonisolated struct AskTurn: Identifiable, Codable, Sendable, Equatable {
     var failed = false
     /// Why it couldn't be asked, when it's the key or account and Settings can put it right; nil for a passing failure.
     var why: String?
+    /// Why it couldn't be asked when the connection failed, such as \u{201C}This Mac is offline.\u{201D}: nothing to do with the book.
+    var trouble: String?
 }
 
 nonisolated extension Grounding {
@@ -189,6 +191,10 @@ extension Gateway {
         Never praise and never say \u{201C}great question\u{201D}. Plain text, no markdown.
         """
 
+    /// Connection failures worth one more try at once.
+    nonisolated static let passing: Set<URLError.Code> = [.networkConnectionLost, .cannotConnectToHost, .cannotFindHost,
+                                                           .dnsLookupFailed, .secureConnectionFailed]
+
     /// The book's answer to a question about his passage, or nil when the model can't be used or its reply fails
     /// the checks twice.
     func ask(_ depth: Depth, question: String, selected: String, around: [Passage], earlier read: [Passage] = [],
@@ -220,14 +226,22 @@ extension Gateway {
             if back.isEmpty { said.removeFirst() } else { back.removeFirst() }
             text = request()
         }
-        for _ in 0..<2 {
+        for attempt in 0..<2 {
             let data: Data
             do {
                 data = try await fill(Self.askForm, tier: .live, system: Self.askRules, text: text, images: figure.map { [$0] } ?? [])
             } catch {
                 // A key that's refused or out of credit fails every time, so it says so rather than \u{201C}just now\u{201D}.
-                guard let why = Self.inSettings(error) else { return nil }
-                return AskTurn(depth: depth, question: question, failed: true, why: why)
+                if let why = Self.inSettings(error) { return AskTurn(depth: depth, question: question, failed: true, why: why) }
+                guard let lost = error as? URLError, lost.code != .cancelled else { return nil }
+                // A connection that drops or won't open is often back a moment later: a Mac waking or changing networks, or
+                // one the server closed while it sat idle. Not one that timed out: he would wait as long again.
+                if attempt == 0, Self.passing.contains(lost.code) {
+                    try? await Task.sleep(for: .seconds(1))
+                    continue
+                }
+                // A connection that failed says so: the book had nothing to do with it.
+                return AskTurn(depth: depth, question: question, failed: true, trouble: Self.reason(lost))
             }
             if let a = Grounding.ask(data, depth: depth, passages: book + back) {
                 return AskTurn(depth: a.check ? .check : depth, question: question, answer: a.answer, cites: a.cites, beyond: a.beyond,
