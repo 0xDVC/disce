@@ -35,6 +35,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- ⌘− on a PDF that already fits the window leaves it there. It shrank the pages to a small square in the middle of
+  the window, and ⌘+ and ⌘− after that zoomed from the wrong size.
 - A chapter heading no longer sits alone at the foot of a page with its chapter starting over the page; it moves over
   with the chapter's first lines.
 - A highlight over a paragraph break, such as a chapter's last line and the next one's heading, lists a paragraph a

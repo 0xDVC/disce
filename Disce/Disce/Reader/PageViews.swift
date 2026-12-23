@@ -418,6 +418,11 @@ final class PagedPDFView: PDFView {
     var paged = false
     weak var model: ReaderModel?
 
+    // ⌘+ and ⌘− step Disce's zoom, which stops at the pages fitting the window. With View › Zoom Out greyed at
+    // fit, PDFKit took ⌘− for its own zoom and shrank the pages to a stamp in the middle of the window.
+    override func zoomIn(_ sender: Any?) { model?.zoomPDF(1) }
+    override func zoomOut(_ sender: Any?) { model?.zoomPDF(-1) }
+
     /// The theme's colours on the pages: each page draws itself in its document's (`ThemedDocument`), so a change
     /// redraws them. The strip's pictures were drawn in the old colours, so they go too, and the next turn would
     /// otherwise slide in a light page that turns dark as it lands.
