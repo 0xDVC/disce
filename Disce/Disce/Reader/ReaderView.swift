@@ -551,15 +551,22 @@ struct FindCommands: View {
 /// View menu: the sidebar's two views, where a Mac keeps them, instead of another toolbar button.
 struct SidebarPaneCommands: View {
     @FocusedValue(\.sidebarPane) private var pane
+    @FocusedValue(\.sidebarColumns) private var columns
 
     var body: some View {
-        Button("Contents") { pane?.wrappedValue = .contents }
+        Button("Contents") { show(.contents) }
             .keyboardShortcut("1", modifiers: [.command, .option]).disabled(pane == nil)
-        Button("Highlights & Bookmarks") { pane?.wrappedValue = .marks }
+        Button("Highlights & Bookmarks") { show(.marks) }
             .keyboardShortcut("2", modifiers: [.command, .option]).disabled(pane == nil)
         Divider()
         BookmarkCommand()
         Divider()
+    }
+
+    /// The pane, with the sidebar it is in: folded away, it changed panes out of sight and seemed to do nothing.
+    private func show(_ p: SidebarPane) {
+        pane?.wrappedValue = p
+        if let columns, columns.wrappedValue == .detailOnly { withAnimation { columns.wrappedValue = .all } }
     }
 }
 
