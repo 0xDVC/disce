@@ -1,8 +1,8 @@
 import Foundation
 
 /// One thing to practise: a question about an idea, and the book's own words to check against after.
-/// No card asks him to reproduce words. A model's concept is asked as a cold question; an author's boxed principle
-/// or his own Key Idea is shown whole, and the card asks why it's true.
+/// No card asks him to reproduce words. A model's concept comes with its cold question; an author's boxed principle or
+/// his own highlight gets one from the tutor as it comes up. Without a model, it's shown whole with a fixed prompt.
 nonisolated struct Card: Identifiable, Hashable, Sendable {
     /// A concept is an idea a model found in the book a chapter ahead, asked as a cold question.
     enum Source: Hashable, Sendable { case box, highlight(Meaning), concept }
@@ -28,6 +28,13 @@ nonisolated struct Card: Identifiable, Hashable, Sendable {
     var concept: String? = nil
     /// A concept card about cause and effect: only these climb to what-ifs.
     var mechanism = true
+    /// What he asked, said and noted about a highlight: its question goes for what he was unsure of.
+    var his = ""
+    /// The book's words Ask rested its answers to him on, beyond the highlight's own.
+    var also: [String] = []
+
+    /// All of the book this card's answer is read against, and shown with.
+    var passage: String { ([answer] + also).joined(separator: "\n\n") }
 
     var position: Position { Position(spine: spine, offset: offset) }
 
@@ -51,7 +58,8 @@ nonisolated struct BoxedIdea: Equatable, Sendable {
 
 nonisolated enum Deck {
     /// The cards in one book, in reading order.
-    static func cards(book: String, boxes: [BoxedIdea], highlights: [Highlight], chapter: (Highlight) -> String) -> [Card] {
+    static func cards(book: String, boxes: [BoxedIdea], highlights: [Highlight], talks: [UUID: [AskTurn]] = [:],
+                      chapter: (Highlight) -> String) -> [Card] {
         let fromBoxes = boxes.map { b in
             Card(id: "\(book)/box:\(b.spine):\(b.offset)", book: book, source: .box,
                  context: [b.section, b.page.map { "page \($0)" }].compactMap { $0 }.joined(separator: " \u{00B7} "),
@@ -66,12 +74,18 @@ nonisolated enum Deck {
             let prompt: String
             switch h.meaning {
             case .key: prompt = Self.why
-            case .question: prompt = "You marked this as a question. Can you answer it now?"
+            case .question: prompt = "You weren\u{2019}t sure about this. What does it mean?"
             case .example: prompt = "What is this an example of?"
             case .disagree: prompt = "Make the case against it, then the case for it."
             }
-            return Card(id: h.id.uuidString, book: book, source: .highlight(h.meaning), context: chapter(h), cue: cue,
-                        prompt: prompt, answer: words, lead: nil, note: note.isEmpty ? nil : note, spine: h.spine, offset: h.start)
+            var card = Card(id: h.id.uuidString, book: book, source: .highlight(h.meaning), context: chapter(h), cue: cue,
+                            prompt: prompt, answer: words, lead: nil, note: note.isEmpty ? nil : note, spine: h.spine, offset: h.start)
+            // The canned requests, such as Explain It, say nothing of what he was unsure of.
+            let turns = (talks[h.id] ?? []).filter { !$0.failed }
+            card.his = (turns.filter { [.question, .check].contains($0.depth) }.map { "\($0.depth == .check ? "Said" : "Asked"): \(squash($0.question).prefix(300))" }
+                + (note.isEmpty ? [] : ["Noted: \(squash(note).prefix(300))"])).joined(separator: "\n")
+            for q in turns.flatMap(\.cites).map(\.quote) where card.also.count < 3 && !Grounding.quoted(q, in: card.passage) { card.also.append(q) }
+            return card
         }
         return (fromBoxes + fromMarks).sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
     }

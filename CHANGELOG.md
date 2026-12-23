@@ -11,6 +11,9 @@ Unreleased to the version and date, and copy that section into the update's note
 ## [Unreleased]
 
 ### Added
+- A flag beside every practice question and tutor's message. Say what's off, in a click or in your own words. The first
+  time, Disce asks whether flags may go to its makers or stay on your Mac; Settings › Privacy changes it. A flagged
+  question isn't asked again.
 - Edit › Undo (⌘Z) puts back a bookmark you removed, from the ribbon, ⌘D or the sidebar, as it does a highlight.
 - Copy from the ⋯ menu says it worked: the dots turn to a tick for a moment. Copy with Citation says which page went
   with the words, and Copy in a highlight's right-click menu says Copied at the foot of the page.
@@ -22,6 +25,12 @@ Unreleased to the version and date, and copy that section into the update's note
   every idea.
 
 ### Changed
+- Practice opens your highlights, and a book's boxed ideas, with a real question that aims at what you asked or noted
+  there, and keeps the book's words back until you've answered. Before, it showed the highlight itself, even a figure's
+  caption, over the same line each time. Without a key it still does.
+- Those questions come in three kinds: find what's wrong with a claim, say what would happen and why, or see what one
+  change does to the last question's situation. New cases sometimes ask what a mistaken claim misses, too, and an idea
+  about cause and effect asks what happens, and why.
 - A note's mark grows into the margin as you type the note's first letter, instead of snapping in.
 - In Ask, the ribbon fills when you choose Keep as Note, and the card's buttons give a little as you press them.
 - Show Me on one of the book's own figures walks you through the idea it's there to teach, step by step with real

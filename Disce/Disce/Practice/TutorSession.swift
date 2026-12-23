@@ -20,6 +20,10 @@ import SwiftUI
         var worlds = Worlds.start
         /// At rung 2 and up, the card asks through a new case. Nil asks the card's own question.
         var newCase: NewCase?
+        /// The question he had on this card last time, asked again; nil when he has had none, or it's time for another.
+        var opening: String?
+        /// The opening questions he has had on this card: a fresh one is different.
+        var openings: [String] = []
         /// Replies in a row that get him no closer before the tutor goes up a rung.
         var patience = Tutoring.patience
         /// A cold miss on this card goes straight to the book's words, with no tutor: one card in five, by chance, so
@@ -55,6 +59,8 @@ import SwiftUI
     private(set) var novel: String?
     /// The other ideas a mixed case is set among: while it's up, the card doesn't say which section it's from.
     private(set) var among: [String] = []
+    /// The tutor's question on a card that came without one: a highlight, or an author's boxed idea.
+    private(set) var opening: String?
     var whatIf: Bool { novel != nil && setup.newCase?.whatIf == true }
     private(set) var finding = false
     private(set) var first = ""
@@ -81,11 +87,12 @@ import SwiftUI
         self.card = card
         self.gateway = gateway
         self.setup = setup
+        opening = setup.opening
     }
 
-    var question: String { novel ?? card.cue }
-    /// Whether the card asks through a new case, which `start` finds.
-    var findsCase: Bool { setup.newCase != nil }
+    var question: String { novel ?? opening ?? card.cue }
+    /// Whether the card's question is still to be written, which `start` does: a new case, or a highlight's first.
+    var finds: Bool { setup.newCase != nil || card.source != .concept && opening == nil }
     /// He is naming the book's terms for his own phrases.
     var naming: Bool { turns.last?.move == .bridge }
 
@@ -111,6 +118,17 @@ import SwiftUI
     /// it; once he applies it, whether a case would turn out the same had one thing been different. Without the model
     /// it stays the cold question.
     func start() async {
+        if card.source != .concept, opening == nil, setup.newCase == nil {
+            finding = true
+            return await run {
+                let q = await self.gateway.opening(self.card, before: self.setup.openings)
+                guard !self.ended else { return }
+                withAnimation(.easeOut(duration: 0.2)) {
+                    self.opening = q
+                    self.finding = false
+                }
+            }
+        }
         guard let c = setup.newCase, !setup.worlds.isEmpty else { return }
         finding = true
         await run {
@@ -118,7 +136,9 @@ import SwiftUI
             // What-ifs take turns: one whose change would undo what happened, then one whose change wouldn't.
             let q = await self.gateway.newCase(concept: self.card.concept ?? self.card.cue, passage: self.card.answer, world: world,
                                                before: c.before, among: c.among,
-                                               whatIf: c.whatIf ? (c.before.count.isMultiple(of: 2) ? .undoes : .keeps) : nil, his: c.his)
+                                               whatIf: c.whatIf ? (c.before.count.isMultiple(of: 2) ? .undoes : .keeps) : nil,
+                                               // Every other plain case is a claim to find fault with.
+                                               flaw: !c.whatIf && !c.before.count.isMultiple(of: 2), his: c.his)
             guard !self.ended else { return }
             withAnimation(.easeOut(duration: 0.2)) {
                 self.novel = q
@@ -173,9 +193,30 @@ import SwiftUI
     /// After two wrong tries he can have the term given, set apart as given.
     func giveTerm() { settle(nil) }
 
-    func flag(_ i: Int, _ flag: Turn.Flag?) {
-        if turns.indices.contains(i) { turns[i].flag = flag }
+    /// What he flagged the card's question for, once he has.
+    private(set) var flagged: Flagged?
+
+    /// He flagged the tutor's move at `i`, or the card's question when it's nil.
+    func flag(_ i: Int?, _ f: Flagged) {
+        if let i { if turns.indices.contains(i) { turns[i].flag = f } } else { flagged = f }
     }
+
+    /// How the card's question, or the tutor's move at `i`, came to be asked: what a flag needs for a fix, and none of
+    /// his words or how his answers were read.
+    func how(_ i: Int?) -> String {
+        let source = switch card.source {
+        case .concept: "concept"
+        case .box: "boxed idea"
+        case .highlight(let m): "\(m.rawValue) highlight"
+        }
+        if let i { return "\(source), moves \(turns.prefix(i + 1).map(\.move.rawValue).joined(separator: " > "))" }
+        let kind = novel != nil ? (whatIf ? "what-if" : among.isEmpty ? "new case" : "mixed case")
+            : opening != nil ? "opening question" : card.source == .concept ? "first question" : "no question written"
+        return "\(source), \(kind)"
+    }
+
+    /// The question is only the book's words, shown because the model wrote none.
+    var bare: Bool { novel == nil && opening == nil && card.source != .concept }
 
     /// He rated the card: nothing that comes back after counts, and a request still out is stopped.
     func end() {
@@ -212,10 +253,10 @@ import SwiftUI
         reading = true
         let g: Graded
         if let familiar {
-            g = await gateway.label(said.last ?? "", concept: concept, passage: card.answer, asked: familiar)
+            g = await gateway.label(said.last ?? "", concept: concept, passage: card.passage, asked: familiar)
         } else {
             g = await gateway.label(said.last ?? "", earlier: said.dropLast().joined(separator: "\n"), concept: concept,
-                                    passage: card.answer, asked: novel, question: card.source == .concept ? card.cue : nil,
+                                    passage: card.passage, asked: novel, question: card.source == .concept ? card.cue : opening,
                                     among: among)
         }
         guard !ended else { return }
@@ -250,7 +291,7 @@ import SwiftUI
     private func bridge(reply: String) async {
         let world = turns.last?.world, question = turns.last?.say ?? self.question
         asking = true
-        let b = await gateway.bridge(concept: concept, question: question, passage: card.answer, reply: reply, world: world)
+        let b = await gateway.bridge(concept: concept, question: question, passage: card.passage, reply: reply, world: world)
         guard !ended else { return }
         asking = false
         log.append(.tried(.bridge, world: world, passed: b != nil))
@@ -267,7 +308,7 @@ import SwiftUI
         let familiar = turns.last?.move == .simpler ? turns.last?.say ?? "" : ""
         asking = true
         func tutor(_ m: Move) async -> Turn? {
-            let t = await gateway.tutor(m, concept: concept, question: question, passage: card.answer, said: said,
+            let t = await gateway.tutor(m, concept: concept, question: question, passage: card.passage, said: said,
                                         missing: read?.missing ?? "", world: world, asked: turns.map(\.say),
                                         wrong: read?.wrong ?? "", idea: read?.quote ?? "", familiar: familiar)
             if !ended { log.append(.tried(m, world: world, passed: t != nil)) }
@@ -298,7 +339,7 @@ import SwiftUI
         let used = Set(turns.compactMap(\.world))
         guard let world = setup.worlds.first(where: { !used.contains($0) }) ?? setup.worlds.first else { return }
         asking = true
-        let q = await gateway.newCase(concept: concept, passage: card.answer, world: world,
+        let q = await gateway.newCase(concept: concept, passage: card.passage, world: world,
                                       before: turns.filter { $0.move == .simpler }.map(\.say) + [novel].compactMap { $0 })
         guard !ended else { return }
         asking = false

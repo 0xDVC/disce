@@ -65,12 +65,12 @@ struct PracticeSpace: View {
                                 removal: .opacity.animation(.easeOut(duration: 0.12))))
                     } else if let card = practice.queue.first, let s = session {
                         CardView(card: card, cue: s.question, finding: s.finding, mixed: !s.among.isEmpty,
-                                 prompt: s.novel == nil ? practice.prompt(card) : s.whatIf ? "Your answer, and why"
+                                 prompt: s.novel == nil ? (s.opening == nil ? practice.prompt(card) : "In your own words") : s.whatIf ? "Your answer, and why"
                                      : s.among.isEmpty ? "Your answer" : "Which idea is at work, and how?",
                                  answer: $answer, shown: s.shown, graded: s.graded, skipped: s.skipped, reading: s.reading,
                                  first: s.first, turns: s.turns, asking: s.asking, offers: s.offers, term: $term,
                                  typing: $typing, check: check, ask: { m in act(s) { await s.take(m) } }, name: name,
-                                 flag: s.flag, open: { go(card) })
+                                 flagged: s.flagged, retires: s.novel == nil, flag: { flag(s, $0, $1) }, open: { go(card) })
                             .id("\(card.id)#\(practice.done)")
                             // A rated card lifts away softly and the next rises into its place, quick enough that
                             // pressing 1, 2 or 3 never waits on it.
@@ -104,9 +104,9 @@ struct PracticeSpace: View {
             await practice.reload()
             session = practice.queue.first.map(practice.tutor)
         }
-        // A card at rung 2 and up finds its new case as it comes up, and the field is his once it's there.
+        // A highlight's question, or a new case at rung 2 and up, is written as the card comes up, and the field is his once it's there.
         .task(id: session.map(ObjectIdentifier.init)) {
-            guard let s = session, s.findsCase else { return }
+            guard let s = session, s.finds else { return }
             await s.start()
             guard session === s else { return }
             try? await Task.sleep(for: .milliseconds(170))
@@ -309,9 +309,28 @@ struct PracticeSpace: View {
         s.end()
         withAnimation {
             practice.answer(r, seconds: min(Date.now.timeIntervalSince(started), 120), graded: s.graded,
-                            tutored: s.turns, reached: s.turns.isEmpty ? nil : s.reached, asked: s.novel, among: s.among,
+                            tutored: s.turns, reached: s.turns.isEmpty ? nil : s.reached,
+                            opening: s.opening, asked: s.novel, among: s.among,
                             whatIf: s.whatIf, skipped: s.skipped)
         }
+        advance()
+    }
+
+    /// He flagged the card's question (`i` nil) or a move of the tutor's. A question he hasn't answered goes at once:
+    /// there's no use answering one that's wrong.
+    private func flag(_ s: TutorSession, _ i: Int?, _ f: Flagged) {
+        let words = i.map { s.turns[$0].say } ?? s.question
+        withAnimation { s.flag(i, f) }
+        practice.flag(s.card, i != nil ? .tutor : s.novel == nil ? .question : .newCase, words: words,
+                      how: s.how(i), bare: i == nil && s.bare, f, in: model)
+        guard i == nil, s.turns.isEmpty, !s.shown, !s.reading, !s.asking else { return }
+        s.end()
+        withAnimation { practice.pass() }
+        advance()
+    }
+
+    /// The next card up, or the end.
+    private func advance() {
         session = practice.queue.first.map(practice.tutor)
         (practice.queue.isEmpty ? Sound.done : Sound.place).play()
         // A section's check is one question: answered, the book comes straight back.
@@ -465,7 +484,7 @@ private struct ReadAgainStep: View {
                 VStack(alignment: .leading, spacing: 20) {
                     ForEach(Array(sent.missed.enumerated()), id: \.element.id) { i, c in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(c.cue)
+                            Text(sent.questions[c.id] ?? c.cue)
                                 .font(.system(size: 18, design: .serif)).lineSpacing(3)
                                 .fixedSize(horizontal: false, vertical: true)
                             // Why it goes back: what his answer lacked, as the grader read it. Something to read for.
@@ -1033,6 +1052,100 @@ private struct Count: View {
     }
 }
 
+/// The flag beside a question or a tutor's message: what's off about it, picked, written or both, then sent.
+private struct FlagButton: View {
+    let flagged: Flagged?
+    let reasons: [String]
+    /// Flagging it keeps the question from being asked again.
+    let retires: Bool
+    var opened: (Bool) -> Void = { _ in }
+    let send: (Flagged) -> Void
+    @State private var open = false
+
+    private var name: String {
+        flagged.map { "Flagged\($0.reason.map { ": \($0)" } ?? "")" } ?? "Flag This"
+    }
+
+    var body: some View {
+        Button { open = true } label: {
+            // The whole slot takes the click, not just the flag's pixels.
+            Image(systemName: flagged == nil ? "flag" : "flag.fill")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(flagged == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.coral))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 28, height: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).focusEffectDisabled()
+        .help(name).accessibilityLabel(name)
+        .onChange(of: open) { opened(open) }
+        .popover(isPresented: $open, arrowEdge: .trailing) {
+            FlagForm(draft: flagged ?? Flagged(), reasons: reasons, retires: retires) { f in
+                open = false
+                if let f { send(f) }
+            }
+        }
+    }
+}
+
+/// A view of its own, since focus in the popover's window is out of reach of the page's.
+private struct FlagForm: View {
+    @State var draft: Flagged
+    let reasons: [String]
+    let retires: Bool
+    /// Nil when he cancels.
+    let done: (Flagged?) -> Void
+    @AppStorage(Reports.flagsKey) private var consent: String?
+    @FocusState private var writing: Bool
+
+    /// His first flag asks once where flags go. With no invite there's nowhere to send one, so nothing to ask.
+    private var asks: Bool { Reports.invited && consent == nil }
+    private var sends: Bool { Reports.invited && consent == "send" }
+
+    private var ready: Bool { draft.reason != nil || !draft.why.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    private func submit() {
+        guard ready else { return }
+        draft.why = draft.why.trimmingCharacters(in: .whitespacesAndNewlines)
+        done(draft)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("What\u{2019}s off?").font(.system(size: 13, weight: .semibold))
+            Picker("What\u{2019}s off?", selection: $draft.reason) {
+                ForEach(reasons, id: \.self) { Text($0).tag(String?.some($0)) }
+            }
+            .pickerStyle(.radioGroup).labelsHidden().focusEffectDisabled()
+            TextField("Why? Optional", text: $draft.why, axis: .vertical)
+                .textFieldStyle(.roundedBorder).lineLimit(2...5)
+                // Return never answers where flags go: that takes one of the buttons.
+                .focused($writing).onSubmit { if !asks { submit() } }
+            if asks { Text("Send flags to Disce\u{2019}s makers?").font(.system(size: 13, weight: .semibold)) }
+            Text([asks ? "Each goes under your name, with the words you flagged, which can quote the book or your answer, your reason, the page and how the question was made. You can change this in Settings."
+                      : sends ? "Sends the words you flagged, your reason, the page and how the question was made."
+                      : Reports.invited ? "Stays on this Mac, as you chose in Settings." : "Stays on this Mac.",
+                  retires ? "This question won\u{2019}t come up again." : nil].compactMap { $0 }.joined(separator: " "))
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
+                if asks {
+                    Button("Keep on This Mac") { consent = "dont"; submit() }.disabled(!ready)
+                    Button("Send") { consent = "send"; submit() }.disabled(!ready)
+                } else {
+                    Button(sends ? "Send" : "Save", action: submit)
+                        .keyboardShortcut(.defaultAction).disabled(!ready)
+                }
+            }
+        }
+        .frame(width: 290)
+        .padding(16)
+        // The popover's window takes the keys only once it's up: focus asked for sooner is lost.
+        .task { try? await Task.sleep(for: .milliseconds(100)); writing = true }
+    }
+}
+
 private struct CardView: View {
     let card: Card
     /// The question: the card's own, or a new case for it.
@@ -1059,10 +1172,15 @@ private struct CardView: View {
     let ask: (Move) -> Void
     /// Names the bridge's current term; true gives it (Show Me).
     let name: (Bool) -> Void
-    let flag: (Int, Turn.Flag?) -> Void
+    /// What he flagged the question for, and whether flagging it keeps it from being asked again.
+    var flagged: Flagged?
+    var retires = true
+    let flag: (Int?, Flagged) -> Void
     let open: () -> Void
     /// The tutor's move the pointer is over, whose flag shows.
     @State private var over: Int?
+    /// The tutor's move whose flag is open: it stays while the pointer is in the popover.
+    @State private var flagging: Int?
 
     private var color: Color {
         if case .highlight(let m) = card.source { m.color } else { Meaning.key.color }
@@ -1078,17 +1196,22 @@ private struct CardView: View {
                     .contentTransition(.opacity)
                 // Once the book's words are up, the question steps back: the eye goes down the card, not back to the top.
                 if finding {
-                    Text("Finding a new case\u{2026}")
+                    Text(card.source == .concept ? "Finding a new case\u{2026}" : "Thinking of a question\u{2026}")
                         .font(.system(size: 12)).foregroundStyle(.tertiary).modifier(Shimmer())
                         .padding(.top, 12)
                 }
-                Text(cue)
-                    .font(.system(size: 22, design: .serif))
-                    .tracking(-0.2)
-                    .lineSpacing(3)
-                    .foregroundStyle(shown || !turns.isEmpty ? .secondary : .primary)
+                HStack(alignment: .top, spacing: 4) {
+                    Text(cue)
+                        .font(.system(size: 22, design: .serif))
+                        .tracking(-0.2)
+                        .lineSpacing(3)
+                        .foregroundStyle(shown || !turns.isEmpty ? .secondary : .primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    FlagButton(flagged: flagged, reasons: Flagged.question, retires: retires) { flag(nil, $0) }
+                }
+                    .padding(.trailing, -32)
                     .padding(.top, 10)
-                    .fixedSize(horizontal: false, vertical: true)
                     // The card's own question never shows before the new case replaces it.
                     .opacity(finding ? 0 : 1)
 
@@ -1139,6 +1262,9 @@ private struct CardView: View {
                                 .lineSpacing(3)
                                 .textSelection(.enabled)
                                 .modifier(Rising())
+                            ForEach(card.also, id: \.self) { q in
+                                Text(q).font(.system(size: 16, design: .serif).italic()).lineSpacing(3).textSelection(.enabled)
+                            }
                             if let note = card.note {
                                 Text(note).font(.system(size: 13)).foregroundStyle(.secondary)
                             }
@@ -1232,34 +1358,14 @@ private struct CardView: View {
         } else {
             HStack(alignment: .top, spacing: 4) {
                 content().frame(maxWidth: .infinity, alignment: .leading)
-                flagMenu(i, t).opacity(t.flag != nil || over == i ? 1 : 0)
+                FlagButton(flagged: t.flag, reasons: Turn.Flag.allCases.map(\.name), retires: false,
+                           opened: { flagging = $0 ? i : nil }) { flag(i, $0) }
+                    .opacity(t.flag != nil || over == i || flagging == i ? 1 : 0)
             }
             .contentShape(Rectangle())
             .onHover { on in withAnimation(.easeOut(duration: 0.15)) { over = on ? i : (over == i ? nil : over) } }
             .padding(.trailing, -32)
         }
-    }
-
-    private func flagMenu(_ i: Int, _ t: Turn) -> some View {
-        Menu {
-            ForEach(Turn.Flag.allCases, id: \.self) { f in
-                Toggle(f.name, isOn: Binding(get: { t.flag == f }, set: { flag(i, $0 ? f : nil) }))
-            }
-            if t.flag != nil {
-                Divider()
-                Button("Remove Flag") { flag(i, nil) }
-            }
-        } label: {
-            // The whole slot takes the click, not just the flag's pixels.
-            Image(systemName: t.flag == nil ? "flag" : "flag.fill")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(t.flag == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.coral))
-                .contentTransition(.symbolEffect(.replace))
-                .frame(width: 28, height: 28).contentShape(Rectangle())
-        }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .help(t.flag.map { "Flagged: \($0.name)" } ?? "Flag This")
-        .accessibilityLabel(t.flag.map { "Flagged: \($0.name)" } ?? "Flag the tutor\u{2019}s message")
     }
 
     /// The bridge: his own reply from the familiar world, with the phrase being asked about underlined and each term he

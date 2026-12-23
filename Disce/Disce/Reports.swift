@@ -6,17 +6,23 @@ import SwiftUI
 /// drawn nowhere, Disce writes it down and sends it to the update server under the tester's own key, so it can be
 /// fixed without anyone filing anything. Nothing is sent until he says yes once, and a report never holds a book's
 /// words, his highlights, notes or answers: only what went wrong, where by page number, the build, and the kinds of
-/// the last things he did. See PRIVACY.md.
+/// the last things he did. What he flags in practice is apart from these and has its own yes: it carries the
+/// words he flagged, his reason and how the question was made. See PRIVACY.md.
 final class Reports: NSObject, MXMetricManagerSubscriber {
     static let shared = Reports()
     /// "send" or "dont"; unset until he answers the first-launch sheet.
     static let consentKey = "ProblemReports"
     static var sending: Bool { UserDefaults.standard.string(forKey: consentKey) == "send" }
 
+    /// The same for flags, asked at his first one: a yes to reports that hold no words is no yes to ones that do.
+    static let flagsKey = "FlagReports"
+    /// An invite says where reports go; without one they stay on the Mac.
+    static var invited: Bool { endpoint(feed: UserDefaults.standard.string(forKey: "UpdateFeed")) != nil }
+
     /// One problem, as it leaves the Mac.
     nonisolated struct Problem: Codable, Equatable {
         var kind: String
-        /// Written by Disce's code, never taken from a book or from what he wrote.
+        /// Written by Disce's code, never taken from a book or from what he wrote, except in a flag he sends.
         var detail: String
         var build: String
         var macOS: String
@@ -28,6 +34,18 @@ final class Reports: NSObject, MXMetricManagerSubscriber {
         var recent: [Step] = []
         /// A crash's or a hang's call stack, as MetricKit gives it.
         var stack: String?
+
+        nonisolated var flag: Bool { kind.hasSuffix(Reports.flagged) }
+    }
+
+    nonisolated static let flagged = " flagged"
+    /// Each kind goes on its own yes, and neither on the other's.
+    nonisolated static func allowed(_ p: Problem, reports: String?, flags: String?) -> Bool {
+        (p.flag ? flags : reports) == "send"
+    }
+    private static func allowed(_ p: Problem) -> Bool {
+        let d = UserDefaults.standard
+        return allowed(p, reports: d.string(forKey: consentKey), flags: d.string(forKey: flagsKey))
     }
 
     /// One thing he did before it went wrong: its kind and place, without the words.
@@ -64,18 +82,36 @@ final class Reports: NSObject, MXMetricManagerSubscriber {
 
     /// Notes a problem, with the book's context when one is open. Dropped without his yes.
     func note(_ kind: String, _ detail: String, page: Int? = nil, in reader: ReaderModel? = nil) {
-        guard Self.sending, seen.insert("\(kind)|\(detail)").inserted else { return }
         let info = Bundle.main.infoDictionary ?? [:]
         var p = Problem(kind: kind, detail: detail,
                         build: "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))",
                         macOS: ProcessInfo.processInfo.operatingSystemVersionString, at: .now, page: page)
+        guard Self.allowed(p), seen.insert("\(kind)|\(detail)").inserted else { return }
         if let reader {
             p.book = reader.pdf != nil ? "pdf" : "epub"
             p.layout = reader.settings.layout.rawValue
             p.theme = reader.settings.theme.rawValue + (reader.dark ? " dark" : "")
-            p.recent = Self.steps(EventLog.shared.events(book: reader.record.id))
+            // What he did before says nothing about a badly put question.
+            if !p.flag { p.recent = Self.steps(EventLog.shared.events(book: reader.record.id)) }
         }
         file(p)
+    }
+
+    /// Something he flagged in practice, with its words, since nobody can tell what's wrong with a question unseen.
+    /// `words` is nil when they are only the book's.
+    func flag(_ f: Flagged, _ what: String, words: String?, how: String, page: Int, in reader: ReaderModel) {
+        Task {
+            let model = await Gateway.shared.config.quick
+            note(what + Self.flagged, Self.detail(f, words: words, how: "\(how), quick model \(model)"), page: page, in: reader)
+        }
+    }
+
+    /// On one line, his reason first: the start of it is the issue's title. No more of the words than a tutor's longest
+    /// message runs to.
+    nonisolated static func detail(_ f: Flagged, words: String?, how: String) -> String {
+        [f.reason, f.why.isEmpty ? nil : "Why: \(squash(f.why).prefix(1_000))",
+         words.map { "It said: \u{201C}\(squash($0).prefix(600))\u{201D}" }, "Made as: \(how)"]
+            .compactMap { $0 }.joined(separator: " \u{00B7} ")
     }
 
     private func file(_ p: Problem) {
@@ -87,8 +123,8 @@ final class Reports: NSObject, MXMetricManagerSubscriber {
 
     /// Sends what's waiting, and keeps it when the server can't be reached or doesn't take it yet.
     func flush() {
-        guard Self.sending, !flushing, let url = Self.endpoint(feed: UserDefaults.standard.string(forKey: "UpdateFeed")) else { return }
-        let all = Self.batch(load())
+        guard !flushing, let url = Self.endpoint(feed: UserDefaults.standard.string(forKey: "UpdateFeed")) else { return }
+        let all = Self.batch(load().filter(Self.allowed))
         guard !all.isEmpty else { return }
         flushing = true
         var request = URLRequest(url: url, timeoutInterval: 30)
@@ -98,7 +134,7 @@ final class Reports: NSObject, MXMetricManagerSubscriber {
         Task {
             let ok = ((try? await URLSession.shared.data(for: request))?.1 as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
             // Only what was sent goes: a report filed while this one was out waits for the next.
-            if ok { save(Array(load().dropFirst(all.count))) }
+            if ok { save(load().filter { !all.contains($0) }) }
             flushing = false
         }
     }

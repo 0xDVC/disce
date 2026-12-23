@@ -131,6 +131,25 @@ struct PracticeTests {
         #expect(c.prompt == Deck.why)
     }
 
+    @Test func `a highlight he asked about carries his questions and the book's words that answered them`() {
+        let h = Highlight(spine: 0, start: 0, end: 9, text: "Figure 0.1: A complete inference stack", meaning: .question, note: "is tooling part of it?")
+        let turns = [
+            AskTurn(depth: .explain, question: "Explain it", answer: "a", cites: [Cite(quote: "Runtime is one model on one instance", spine: 0, offset: 40, page: nil)]),
+            AskTurn(depth: .question, question: "Why isn't adding GPUs enough?", answer: "b", cites: [Cite(quote: "Runtime is one model on one instance", spine: 0, offset: 40, page: nil)]),
+            AskTurn(depth: .question, question: "Lost to the network", failed: true),
+        ]
+        let c = Deck.cards(book: "b", boxes: [], highlights: [h], talks: [h.id: turns]) { _ in "" }[0]
+        #expect(c.his == "Asked: Why isn't adding GPUs enough?\nNoted: is tooling part of it?")
+        #expect(c.also == ["Runtime is one model on one instance"])
+    }
+
+    @Test func `a flagged question is never asked again, and a flagged case or message leaves its card`() {
+        let log = EventLog(at: URL.temporaryDirectory.appending(path: "\(UUID().uuidString).sqlite"))
+        log.add(.flagged, book: "b", at: nil, ref: "bad", data: ["retired": true])
+        log.add(.flagged, book: "b", at: nil, ref: "case", data: ["retired": false])
+        #expect(log.retired() == ["bad"])
+    }
+
     @Test func `a figure highlighted itself makes no card, and joins no highlight but its own`() {
         let words = Highlight(spine: 0, start: 5, end: 20, text: "words round it", meaning: .key)
         let a = Highlight(spine: 0, start: 10, end: 10, text: "Figure", meaning: .question, figure: "a.png")

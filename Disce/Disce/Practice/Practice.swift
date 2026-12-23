@@ -126,6 +126,8 @@ final class Practice {
         /// What each cold answer lacked or got wrong, by card, as the grader read it: what to read for. None when he
         /// rated himself.
         var why: [String: String] = [:]
+        /// The question the tutor opened each highlight with, by card.
+        var questions: [String: String] = [:]
     }
 
     private let log = EventLog.shared
@@ -167,7 +169,9 @@ final class Practice {
         let pdfs = Set(library.books.filter { $0.kind == .pdf }.map(\.id))
         let read = Dictionary(uniqueKeysWithValues: spells.map { ($0.key, Reading($0.value, pdf: pdfs.contains($0.key))) })
         let asked = chapter
+        let retired = log.retired()
         cards = all.filter { c in
+            guard !retired.contains(c.id) else { return false }
             if case .highlight = c.source { return true }
             return read[c.book]?.has(c.position) ?? false
                 || c.book == book && asked.contains { $0.holds(spine: c.spine, offset: c.offset) }
@@ -176,7 +180,7 @@ final class Practice {
         // and a blank answer then teaches little, and the session's end says they wait for the reading.
         let passed = Dictionary(uniqueKeysWithValues: spells.map { ($0.key, Reading($0.value, pdf: pdfs.contains($0.key), paced: false)) })
         skimmed = all.filter { c in
-            c.source == .concept && (book == nil || c.book == book) && !(read[c.book]?.has(c.position) ?? false)
+            c.source == .concept && !retired.contains(c.id) && (book == nil || c.book == book) && !(read[c.book]?.has(c.position) ?? false)
                 && (passed[c.book]?.has(c.position) ?? false)
         }
         sentBack = nil
@@ -238,10 +242,10 @@ final class Practice {
     /// the tutor already worked it with him or it was drawn to skip the tutor: then it comes back tomorrow, after a
     /// night, not while it's still in front of him.
     func answer(_ r: Rating, seconds: Double, graded: Graded? = nil, tutored: [Turn] = [], reached: Showed? = nil,
-                asked: String? = nil, among: [String] = [], whatIf: Bool = false, skipped: Bool = false) {
+                opening: String? = nil, asked: String? = nil, among: [String] = [], whatIf: Bool = false, skipped: Bool = false) {
         guard let c = queue.first else { return }
         record(c, r, seconds: seconds, help: shownInSession.contains(c.id) ? .shown : .none, graded: graded,
-               caved: Tutoring.caved(tutored, reached: reached), asked: asked, among: among, whatIf: whatIf, skipped: skipped)
+               caved: Tutoring.caved(tutored, reached: reached), opening: opening, asked: asked, among: among, whatIf: whatIf, skipped: skipped)
         if !tutored.isEmpty {
             var data: [String: Any] = ["moves": tutored.map { t -> [String: Any] in
                 var m: [String: Any] = ["move": t.move.rawValue, "say": t.say, "reply": t.reply]
@@ -252,7 +256,10 @@ final class Practice {
                 if let c = t.closer { m["closer"] = c }
                 if let why = t.why { m["why"] = why }
                 // What he flagged it for: his own label for the move, against which the eval's judge is checked.
-                if let flag = t.flag { m["flag"] = flag.rawValue }
+                if let flag = t.flag {
+                    m["flag"] = Turn.Flag.allCases.first { $0.name == flag.reason }?.rawValue ?? ""
+                    m["flagWhy"] = flag.why
+                }
                 // Each phrase, its term, his wrong tries, and whether he named it or was given it.
                 if !t.glosses.isEmpty {
                     m["glosses"] = t.glosses.map { ["phrase": $0.phrase, "term": $0.term, "tried": $0.tried, "given": $0.given] as [String: Any] }
@@ -291,7 +298,8 @@ final class Practice {
                     data: ["title": title, "missed": places.mapValues { [$0.spine, $0.offset] }])
             waiting.append(EventLog.Aside(at: .now, book: c.book, chapter: chapter, title: title, missed: places))
             held.formUnion(cards.filter { Self.chapter($0) == chapter }.map(\.id))
-            sentBack = SentBack(title: title, missed: missed, why: missedWhy.filter { id, _ in missed.contains { $0.id == id } })
+            sentBack = SentBack(title: title, missed: missed, why: missedWhy.filter { id, _ in missed.contains { $0.id == id } },
+                                questions: Dictionary(answers.compactMap { a in a.opening.map { (a.card, $0) } }, uniquingKeysWith: { $1 }))
             missedWhy = [:]
             missesInRow = 0
             missedRow = []
@@ -300,10 +308,34 @@ final class Practice {
         // A one-question check doesn't ask again straight away: the miss waits for the chapter's end or the next day.
         // Nor does a miss drawn to skip the tutor: it differs from a tutored one only in the tutoring, or the two
         // can't be compared.
-        if r == .missed, tutored.isEmpty, !skipped, focus == nil {
+        // One whose question he flagged isn't asked again at all.
+        if r == .missed, tutored.isEmpty, !skipped, focus == nil, cards.contains(where: { $0.id == c.id }) {
             queue.insert(c, at: min(3, queue.count))
             total += 1
         }
+    }
+
+    /// He flagged this card's question, a new case of it, or a tutor's move on it (`words`). Kept in the log, and sent
+    /// when he lets flags go. A flagged question of the card's own is never asked again.
+    func flag(_ c: Card, _ what: FlagPlace, words: String, how: String, bare: Bool, _ f: Flagged, in reader: ReaderModel) {
+        var data: [String: Any] = ["what": what.rawValue, "words": words, "how": how, "why": f.why, "retired": what == .question]
+        if let r = f.reason { data["reason"] = r }
+        log.add(.flagged, book: c.book, at: c.position, ref: c.id, data: data)
+        if what == .question { cards.removeAll { $0.id == c.id } }
+        // Bare, the words are the book's alone: that no question was written is the whole of the problem.
+        Reports.shared.flag(f, what.rawValue, words: bare ? nil : words, how: how, page: c.spine, in: reader)
+    }
+
+    enum FlagPlace: String { case question = "question", newCase = "new case", tutor = "tutor\u{2019}s message" }
+
+    /// The card showing goes, unanswered: its question was flagged.
+    func pass() {
+        guard let c = queue.first else { return }
+        let before = queue.count
+        queue.removeFirst()
+        // One missed earlier and waiting to come back goes with it, unless only its new case was at fault.
+        if !cards.contains(where: { $0.id == c.id }) { queue.removeAll { $0.id == c.id } }
+        total -= before - queue.count
     }
 
     /// Highlights removed while practice is open take their cards with them: none is asked or counted as due.
@@ -335,9 +367,10 @@ final class Practice {
 
     /// Logs one rating for a card and updates its memory: from a session, or from a chapter's check.
     func record(_ c: Card, _ r: Rating, seconds: Double = 0, help: Help = .none, graded: Graded? = nil, caved: Bool = false,
-                asked: String? = nil, among: [String] = [], whatIf: Bool = false, skipped: Bool = false) {
+                opening: String? = nil, asked: String? = nil, among: [String] = [], whatIf: Bool = false, skipped: Bool = false) {
         let now = Date.now
         var data: [String: Any] = ["rating": r.rawValue, "help": help.rawValue]
+        if let opening { data["opening"] = opening }
         if let asked { data["case"] = asked }
         if whatIf { data["whatIf"] = true }
         if !among.isEmpty { data["among"] = among }
@@ -359,7 +392,7 @@ final class Practice {
         log.add(.answered, book: c.book, at: c.position, ref: c.id, seconds: seconds.rounded(), data: data, time: now)
         memories[c.id] = FSRS.review(memories[c.id], r, at: now)
         answers.append(EventLog.Answer(at: now, book: c.book, card: c.id, rating: r, seconds: seconds.rounded(), help: help,
-                                       asked: asked, whatIf: whatIf, label: label, caved: caved, skipped: skipped))
+                                       asked: asked, opening: opening, whatIf: whatIf, label: label, caved: caved, skipped: skipped))
         ladder = Ladder(answers)
         answeredToday += 1
     }
@@ -391,8 +424,12 @@ final class Practice {
         // five, drawn now, skips it on a miss: what comes back of ideas tutored can only be told from what comes back
         // of ideas read when chance, not the kind of miss, decides which is which.
         let retest = retests.contains(c.id)
+        // A highlight's question comes back until he has the book's terms; after that, or when he goes over the chapter
+        // again, he gets a different one.
+        let openings = answers.filter { $0.card == c.id }.compactMap(\.opening)
         return TutorSession(card: c, setup: .init(missesInRow: retest ? 0 : missesInRow, rightCold: rightCold,
                                                   worlds: Worlds.ranked(log.worlds()), newCase: newCase,
+                                                  opening: r >= 2 || drill != nil ? nil : openings.last, openings: openings,
                                                   skip: !retest && Int.random(in: 0..<Self.skipOneIn) == 0))
     }
 
@@ -437,12 +474,14 @@ final class Practice {
                 // A passage marked as a question, or asked about, waits a night: it comes back tomorrow, not while
                 // the answer is still in front of him.
                 .filter { $0.meaning != .question || $0.created < Calendar.current.startOfDay(for: .now) } ?? []
+            let talks = (try? Data(contentsOf: marks.appending(path: "\(r.id).talks.json")))
+                .flatMap { try? JSONDecoder().decode([UUID: [AskTurn]].self, from: $0) } ?? [:]
             guard let data = try? Data(contentsOf: url) else { continue }
             switch r.kind {
             case .epub:
                 guard let book = try? EPUBBook(data: data) else { continue }
                 var texts: [Int: BookText] = [:]
-                out += Deck.cards(book: r.id, boxes: book.boxes(), highlights: highlights) { h in
+                out += Deck.cards(book: r.id, boxes: book.boxes(), highlights: highlights, talks: talks) { h in
                     if texts[h.spine] == nil { texts[h.spine] = book.plainText(h.spine) }
                     let page = texts[h.spine]?.pages.last { $0.offset <= h.start }?.label
                     let chapter = texts[h.spine].flatMap { book.chapters(h.spine, $0)(h.start) }?.title ?? book.title
@@ -452,7 +491,7 @@ final class Practice {
                 guard let doc = PDFDocument(data: data) else { continue }
                 let labels = printedPageLabels(doc)
                 let contents = ReaderModel.outline(of: doc, labels: labels)
-                out += Deck.cards(book: r.id, boxes: [], highlights: highlights) { h in
+                out += Deck.cards(book: r.id, boxes: [], highlights: highlights, talks: talks) { h in
                     let page = labels.indices.contains(h.spine) ? labels[h.spine] ?? String(h.spine + 1) : String(h.spine + 1)
                     let chapter = contents.last { $0.spine <= h.spine }?.title ?? r.title
                     return "\(chapter) \u{00B7} page \(page)"

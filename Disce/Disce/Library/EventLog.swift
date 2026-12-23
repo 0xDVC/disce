@@ -3,7 +3,7 @@ import SQLite3
 
 /// The reader's record: every action on a book, appended to one local SQLite file and never changed afterwards.
 /// Practice reads its evidence from here, so levels and review dates can always be rebuilt from it.
-/// Nothing in it ever leaves the Mac.
+/// It stays on the Mac. What he flags is also sent as a report, when he presses Send (`Reports`).
 final class EventLog {
     static let shared = EventLog(at: Library.shared.root.appending(path: "events.sqlite"))
 
@@ -31,6 +31,9 @@ final class EventLog {
         /// the place is the first passage he missed there, and `data` has the chapter's title and each card he missed
         /// with where it sits.
         case setAside
+        /// He flagged a practice question or a tutor's move: `ref` is the card, `data` which it was, its words, the reason
+        /// he picked and what he wrote, and whether the card is not to be asked again.
+        case flagged
         /// A Show Me figure's question answered: `ref` is the figure, `data` whether it was the first pick, whether
         /// it was right, and the level the figure was written at.
         case figured
@@ -134,6 +137,8 @@ final class EventLog {
         var help: Help = .none
         /// From rung 2: the new case he was asked to apply the idea to.
         var asked: String? = nil
+        /// The question the tutor opened a highlight or a boxed idea with.
+        var opening: String? = nil
         /// From rung 3: the new case asked whether what happened would still happen had one thing been different.
         var whatIf = false
         /// What the grader read in his cold answer; nil when he rated himself.
@@ -151,7 +156,8 @@ final class EventLog {
         sqlite3_prepare_v2(db, """
             SELECT at, book, ref, json_extract(data, '$.rating'), coalesce(seconds, 0), json_extract(data, '$.help'),
                    json_extract(data, '$.case'), json_extract(data, '$.label'), coalesce(json_extract(data, '$.caved'), 0),
-                   coalesce(json_extract(data, '$.skipped'), 0), coalesce(json_extract(data, '$.whatIf'), 0)
+                   coalesce(json_extract(data, '$.skipped'), 0), coalesce(json_extract(data, '$.whatIf'), 0),
+                   json_extract(data, '$.opening')
             FROM event WHERE kind = 'answered' ORDER BY at, id
             """, -1, &stmt, nil)
         defer { sqlite3_finalize(stmt) }
@@ -163,11 +169,22 @@ final class EventLog {
                               rating: r, seconds: sqlite3_column_double(stmt, 4),
                               help: sqlite3_column_text(stmt, 5).flatMap { Help(rawValue: String(cString: $0)) } ?? .none,
                               asked: sqlite3_column_text(stmt, 6).map { String(cString: $0) },
+                              opening: sqlite3_column_text(stmt, 11).map { String(cString: $0) },
                               whatIf: sqlite3_column_int64(stmt, 10) != 0,
                               label: sqlite3_column_text(stmt, 7).flatMap { Showed(rawValue: String(cString: $0)) },
                               caved: sqlite3_column_int64(stmt, 8) != 0, skipped: sqlite3_column_int64(stmt, 9) != 0))
         }
         answered = out
+        return out
+    }
+
+    /// Cards whose question he flagged: none is asked again.
+    func retired() -> Set<String> {
+        var stmt: OpaquePointer?
+        sqlite3_prepare_v2(db, "SELECT DISTINCT ref FROM event WHERE kind = 'flagged' AND json_extract(data, '$.retired')", -1, &stmt, nil)
+        defer { sqlite3_finalize(stmt) }
+        var out = Set<String>()
+        while sqlite3_step(stmt) == SQLITE_ROW { if let ref = sqlite3_column_text(stmt, 0) { out.insert(String(cString: ref)) } }
         return out
     }
 

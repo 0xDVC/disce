@@ -100,7 +100,7 @@ nonisolated struct Turn: Codable, Sendable, Equatable {
     var why: String? = nil
     /// What he flagged this move for, if anything. Logged with the exchange, so the eval's judge can be checked
     /// against his own sessions. It changes nothing the tutor does next.
-    var flag: Flag? = nil
+    var flag: Flagged? = nil
 
     /// What a move did wrong, as he saw it. Each is a point the eval's judge scores.
     enum Flag: String, Codable, Sendable, CaseIterable {
@@ -115,13 +115,22 @@ nonisolated struct Turn: Codable, Sendable, Equatable {
 
         var name: String {
             switch self {
-            case .gaveAway: "Gave It Away"
-            case .ignored: "Ignored What I Said"
-            case .tooSoon: "Helped Too Soon"
-            case .keptAsking: "Kept Asking"
+            case .gaveAway: "Gave it away"
+            case .ignored: "Ignored what I said"
+            case .tooSoon: "Helped too soon"
+            case .keptAsking: "Kept asking"
             }
         }
     }
+}
+
+/// What he says is off about a question or a tutor's move: a reason from the list, his own words, or both.
+nonisolated struct Flagged: Codable, Sendable, Equatable {
+    var reason: String?
+    var why = ""
+
+    /// What can be wrong with a card's question.
+    static let question = ["Not a question", "Unclear", "Not in what I read", "Gives the answer away"]
 }
 
 /// The worlds his simpler cases come from. Code orders them by which have led him to the book's terms before, counted
@@ -412,6 +421,21 @@ nonisolated extension Grounding {
         return say
     }
 
+    /// An opening question, kept only when it is one question that stands without the passage and doesn't hand it over.
+    static func opening(_ data: Data, passage: String, before: [String] = []) -> String? {
+        struct Filled: Decodable { let question: String }
+        guard let f = try? JSONDecoder().decode(Filled.self, from: data) else { return nil }
+        let q = squash(f.question)
+        // "Which, and why?" asks one thing and its reason. And a highlight's question needs the highlight's own terms, so
+        // only a longer run of its words than a concept's question may have is handing it over.
+        let one = q.replacing(/(?i),? and why\b[^?]*\?$/, with: "?")
+        guard one.hasSuffix("?"), one.filter({ $0 == "?" }).count == 1, (6...45).contains(q.split(separator: " ").count),
+              one.firstMatch(of: /(?i)\band (what|how|which|where|who|when|does|do|is|are)\b/) == nil,
+              !echoes(q, passage, run: 7), !before.contains(q),
+              q.firstMatch(of: /(?i)\b(the|this) (passage|book|author|text|figure|highlight)\b|\bfigure \d/) == nil else { return nil }
+        return q
+    }
+
     /// The two ideas a chapter's connecting case took, by their numbers in `ideas`, and the case: held to a new case's
     /// checks against both, so it names neither and borrows neither's words.
     static func connect(_ data: Data, ideas: [Card]) -> Connection? {
@@ -485,6 +509,14 @@ extension Gateway {
         much or how fast, small round numbers he can work out in his head are welcome.
         """
 
+    /// A new case put as a claim to find fault with: telling why a plausible claim fails takes the idea, where agreeing
+    /// with a right one doesn't.
+    nonisolated static let flawRules = """
+        Put this one as FIND THE FLAW: in the situation, someone sensible (a friend, a teammate) claims or decides \
+        something that sounds right but that this idea shows is mistaken. End with one question asking what they are \
+        missing, or what will go wrong for them. Never say or hint what the mistake is.
+        """
+
     /// Which way a what-if's change goes, set by code: left to choose, the model changes what the idea depends on every
     /// time, so the answer is always no and the edge of the idea, what doesn't matter, is never asked.
     nonisolated enum WhatIf: Sendable { case undoes, keeps }
@@ -493,7 +525,7 @@ extension Gateway {
     /// the other ideas it is set among, for a mixed case; `whatIf` asks whether what happened would still happen had
     /// one thing been different.
     func newCase(concept: String, passage: String, world: String, before: [String], among: [String] = [],
-                 whatIf: WhatIf? = nil, his: String = "") async -> String? {
+                 whatIf: WhatIf? = nil, flaw: Bool = false, his: String = "") async -> String? {
         let had = before.isEmpty ? "" : "\n\nCases he has had already; write a different one:\n" + before.map { "- \($0)" }.joined(separator: "\n")
         let others = among.isEmpty ? "" : "\n\nOTHER IDEAS he has learned:\n" + among.map { "- \($0)" }.joined(separator: "\n")
         let text = """
@@ -504,6 +536,7 @@ extension Gateway {
             \(passage)\(others)\(had)\(his.isEmpty ? "" : "\n\nHIS OWN WORDS while reading the chapter:\n" + his)
             """
         let rules = Self.caseRules + (among.isEmpty ? "" : "\n" + Self.mixedRules) + (whatIf.map { "\n" + Self.whatIfRules($0) } ?? "")
+            + (flaw ? "\n" + Self.flawRules : "")
             + (his.isEmpty ? "" : "\n" + Self.hisRules)
         for _ in 0..<2 {
             guard let data = try? await fill(Self.turnForm, tier: .live, system: rules, text: text) else { return nil }
@@ -511,6 +544,91 @@ extension Gateway {
                                          whatIf: whatIf != nil) {
                 return q
             }
+        }
+        return nil
+    }
+
+    nonisolated static let openingForm = Form(name: "opening_question", description: "The question that opens practice on a passage.",
+                                              schema: Data("""
+        {"type": "object", "required": ["point", "question"], "additionalProperties": false,
+         "properties": {
+           "point": {"type": "string", "description": "The one point in the PASSAGE the question goes for, and the words of it that answer the question."},
+           "question": {"type": "string", "description": "One open question, asked with the PASSAGE out of sight."}}}
+        """.utf8))
+
+    /// The socratic-tutor skill's first question on something he marked himself. Like a concept's, it is cold: he
+    /// can't see the passage, so it has to carry what he needs to start.
+    nonisolated static let openingRules = """
+        A learner marked a PASSAGE in the book he is studying. Write the ONE question that opens a Socratic session on \
+        it. He can't see the PASSAGE when he reads your question, so the question must stand on its own.
+        First pick the one point in the PASSAGE most worth thinking about: a cause, a trade-off, a difference between \
+        two things it sets apart. From a list, take what separates its items: a situation where a learner who blurs \
+        them would reach for the wrong one.
+        - Ask for reasoning, not recall: what would happen, what would go wrong, which of two things a small concrete \
+        situation calls for and why. Never ask for a definition, a list, a name, or what the author says.
+        - The PASSAGE alone must be enough to judge his answer. If it only states a fact, ask what follows from it or \
+        what it rules out. Never ask about anything it doesn't settle.
+        - Don't give the answer or hint at it, and don't copy a run of the PASSAGE's words. You may use its terms \
+        when the question needs them.
+        - WHY HE MARKED IT says what he made of it. HIS OWN WORDS are what he asked, said and noted there: when they \
+        show a doubt or a mistake, choose the question so that answering it puts that very point to work. Never \
+        mention that he marked, asked or said anything, and never settle it for him.
+        - Never mention the passage, the book, the author, a figure or a highlight.
+        One question about one thing, in plain words, at most 35 words including any situation, ending with a question \
+        mark. Never join two asks with "and", except a closing "and why?".
+        """
+
+    /// The kinds of opening question, set by code so they vary: left to choose, a model settles on one.
+    nonisolated enum Opening: Sendable, CaseIterable {
+        case flaw, predict, change
+
+        /// His first on a card finds a flaw or predicts, shared out by the card; the second changes one thing in the
+        /// first's situation; the third is the kind he hasn't had.
+        static func next(_ card: String, had: Int) -> Opening {
+            let first: Opening = card.utf8.reduce(0) { $0 &+ Int($1) }.isMultiple(of: 2) ? .flaw : .predict
+            return [first, .change, first == .flaw ? .predict : .flaw][had % 3]
+        }
+
+        var rules: String {
+            switch self {
+            case .flaw: """
+                Put it as FIND THE FLAW: someone sensible (a friend, a teammate) says or decides something, in a \
+                small concrete situation, that sounds right but that the PASSAGE shows is mistaken. End by asking what \
+                they are missing. Never say or hint what the mistake is.
+                """
+            case .predict: """
+                Put it as PREDICT, THEN WHY: a small concrete situation in which one thing is done or changes, then \
+                ask what happens to one other thing, ending with "and why?". Nothing in it hints which way it goes.
+                """
+            case .change: """
+                Put it as CHANGE ONE THING: take the situation of the last question he has had, retell it in a few \
+                words so it stands on its own (days have passed: never "the same" or "but now"), change exactly ONE thing in it that matters to the point, and ask what \
+                that does. The answer must differ from the last question's.
+                """
+            }
+        }
+    }
+
+    /// The question a card without one of its own opens on, or nil when the model can't be used or its reply fails the
+    /// checks. `before` are the questions he has had on it already.
+    func opening(_ card: Card, before: [String] = []) async -> String? {
+        let why = switch card.source {
+        case .highlight(.question): "He wasn't sure about it."
+        case .highlight(.example): "He took it as an example of an idea. Go for the idea it shows."
+        case .highlight(.disagree): "He disagrees with it. Go for what would have to be so for it to hold, or to fail."
+        case .highlight(.key), .box, .concept: "It is a key idea."
+        }
+        let text = """
+            WHY HE MARKED IT: \(why)
+
+            PASSAGE:
+            \(card.passage.prefix(6_000))\(card.his.isEmpty ? "" : "\n\nHIS OWN WORDS, oldest first:\n" + card.his)\(before.isEmpty ? "" : "\n\nQUESTIONS HE HAS HAD already; write a different one:\n" + before.map { "- \($0)" }.joined(separator: "\n"))
+            """
+        // Not every passage takes every kind, so the second try is free of it.
+        for kind in [Opening.next(card.id, had: before.count), nil] {
+            let rules = Self.openingRules + (kind.map { "\n" + $0.rules } ?? "")
+            guard let data = try? await fill(Self.openingForm, tier: .live, system: rules, text: text) else { return nil }
+            if let q = Grounding.opening(data, passage: card.passage, before: before) { return q }
         }
         return nil
     }

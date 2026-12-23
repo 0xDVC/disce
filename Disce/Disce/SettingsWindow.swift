@@ -27,7 +27,7 @@ struct SettingsWindow: View {
             case .practice: "questions recall concepts cards written ahead"
             case .showMe: "figures diagrams visuals cost"
             case .usage: "tokens cost spending money requests models monitor"
-            case .privacy: "problem reports crashes hangs send"
+            case .privacy: "problem reports crashes hangs send flags practice"
             }
         }
     }
@@ -224,9 +224,10 @@ private struct ShowMeSettings: View {
     }
 }
 
-/// Privacy: whether problem reports go out.
+/// Privacy: whether problem reports and flags go out.
 private struct PrivacySettings: View {
     @AppStorage(Reports.consentKey) private var reports: String?
+    @AppStorage(Reports.flagsKey) private var flags: String?
 
     var body: some View {
         Form {
@@ -241,6 +242,15 @@ private struct PrivacySettings: View {
             } footer: {
                 Label("Never includes your books, highlights, notes or answers.", systemImage: "info.circle")
                     .font(.callout).foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle(isOn: Binding(get: { flags == "send" }, set: {
+                    flags = $0 ? "send" : "dont"
+                    if $0 { Reports.shared.flush() }
+                })) {
+                    Text("Send what I flag in practice")
+                    Text("The words you flagged, which can quote the book or your answer, and your reason.")
+                }
             }
         }
         .formStyle(.grouped)

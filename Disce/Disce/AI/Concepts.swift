@@ -22,7 +22,7 @@ nonisolated struct Concept: Codable, Hashable, Sendable {
     func card(book: String) -> Card {
         Card(id: "\(book)/concept:\(spine):\(offset)", book: book, source: .concept,
              context: [section, page.map { "page \($0)" }].compactMap { $0 }.joined(separator: " \u{00B7} "),
-             cue: question, prompt: "In your own words",
+             cue: question, prompt: mechanism ?? true ? "What happens, and why" : "In your own words",
              answer: passage, lead: nil, note: nil, spine: spine, offset: offset, concept: name, mechanism: mechanism ?? true)
     }
 }

@@ -90,7 +90,7 @@ nonisolated struct Spend: Codable, Equatable, Sendable {
         case Gateway.holeForm.name: "What you saved for later"
         case Gateway.labelForm.name: "Reading your answers"
         case Gateway.turnForm.name, Gateway.bridgeForm.name, Gateway.connectForm.name: "Tutor"
-        case Gateway.conceptForm.name: "Practice questions"
+        case Gateway.conceptForm.name, Gateway.openingForm.name: "Practice questions"
         case Gateway.planForm.name: "Planning Show Me"
         case Gateway.figureForm.name, Gateway.lookForm.name: "Show Me figures"
         case Gateway.checkForm.name: "Checking your key"

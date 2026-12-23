@@ -58,6 +58,9 @@ private actor Model: Transport {
             let queue = moves[move] ?? []
             if queue.count > 1 { moves[move] = Array(queue.dropFirst()) }
             reply = queue.first ?? "{}"
+        } else if system.hasPrefix(Gateway.openingRules) {
+            asked.append("opening")
+            reply = newCase ?? "{}"
         } else if system.hasPrefix(Gateway.caseRules) {
             asked.append("case")
             reply = newCase ?? "{}"
@@ -195,6 +198,33 @@ private let pushback = move("Some stocks keep drifting further from their starti
         await plain.start()
         #expect(plain.question == card.cue)
         #expect(!plain.finding)
+    }
+
+    @Test func `a highlight opens on the tutor's question, aimed at his doubt, and his answer is read against it`() async {
+        var mark = Card(id: "h", book: "b", source: .highlight(.question), context: "", cue: "\u{201C}\(passage)\u{201D}", prompt: "",
+                        answer: passage, lead: nil, note: nil, spine: 0, offset: 0)
+        mark.his = "Asked: does the loop ever push it further away?"
+        func open(_ m: Model, _ setup: TutorSession.Setup = .init()) -> TutorSession {
+            TutorSession(card: mark, gateway: Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: m), setup: setup)
+        }
+        let good = "A tank sits above its usual level after a storm; which way does a loop like this move it, up or down?"
+        let model = Model(labels: [label(.terms)], newCase: filled(["point": "p", "question": good]))
+        let s = open(model, .init(rightCold: 1))
+        await s.start()
+        #expect(s.question == good && !s.finds)
+        #expect(await model.texts.last?.contains("does the loop ever push it further away?") == true)
+        await s.answer("Down, back to where it was.")
+        #expect(await model.texts.last?.contains("QUESTION he was asked: \(good)") == true)
+
+        // The same question next time, without asking the model for it.
+        #expect(open(Model(), .init(opening: good)).question == good)
+        // One that leans on what he can't see, or hands over the passage, doesn't pass: the card shows the highlight.
+        for bad in ["What does the passage say happens to a stock that is pushed away from its level?",
+                    "Why is it that the loop will try to pull it back down when the stock climbs?"] {
+            let t = open(Model(newCase: filled(["point": "p", "question": bad])))
+            await t.start()
+            #expect(t.question == mark.cue && !t.finding)
+        }
     }
 
     @Test func `at rung 3 the card asks a what-if, and a case that asks no what-if doesn't take its place`() async {
