@@ -47,6 +47,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- When Practice can't write more questions because the API key is missing or refused, it offers Open Settings beside
+  Back to the Book, as Ask and Show Me do, instead of leaving you to find Settings yourself.
 - Practice says Done for today once you've flagged every question a book had. It said Nothing to practise yet, as if
   you hadn't read the book.
 - ⌘− on a PDF that already fits the window leaves it there. It shrank the pages to a small square in the middle of

@@ -49,8 +49,8 @@ final class Practice {
     /// The parts of the drill's chapter he has read.
     private var drilling: [Chunk] = []
 
-    /// Why the chapter's questions couldn't be written, in a sentence.
-    private(set) var trouble: String?
+    /// What stopped the chapter's questions being written.
+    private(set) var trouble: (any Error)?
 
     /// The questions to ask when he goes over a chapter: ideas never asked first, in reading order, then those he
     /// answered longest ago.

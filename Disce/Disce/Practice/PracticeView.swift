@@ -190,6 +190,11 @@ struct PracticeSpace: View {
                             .buttonStyle(.glassProminent).tint(.coralFill)
                             .keyboardShortcut(.return, modifiers: .command)
                     } else {
+                        // A key that's missing or refused is put right in Settings, so the way there is here.
+                        if let t = practice.trouble, Gateway.inSettings(t) != nil {
+                            SettingsButton { Text("Open Settings").frame(minWidth: 72) }
+                                .buttonStyle(.glass)
+                        }
                         if practice.loaded, practice.trouble == nil, let id = practice.drill?.entry ?? model.chapterEntry {
                             Button { more(id) } label: { Text("Ask Me More").frame(minWidth: 72) }
                                 .buttonStyle(.glass)
@@ -571,7 +576,7 @@ private struct KeptView: View {
 
     private var line: String {
         // A chapter he asked to go over with nothing to ask: say why, not when the next card is due.
-        if let t = practice.trouble { return "Disce couldn\u{2019}t write more questions. \(t)" }
+        if let t = practice.trouble { return "Disce couldn\u{2019}t write more questions. \(Gateway.reason(t))" }
         if let d = practice.drill, practice.done == 0 {
             return "There are no questions on \u{201C}\(d.title)\u{201D} yet. Practice asks only about what you\u{2019}ve read."
         }

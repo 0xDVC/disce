@@ -108,9 +108,9 @@ actor ConceptWriter {
 
     /// Writes the chunks that aren't saved yet, in the order given. Stops at the first refusal or failed request,
     /// since the next would fail the same way; a reply whose concepts all fail the checks is saved empty.
-    /// Returns why it stopped, when a request failed. `waiting` when he is waiting for these: a run already going for
+    /// Returns the error it stopped at, when a request failed. `waiting` when he is waiting for these: a run already going for
     /// the book finishes first, where otherwise it stands in for this one.
-    @discardableResult func prepare(book: String, waiting: Bool = false, chunks: @Sendable () -> [Chunk]) async -> String? {
+    @discardableResult func prepare(book: String, waiting: Bool = false, chunks: @Sendable () -> [Chunk]) async -> (any Error)? {
         while waiting, running.contains(book), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
         guard !running.contains(book) else { return nil }
         running.insert(book)
@@ -124,7 +124,7 @@ actor ConceptWriter {
             let known = Self.load(folder, book: book).filter { $0.value.concepts.first?.section == chunk.section }
                 .values.flatMap(\.concepts).map(\.name)
             let concepts: [Concept]
-            do { concepts = try await write(chunk, known: known) } catch { return Gateway.reason(error) }
+            do { concepts = try await write(chunk, known: known) } catch { return error }
             var saved = Self.load(folder, book: book)
             saved[chunk.key] = Saved(concepts: concepts, model: await gateway.config.careful, retention: await gateway.config.retention)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
