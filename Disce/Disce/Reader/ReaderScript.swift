@@ -78,6 +78,9 @@ function sheet() {
   ::highlight(hl-disagree){background-color:${S.marks.disagree}}
   .disce-note{all:unset;position:absolute!important;box-sizing:border-box;display:grid;place-items:center;width:15px;height:15px;
     border-radius:50%;pointer-events:auto;cursor:default;box-shadow:0 0 0 1.5px ${S.bg},0 1px 3px rgba(0,0,0,.25)}
+  .disce-note.new{animation:disce-note-in 180ms cubic-bezier(.23,1,.32,1)}
+  @keyframes disce-note-in{from{opacity:0;transform:scale(.6)}}
+  @media (prefers-reduced-motion:reduce){@keyframes disce-note-in{from{opacity:0}}}
   .disce-note::after{content:'';width:5px;height:5px;border-radius:1.5px;background:#fff}
   ::highlight(hl-find){background-color:rgba(255,149,0,.38)}
   html.paged{height:100vh!important;overflow:hidden!important}
@@ -520,7 +523,12 @@ T.start = o => {
 };
 T.settings = s => { S = s; reflow(80); };
 T.goTo = (t, entry) => { pin = entry ?? null; go(t); report(); };
-T.highlights = list => setHighlights(list);
+/* A note's mark grows in when its first letter is typed, not each time the marks are drawn. */
+T.highlights = list => {
+  const noteless = new Set(marked.filter(m => !m.note).map(m => m.id));
+  setHighlights(list);
+  for (const b of notes.querySelectorAll('.disce-note')) if (noteless.has(b.dataset.id)) b.classList.add('new');
+};
 /* The words between two offsets, as a selection of them would read. */
 T.words = (a, b) => { const r = rangeFor(a, b); return r ? r.toString().replace(/\s+/g, ' ').trim() : ''; };
 /* Search: the nth match of the pattern in this file's text, marked and brought on screen. */

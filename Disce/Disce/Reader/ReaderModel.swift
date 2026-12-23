@@ -991,8 +991,19 @@ final class ReaderModel {
 
     // MARK: - Highlights
 
-    /// The meaning just given to a highlight, shown at the page's foot for a moment.
-    private(set) var justMarked: Meaning?
+    /// What he just did, said at the page's foot for a moment: the meaning a highlight was given, or a copy.
+    struct Said: Equatable {
+        let id = UUID()
+        let text: String
+        var meaning: Meaning?
+    }
+    private(set) var said: Said?
+
+    /// Each notice has its own time, so one that follows another closely isn't taken down with it.
+    private func say(_ s: Said) {
+        said = s
+        Task { try? await Task.sleep(for: .seconds(1.4)); if said?.id == s.id { said = nil } }
+    }
 
     /// The meaning last given, which Highlight (⌃⌘H) gives next, as Books' Highlight uses the last colour.
     /// Watched, so the selection bar names it and the Edit menu moves ⌃⌘H to it as soon as it changes.
@@ -1049,12 +1060,7 @@ final class ReaderModel {
         call("clearSelection")
         pdfView?.clearSelection()
         // The highlight says what it told the tutor, for a moment, unless a card opens on it and says so itself.
-        if !openNote && !ask {
-            justMarked = meaning
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
-                if self?.justMarked == meaning { self?.justMarked = nil }
-            }
-        }
+        if !openNote && !ask { say(Said(text: meaning.name, meaning: meaning)) }
         if openNote || ask {
             markRect = s.rect
             openMark = MarkRef(id: h.id)
@@ -1185,7 +1191,34 @@ final class ReaderModel {
         let marker = marks[i].note.isEmpty != note.isEmpty
         marks[i].note = note
         saveMarks(redraw: false)
-        if marker { call("highlights", marksJSON); drawPDFMarks() }
+        guard marker else { return }
+        call("highlights", marksJSON)
+        drawPDFMarks()
+        if !note.isEmpty { bringInNoteMark(id) } else if noteArrival?.id == id { noteArrival = nil }
+    }
+
+    /// A note's mark growing into a PDF page's margin. The page paints its marks itself, whole, so this one is drawn
+    /// over the page while it grows and the page paints it once it has.
+    struct NoteArrival: Equatable {
+        let id: UUID
+        let rect: CGRect
+        let color: Color
+    }
+    private(set) var noteArrival: NoteArrival?
+
+    private func bringInNoteMark(_ id: UUID) {
+        guard let mark = pdfMarks[id]?.last as? MarkAnnotation, mark.shape == .marker, let page = mark.page else { return }
+        let arrival = NoteArrival(id: id, rect: pdfRect(mark.bounds, on: page), color: Color(nsColor: mark.color))
+        mark.waits = true
+        noteArrival = arrival
+        Task {
+            try? await Task.sleep(for: .milliseconds(200))
+            mark.waits = false
+            (pdfView as? PagedPDFView)?.repaint()
+            // PDFKit paints a moment later; the two lie on each other until it has.
+            try? await Task.sleep(for: .milliseconds(250))
+            if noteArrival == arrival { noteArrival = nil }
+        }
     }
 
     /// The page a highlight is on, as the list shows it: a PDF page's own label, or the printed page a book's words
@@ -2271,9 +2304,10 @@ final class ReaderModel {
         }
         if let image {
             menu.addItem(.separator())
-            menu.addItem(MenuAction("Copy Image", symbol: "photo.on.rectangle") {
+            menu.addItem(MenuAction("Copy Image", symbol: "photo.on.rectangle") { [self] in
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.writeObjects([image])
+                say(Said(text: "Copied"))
             })
         }
         return menu
@@ -2361,6 +2395,11 @@ final class ReaderModel {
         placeShowMarks()
     }
 
+    /// How many times he has copied from a menu: the ⋯ it came from turns to a tick for a moment each time.
+    private(set) var copies = 0
+
+    /// Copies from a menu. With nothing on the page to show the tick, the foot says it; and it always says what a
+    /// citation added, which he can't see until he pastes.
     func copy(_ text: String, cite: Bool) {
         var s = text
         if cite {
@@ -2369,6 +2408,12 @@ final class ReaderModel {
         }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)
+        copies += 1
+        if cite {
+            say(Said(text: pageLabel.map { "Copied with page \($0)" } ?? "Copied with its source"))
+        } else if selection == nil, openMark == nil {
+            say(Said(text: "Copied"))
+        }
     }
 
     // MARK: - Plumbing

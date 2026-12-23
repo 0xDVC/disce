@@ -836,6 +836,8 @@ nonisolated final class MarkAnnotation: PDFAnnotation {
     /// A line of a highlight, a note's marker beside it, or the frame round a figure highlighted itself.
     enum Shape { case line, marker, frame }
     private(set) var shape = Shape.line
+    /// A marker still growing into place, drawn over the page meanwhile (`ReaderModel.bringInNoteMark`).
+    var waits = false
 
     convenience init(_ bounds: CGRect, color: NSColor, shape: Shape = .line) {
         self.init(bounds: bounds, forType: .highlight, withProperties: nil)
@@ -850,6 +852,7 @@ nonisolated final class MarkAnnotation: PDFAnnotation {
     /// PDFKit lays a highlight on, and screened onto a dark one, which multiplying can't lighten. A marker is a disc in
     /// its meaning's colour with a note in it, as Books marks a highlight that has one.
     func paint(in ctx: CGContext, dark: Bool) {
+        if waits { return }
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.setFillColor(color.cgColor)

@@ -835,7 +835,7 @@ struct PageArea: View {
                     TurnZone(dir: 1, model: model, shown: pointing)
                         .frame(width: side - 12, height: geo.size.height).offset(x: geo.size.width - side + 12)
                 }
-                if paged, model.invite == nil, model.justMarked == nil, model.endAt == nil, stopped == nil, asked == nil, !savedLater, !model.offersHoles {
+                if paged, model.invite == nil, model.said == nil, model.endAt == nil, stopped == nil, asked == nil, !savedLater, !model.offersHoles {
                     PageFoot(model: model, detail: pointing)
                         .frame(width: geo.size.width - side * 2).offset(x: side, y: geo.size.height - 30)
                 }
@@ -858,7 +858,7 @@ struct PageArea: View {
                 // Turned on past the last page: the book is finished. It stays while he's on that page, so it takes
                 // the page number's place, as the offer to check does. Still Reading is the way back, for a look at
                 // the end that wasn't the end.
-                if model.endAt != nil, model.invite == nil, model.removed == nil, model.justMarked == nil {
+                if model.endAt != nil, model.invite == nil, model.removed == nil, model.said == nil {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.circle.fill").font(.system(size: 14)).foregroundStyle(Color.coral)
                         Text("You\u{2019}ve finished the book").font(.system(size: 13, weight: .medium))
@@ -884,7 +884,7 @@ struct PageArea: View {
                         .transition(.opacity.combined(with: .offset(y: 8)))
                 }
                 // A section is done, and he saved things on the way: offered here, opened only when he takes it.
-                if model.offersHoles, !savedLater, asked == nil, stopped == nil, model.endAt == nil, model.removed == nil, model.justMarked == nil {
+                if model.offersHoles, !savedLater, asked == nil, stopped == nil, model.endAt == nil, model.removed == nil, model.said == nil {
                     HStack(spacing: 6) {
                         Button { model.openHoles() } label: {
                             Text(model.holes.count == 1 ? "Look into what you saved" : "Look into one of \(model.holes.count) things you saved")
@@ -913,19 +913,19 @@ struct PageArea: View {
                     .position(x: geo.size.width / 2, y: geo.size.height - 40)
                     .transition(.opacity.combined(with: .offset(y: 8)))
                 }
-                if let m = model.justMarked, model.removed == nil, model.invite == nil {
-                    // What the new highlight told the tutor, in the same place as Highlight Removed.
+                if let s = model.said, model.removed == nil, model.invite == nil {
+                    // What the new highlight told the tutor, or that a copy was made, in the same place as Highlight
+                    // Removed. One that follows another closely changes it where it is.
                     HStack(spacing: 8) {
-                        MeaningDot(meaning: m, size: 16)
-                        Text(m.name).font(.system(size: 13, weight: .medium))
+                        if let m = s.meaning { MeaningDot(meaning: m, size: 16).modifier(Beat(on: s.id)) }
+                        Text(s.text).font(.system(size: 13, weight: .medium))
                     }
                     .padding(.horizontal, 14).frame(height: 34)
                     .glassEffect(.regular, in: .capsule)
                     .position(x: geo.size.width / 2, y: geo.size.height - 40)
                     .transition(.opacity.combined(with: .offset(y: 8)))
-                    .id(m)
                 }
-                if let a = asked, model.justMarked == nil, model.removed == nil, model.invite == nil, model.endAt == nil {
+                if let a = asked, model.said == nil, model.removed == nil, model.invite == nil, model.endAt == nil {
                     askedNotice(a)
                         .padding(.horizontal, 14).padding(.vertical, 7)
                         .glassEffect(.regular, in: .capsule)
@@ -933,7 +933,7 @@ struct PageArea: View {
                         .position(x: geo.size.width / 2, y: geo.size.height - 40)
                         .transition(.opacity.combined(with: .offset(y: 8)))
                 }
-                if let s = stopped, asked == nil, model.justMarked == nil, model.removed == nil, model.invite == nil, model.endAt == nil {
+                if let s = stopped, asked == nil, model.said == nil, model.removed == nil, model.invite == nil, model.endAt == nil {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.circle").font(.system(size: 13)).foregroundStyle(.secondary)
                         Text("Show Me stopped: \(s.brief)").font(.system(size: 13, weight: .medium))
@@ -1000,7 +1000,7 @@ struct PageArea: View {
         }
         .ignoresSafeArea(edges: .top)
         .animation(.smooth(duration: 0.2), value: model.removed?.id)
-        .animation(.smooth(duration: 0.2), value: model.justMarked)
+        .animation(.smooth(duration: 0.2), value: model.said)
         .animation(.smooth(duration: 0.3), value: model.invite)
         .animation(.smooth(duration: 0.3), value: model.endAt)
         .animation(.smooth(duration: 0.2), value: model.back == nil)
@@ -1458,6 +1458,18 @@ struct MeaningDot: View {
     }
 }
 
+/// The notice's dot beats once when another highlight is made while it's still up.
+private struct Beat: ViewModifier {
+    let on: UUID
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    func body(content: Content) -> some View {
+        content.phaseAnimator([1, 1.25], trigger: on) { dot, scale in
+            dot.scaleEffect(reduce ? 1 : scale)
+        } animation: { _ in .easeOut(duration: 0.1) }
+    }
+}
+
 /// Answers the press as it happens: the control gives a little under the pointer and comes back as it lifts. A wide
 /// control gives less, so its ends don't travel further than a small one's.
 struct Pressed: ButtonStyle {
@@ -1479,6 +1491,8 @@ struct MoreMenu: View {
     let later: (() -> Void)?
     let remove: (() -> Void)?
     var height: CGFloat = 40
+    /// He just copied from it: the dots give way to a tick for a moment.
+    @State private var copied: Int?
 
     var body: some View {
         Menu {
@@ -1499,11 +1513,19 @@ struct MoreMenu: View {
             }
         } label: {
             // The whole slot takes the click, not just the three dots' pixels.
-            Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
+            Image(systemName: copied != nil ? "checkmark" : "ellipsis").font(.system(size: 14, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
                 .frame(width: 32, height: height).contentShape(Rectangle())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .help("More")
+        .animation(.easeOut(duration: 0.18), value: copied != nil)
+        .onChange(of: model.copies) { _, n in copied = n }
+        .task(id: copied) {
+            guard copied != nil else { return }
+            try? await Task.sleep(for: .seconds(1.1))
+            if !Task.isCancelled { copied = nil }
+        }
     }
 }
 
@@ -1808,7 +1830,8 @@ struct AskCard: View {
     /// A field set into the card's foot, a soft fill rather than a box or a rule above it. The send disc is always
     /// there, muted until there are words to send.
     private var composer: some View {
-        let ready = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        // One question at a time, whichever passage it's about: it lights again once the answer is in.
+        let ready = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.thinking == nil
         return HStack(alignment: .bottom, spacing: 10) {
             TextField(!turns.isEmpty ? "Ask, or say it in your own words" : mark.figure == nil ? "Ask about this passage" : "Ask about this figure", text: $text, axis: .vertical)
                 .textFieldStyle(.plain).font(.system(size: 14.5)).lineLimit(1...4)
@@ -1821,7 +1844,7 @@ struct AskCard: View {
                     .frame(width: 28, height: 28)
                     .background(ready ? AnyShapeStyle(Color.coralFill) : AnyShapeStyle(.gray.opacity(0.32)), in: Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Pressed())
             .help("Ask")
             .animation(.easeOut(duration: 0.15), value: ready)
         }
@@ -1852,7 +1875,7 @@ private struct Row<Label: View>: View {
                             in: RoundedRectangle(cornerRadius: Corner.row, style: .continuous))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Pressed(scale: 0.98))
         .onHover { over = $0 }
     }
 }
@@ -1867,14 +1890,15 @@ private struct Chip: View {
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: symbol)
+            Label { Text(title) } icon: { Image(systemName: symbol).contentTransition(.symbolEffect(.replace)) }
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(on || over ? .primary : .secondary)
                 .padding(.horizontal, 9).frame(height: 28)
                 .background(on || over ? AnyShapeStyle(.quaternary.opacity(0.6)) : AnyShapeStyle(.clear), in: Capsule())
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Pressed(scale: 0.97))
+        .animation(.easeOut(duration: 0.18), value: on)
         .onHover { over = $0 }
     }
 }
@@ -1981,6 +2005,9 @@ struct PageLayer: View {
             }
             .allowsHitTesting(false)
             .position(x: r.midX, y: r.midY)
+        if let a = model.noteArrival {
+            NoteArrivalMark(arrival: a).id(a.id)
+        }
         // Show Me marks in a PDF page's margin, out of the way while a swipe slides pictures of the pages.
         if !model.sliding {
             ForEach(model.showMarks) { m in
@@ -1999,6 +2026,26 @@ struct PageLayer: View {
 
 
     private func clamp(_ v: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat { max(lo, min(max(lo, hi), v)) }
+}
+
+/// A note's mark growing into a PDF page's margin with the note's first letter, drawn as the page paints it
+/// (`MarkAnnotation.paint`).
+private struct NoteArrivalMark: View {
+    let arrival: ReaderModel.NoteArrival
+    @State private var here = false
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    var body: some View {
+        let w = arrival.rect.width
+        Circle().fill(arrival.color)
+            .overlay { RoundedRectangle(cornerRadius: w * 0.1).fill(.white).frame(width: w * 0.32, height: w * 0.32) }
+            .frame(width: w, height: w)
+            .scaleEffect(here || reduce ? 1 : 0.6)
+            .opacity(here ? 1 : 0)
+            .position(x: arrival.rect.midX, y: arrival.rect.midY)
+            .allowsHitTesting(false)
+            .onAppear { withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.18)) { here = true } }
+    }
 }
 
 /// Which words a capsule belongs to, by where they start, so a selection somewhere else brings a new capsule.

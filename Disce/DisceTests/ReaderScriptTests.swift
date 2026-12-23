@@ -224,6 +224,22 @@ struct ReaderScriptTests {
         #expect(page.lost == ["gone"])
     }
 
+    /// A note's mark grows in with the note's first letter only: not when the book opens on it, nor when another
+    /// highlight has the marks drawn again.
+    @Test func aNoteMarkGrowsInOnce() async throws {
+        let page = await Page("<html><body><p>The unit of a network is a node.</p></body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        let mark = { (id: String, a: Int, b: Int, text: String, note: Bool) in "{id: '\(id)', start: \(a), end: \(b), color: 'key', text: '\(text)', prefix: null, suffix: null, note: \(note), page: '1', figure: null}" }
+        let growing = "[...document.querySelectorAll('.disce-note')].map(b => b.dataset.id + (b.getAnimations().length ? ' grows' : '')).sort().join()"
+        let old = mark("old", 0, 3, "The", true)
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], target: {kind: 'start'}, highlights: [\(old), \(mark("new", 4, 8, "unit", false))]})")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(try await page.web.evaluateJavaScript(growing) as? String == "old")
+        let typed = "\(old), \(mark("new", 4, 8, "unit", true))"
+        #expect(try await page.web.evaluateJavaScript("disce.highlights([\(typed)]); \(growing)") as? String == "new grows,old")
+        #expect(try await page.web.evaluateJavaScript("disce.highlights([\(typed), \(mark("third", 14, 21, "network", false))]); \(growing)") as? String == "new,old")
+    }
+
     /// A key idea kept inside a question: the question's band stops at its edges, so neither colour mixes with the other.
     @Test func aHighlightInsideAnotherIsNotDrawnOver() async throws {
         let page = await Page("<html><body><p>The unit of a network is a node.</p></body></html>", size: CGSize(width: 900, height: 700))

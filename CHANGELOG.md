@@ -11,6 +11,8 @@ Unreleased to the version and date, and copy that section into the update's note
 ## [Unreleased]
 
 ### Added
+- Copy from the ⋯ menu says it worked: the dots turn to a tick for a moment. Copy with Citation says which page went
+  with the words, and Copy in a highlight's right-click menu says Copied at the foot of the page.
 - When a round of practice ends and ideas you've read haven't come up yet, Practice says how many and has Keep Going.
 - A greyed Show Me button marks where each figure being drawn will appear, on the page itself, and turns coral when
   the figure is ready. One being drawn for a section waits at that section's end.
@@ -19,6 +21,8 @@ Unreleased to the version and date, and copy that section into the update's note
   every idea.
 
 ### Changed
+- A note's mark grows into the margin as you type the note's first letter, instead of snapping in.
+- In Ask, the ribbon fills when you choose Keep as Note, and the card's buttons give a little as you press them.
 - Show Me on one of the book's own figures walks you through the idea it's there to teach, step by step with real
   values, instead of redrawing the figure; its question can't be answered by looking at the book's picture.
 - A figure you ask for with Show Me comes in about a minute, not three: the quick model draws it. Figures drawn ahead
@@ -33,6 +37,9 @@ Unreleased to the version and date, and copy that section into the update's note
 - In Scroll, Space and Page Up/Down scroll the book after a click in Contents, instead of doing nothing.
 - In a book, View › Show Sidebar says Hide Sidebar while the sidebar is open, in a window and in full screen. It said
   Show Sidebar either way.
+- Two highlights of the same colour made close together each get their full notice at the foot of the page. The second
+  one's used to vanish with the first's, or not show at all.
+- Ask's send button stays grey while an answer is on its way. It used to light up as you typed and then do nothing.
 - In a PDF whose contents leave out the section numbers its pages print, a section that starts partway down a page
   has its own text again. Show Me This Section on one said it couldn't draw it, and its ideas were filed under the
   next section.
