@@ -72,8 +72,10 @@ function sheet() {
   /* A heading stays on one page, and on the page its words start on: one holding a picture's caption above the
      chapter's number split, and its contents row opened on the end of the chapter before; one at a page's foot
      stood alone there, its chapter beginning over the page. WebKit's columns ignore break-after, so the heading
-     carries an empty tail as tall as three lines, which it keeps whole with it and which takes no room. */
-  figure,table,h1,h2,h3,h4,h5,h6{break-inside:avoid}
+     carries an empty tail as tall as three lines, which it keeps whole with it and which takes no room. A table
+     keeps each row whole and flows on over the page, so its heading keeps its first rows: kept whole, SICP's list
+     of figures left "Chapter 3" alone at a page's foot. */
+  figure,tr,h1,h2,h3,h4,h5,h6{break-inside:avoid}
   :is(h1,h2,h3,h4,h5,h6)::after{content:'';display:block;height:4.5em;margin-bottom:-4.5em}
   /* A box the book sizes in pixels for a wide screen, such as a figure 550px wide, stays within its column instead
      of running on over the next one's words. */
@@ -214,9 +216,23 @@ function show(animate) {
   cancelAnimationFrame(anim); anim = 0; sx = 0; told = -1;
   place(`translateX(${-page * step()}px)`, animate ? 'transform 200ms cubic-bezier(.23,1,.32,1)' : 'none');
 }
+/* A table whose cells can't fit its column, such as SICP's eight figure numbers a row, is drawn smaller to fit:
+   past the column, its last cells were cut off at the page's edge and left an empty page at the chapter's end. */
+function fitTables() {
+  const col = (innerWidth - (columns() - 1) * GAP) / columns() - STRIP;
+  for (const t of document.querySelectorAll('table')) {
+    t.style.zoom = '';
+    if (t.parentElement.closest('table')) continue;
+    const p = t.parentElement, cs = getComputedStyle(p);
+    const room = paged() && p === document.body ? col : p.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    // Its own width: a table flowing on over a column break has a box spanning both columns.
+    const w = t.offsetWidth;
+    if (room > 0 && w > room + 1) t.style.zoom = room / w;
+  }
+}
 function apply() {
   root.classList.toggle('paged', paged()); root.classList.toggle('scroll', !paged());
-  sheet(); measure(); show(false); drawBands();
+  sheet(); fitTables(); measure(); show(false); drawBands();
 }
 function scrollPage(y) { window.scrollTo(0, y); still = window.scrollY; }
 function goRect(r) {

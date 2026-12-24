@@ -55,6 +55,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A table too wide for its page, such as SICP's list of figures, is drawn smaller to fit instead of being cut off at the
+  page's edge with an empty page after it, and a long table no longer leaves its heading alone at a page's foot.
 - A highlight on a drawing in books like SICP no longer starts its sidebar row with "SVG", the drawing's fallback text.
 - Practice no longer counts an answer that says what happens without why as having the idea. Its questions about an idea
   now read your answer against the book's whole paragraph, not only the sentence it shows you, which often names the

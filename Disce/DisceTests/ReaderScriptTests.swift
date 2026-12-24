@@ -187,6 +187,34 @@ struct ReaderScriptTests {
         #expect(found[0] == 0, "\(found[0]) lengths left the heading apart from its words")
     }
 
+    /// A table like SICP's list of figures: too wide for its column, it's drawn smaller to fit rather than cut off
+    /// at the page's edge with an empty page after it; and taller than what's left of a page, it flows on over the
+    /// page with its heading and first row together.
+    @Test func aTableFitsItsColumnAndKeepsItsHeading() async throws {
+        let row = "<tr>" + String(repeating: "<td><a style='white-space:nowrap; margin:0 1ex'>Figure 3.15</a></td>", count: 8) + "</tr>"
+        let html = "<html><body><p id='before'></p><h5>Chapter 3</h5><table>\(String(repeating: row, count: 40))</table></body></html>"
+        let page = await Page(html, size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        try await Task.sleep(for: .milliseconds(300))
+        let found = try #require(try await page.web.evaluateJavaScript("""
+            (() => { const h = document.querySelector('h5'), t = document.querySelector('table'), b = document.querySelector('#before');
+              // Long enough to go on over a page, the table still fills its column, drawn no smaller than it must be.
+              const column = (innerWidth - 64) / 2, wide = t.offsetWidth * (parseFloat(t.style.zoom) || 1);
+              let apart = [], low = 0;
+              for (let n = 0; n < 120; n++) {
+                b.textContent = 'Here she was interrupted again by the arrival of the post. '.repeat(n);
+                const hr = h.getBoundingClientRect(), rr = t.rows[0].getBoundingClientRect();
+                if (hr.top > innerHeight / 2) low++;
+                if (Math.abs(hr.left - rr.left) > innerWidth / 4) apart.push(n);
+              }
+              return [wide <= column && wide > column * 0.8 ? 1 : 0, apart.length, low]; })()
+            """) as? [Int])
+        #expect(found[0] == 1, "the table runs past its column or shrank too far")
+        #expect(found[2] > 3, "the heading never came near a page's foot")
+        #expect(found[1] == 0, "\(found[1]) lengths left the heading apart from the table")
+    }
+
     /// Reopening a book in Scroll lands on the place it saved, and that place is saved again: not the line above it,
     /// a line further back on every reopen. The place is mid-paragraph, where the line above is close.
     @Test func reopeningInScrollKeepsThePlace() async throws {
