@@ -58,6 +58,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A link to a figure, such as one in SICP's List of Figures, shows the picture, not only its caption with the picture
+  above the screen. In Scroll, a change of theme or size, or a picture loading, no longer moves the page.
 - Opening a book no longer counts the section before as read to its end. In SICP, each reopen at the top of a file did,
   which could bring up a check on a section you hadn't just finished.
 - A highlight's row in the sidebar keeps to its paragraph. One in a section's first sentence began with the section's

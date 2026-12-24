@@ -320,6 +320,35 @@ struct ReaderScriptTests {
         #expect(try #require(page.page) > 0)
     }
 
+    /// A link to a figure, whose anchor sits just before the picture, shows the picture, not only the caption under it
+    /// with the picture off the top of the screen.
+    @Test(arguments: ["scroll", "two"]) func aLinkToAFigureShowsItsPicture(layout: String) async throws {
+        let settings = Self.settings.replacingOccurrences(of: #""layout":"two""#, with: #""layout":"\#(layout)""#)
+        let figure = "<figure><a id='fig'></a><img style='width:300px;height:400px;display:block' src='data:image/gif;base64,R0lGODlhAQABAAAAACw='>"
+            + "<figcaption><p>Figure 1.1: Tree representation.</p></figcaption></figure>"
+        let page = await Page("<html><body>\(Self.body)\(figure)\(Self.body)</body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        try await Task.sleep(for: .milliseconds(200))
+        await page.js("disce.goTo({kind: 'id', value: 'fig'}, 0)")
+        try await Task.sleep(for: .milliseconds(200))
+        let seen = try await page.web.evaluateJavaScript("""
+            (() => { const r = document.querySelector('img').getBoundingClientRect();
+                     return r.top >= 0 && r.left >= 0 && r.right <= innerWidth; })()
+            """) as? Bool
+        #expect(seen == true)
+        // A change of theme lays the page out again, and the picture stays: in Scroll, putting the caption, the first
+        // words on screen, back at the top took it off.
+        let night = settings.replacingOccurrences(of: ##""bg":"#fff","fg":"#111""##, with: ##""bg":"#111","fg":"#eee""##)
+        await page.js("disce.settings(\(night))")
+        try await Task.sleep(for: .milliseconds(500))
+        let still = try await page.web.evaluateJavaScript("""
+            (() => { const r = document.querySelector('img').getBoundingClientRect();
+                     return r.top >= 0 && r.left >= 0 && r.right <= innerWidth; })()
+            """) as? Bool
+        #expect(still == true)
+    }
+
     /// A figure a book embeds as a drawing, sized wider than its column, shrinks to it in proportion instead of
     /// running over the next column's words.
     @Test func anEmbeddedDrawingStaysInItsColumn() async throws {

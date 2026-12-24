@@ -266,6 +266,15 @@ function resolve(t) {
   if (t.kind === 'text') { const el = byText(t.value); return el ? wordsAt(el) : 0; }
   return 0;
 }
+/* A link to a figure names an anchor just before its picture, and the first words after that are the caption under
+   it: going to the words left the picture off the top of the screen. */
+function figureAfter(el) {
+  if (!el) return null;
+  const words = texts().find(n => /\S/.test(n.data) && el.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const after = (a, b) => a === b || a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+  return [...document.body.querySelectorAll('img,svg,object,video,canvas')]
+    .find(p => after(el, p) && (!words || p.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING)) || null;
+}
 function go(t) {
   if (t.kind === 'end') { if (paged()) { page = pages - 1; show(false); } else scrollPage(document.body.scrollHeight); }
   else if (t.kind === 'start') { page = 0; show(false); scrollPage(0); }
@@ -273,7 +282,9 @@ function go(t) {
     // A figure highlighted itself has no words to go to: the picture is where it is.
     const pic = t.kind === 'anchor' && marked.find(m => m.id === t.value && m.img);
     if (pic) { goRect(pic.img.getBoundingClientRect()); aim = -1; return; }
-    const o = resolve(t); goOffset(o); aim = o;
+    const o = resolve(t), fig = t.kind === 'id' && figureAfter(document.getElementById(t.value));
+    if (fig) goRect(fig.getBoundingClientRect()); else goOffset(o);
+    aim = o;
     // Headings from the contents, and bookmarks (a spot with no length); not highlights, which open their card.
     const s = t.kind === 'anchor' && spots.get(t.value);
     if (t.kind === 'id' || t.kind === 'text' || (s && s[0] === s[1])) land(o);
@@ -308,7 +319,15 @@ function foot(off, end, from = off) {
   }
   return {cols, last, left: Math.max(0, at - (page + 1) * cols), inFile: isFinite(next)};
 }
-function keep(fn) { const o = lastOffset; fn(); apply(); goOffset(o); aim = o; report(); }
+// Scrolled, the place's line stays where it was on screen: put back at the top, a figure above it, whose picture has
+// no words to be a place, went off the screen at every picture loaded and every change of theme.
+function keep(fn) {
+  const o = lastOffset, y = paged() ? null : topOf(o); fn(); apply();
+  const now = paged() || y === null || y < 0 || y > innerHeight ? null : topOf(o);
+  if (now === null) goOffset(o); else scrollPage(scrollY + now - y);
+  aim = o; report();
+}
+function topOf(o) { const p = nodeAt(o); const r = p && rectOf(p[0], p[1], Math.min(p[0].length, p[1] + 1)); return r ? r.top : null; }
 /* The printed page a character is on, from the book's own page breaks. */
 function labelAt(o) { let label = null; for (const [b, l] of breaks) { if (b <= o) label = l; else break; } return label; }
 
