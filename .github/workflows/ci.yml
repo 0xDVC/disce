@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test
+    # GitHub's macOS 27 image is named for its Xcode.
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      # Needs no model key: without Secrets.xcconfig the app builds, and the evals that call a model stay off.
+      - name: Test
+        working-directory: Disce
+        run: |
+          xcodegen generate
+          xcodebuild test -scheme Disce -destination 'platform=macOS'
