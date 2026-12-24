@@ -61,6 +61,8 @@ Unreleased to the version and date, and copy that section into the update's note
   idea without its reason. Ideas Disce found before this get their paragraph the next time you read their chapter.
 - In Practice, Simpler Case and Explain It step aside while the tutor reads your answer. Clicking one then brought up
   two replies at once.
+- When Show Me stops, the page's foot says why for its full few seconds each time. The notice often vanished as soon
+  as it appeared.
 - When Practice's tutor names the idea in your answer and the book's words come up, the book's sentence shows once
   instead of twice.
 - A follow-up question in Ask now rises to the top of the card with its answer under it. Before, it stayed near the

@@ -202,7 +202,7 @@ struct PageArea: View {
         .task(id: stopped?.at) {
             guard stopped != nil else { return }
             try? await Task.sleep(for: .seconds(6))
-            stopped = nil
+            if !Task.isCancelled { stopped = nil }
         }
         .animation(.smooth(duration: 0.25), value: stopped)
         .onChange(of: ShowMeStatus.shared.asked[model.record.id]) { _, a in asked = a }
