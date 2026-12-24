@@ -173,6 +173,9 @@ function firstVisible() {
     if (!last || before(last)) { t += len; continue; }
     let lo = 0, hi = len - 1;
     while (lo < hi) { const m = (lo + hi) >> 1; const r = rectOf(n, m, m + 1); if (r && before(r)) lo = m + 1; else hi = m; }
+    // Not the line break before the words, which takes no room: it comes before where a section's words start, so a
+    // file that opens on its section, as each of SICP's does, read as being in the section before.
+    while (/\s/.test(n.data[lo])) lo++;
     return t + lo;
   }
   return t;

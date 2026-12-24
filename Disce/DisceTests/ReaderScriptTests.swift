@@ -9,6 +9,7 @@ struct ReaderScriptTests {
         let web: WKWebView
         let window: NSWindow
         private(set) var place: Int?
+        private(set) var entry: Int?
         private(set) var end: Int?
         private(set) var selected: [Double]?
         private(set) var words: String?
@@ -42,7 +43,7 @@ struct ReaderScriptTests {
             guard let body = m.body as? [String: Any] else { return }
             switch body["type"] as? String {
             case "ready": ready?.resume(); ready = nil
-            case "place": place = body["offset"] as? Int; end = body["end"] as? Int; page = body["page"] as? Int; pages = body["pages"] as? Int
+            case "place": place = body["offset"] as? Int; entry = body["entry"] as? Int; end = body["end"] as? Int; page = body["page"] as? Int; pages = body["pages"] as? Int
                 left = body["left"] as? Int
             case "select": selected = (body["rect"] as? [NSNumber])?.map(\.doubleValue); words = body["text"] as? String
                 start = body["start"] as? Int; prefix = body["prefix"] as? String
@@ -185,6 +186,19 @@ struct ReaderScriptTests {
             """) as? [Int])
         #expect(found[1] > 3, "the heading never came near a page's foot")
         #expect(found[0] == 0, "\(found[0]) lengths left the heading apart from its words")
+    }
+
+    /// A file that opens with its contents entry's anchor, then a line break before its first words, as SICP's do,
+    /// is in that entry from its top: the place isn't taken from the line break, which comes before the entry's words
+    /// and marked the file before's entry in Contents.
+    @Test func aFileOpeningOnItsEntryIsInItFromTheTop() async throws {
+        let html = "<html><body><section><span style='display:none'>\u{21E1}</span><a id='Figures'></a>\n<nav>\n<p style='margin-left:1em'>\nNext: Term Index</p>\n</nav>"
+            + "<h2>List of Figures</h2><p>Chapter 1</p></section></body></html>"
+        let page = await Page(html, size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [[7, 'id', 'Figures', true]], highlights: [], target: {kind: 'start'}})")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(page.entry == 7)
     }
 
     /// A table like SICP's list of figures, a row of figure numbers: too wide for its column, it's drawn smaller to fit

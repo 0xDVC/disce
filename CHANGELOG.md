@@ -58,6 +58,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- Contents marks the section you're reading when a file opens on it, as each of SICP's does. It marked the section
+  before, such as List of Exercises while you read the List of Figures.
 - At the end of Practice, each idea counts toward the chapter it's in. In a book that keeps several chapters in one
   file, such as SICP, they all went to the file's last one, as "1.1.8" for an idea from 1.1.
 - A table too wide for its page, such as SICP's list of figures, is drawn smaller to fit instead of being cut off at the
