@@ -152,7 +152,18 @@ extension View {
 
 /// Hosts the floating layer; clicks outside the capsule and card fall through to the page.
 final class LayerHost: NSHostingView<PageLayer> {
-    private var frames: [HitFrames.Control: CGRect] { rootView.hits.frames }
+    /// Only the controls showing now. A card put away with its highlight (Remove Highlight in its ⋯ menu) left its frame
+    /// behind as it faded, and words under where it had been could no longer be selected.
+    private var frames: [HitFrames.Control: CGRect] {
+        let m = rootView.model
+        return rootView.hits.frames.filter { c, _ in
+            switch c {
+            case .capsule: m.selection != nil
+            case .card: m.openMark != nil
+            case .figure: m.figure != nil
+            }
+        }
+    }
 
     /// The page with this layer over it, in one AppKit container that keeps the two the same size.
     func over(_ page: NSView) -> NSView {
