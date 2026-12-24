@@ -58,5 +58,3 @@ nonisolated extension EPUBBook {
         return !lead.isEmpty && words.hasPrefix(lead) && lead.count < words.count - 2 ? lead : nil
     }
 }
-
-nonisolated func squash(_ s: String) -> String { s.split(whereSeparator: \.isWhitespace).joined(separator: " ") }

@@ -39,7 +39,7 @@ nonisolated final class XNode {
         var s = ""
         func walk(_ n: XNode) { for p in n.parts { switch p { case .text(let t): s += t; case .node(let c): walk(c) } } }
         walk(self)
-        return s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return squash(s)
     }
 
     fileprivate func append(_ p: Part) { parts.append(p) }

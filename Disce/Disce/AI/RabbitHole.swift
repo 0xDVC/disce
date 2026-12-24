@@ -56,7 +56,7 @@ extension Gateway {
     /// The question his saved words leave open, or nil when the model can't be used or its reply isn't one.
     func wonder(_ words: String, around: [Passage]) async -> String? {
         let text = "BOOK TEXT:\n\(around.map { Self.shown($0, in: around) }.joined(separator: "\n\n"))\n\nTHE WORDS HE SAVED:\n\(words.prefix(1_000))"
-        guard let q = try? await say(Self.wonderRules, text), q.hasSuffix("?"), (3...20).contains(q.split(separator: " ").count) else { return nil }
+        guard let q = try? await say(Self.wonderRules, text), q.hasSuffix("?"), (3...20).contains(Grounding.words(q)) else { return nil }
         return q
     }
 
@@ -75,7 +75,7 @@ extension Gateway {
             """
         do {
             let answer = try await say(Self.digRules, text)
-            if (3...200).contains(answer.split(separator: " ").count) { turn.answer = answer } else { turn.failed = true }
+            if (3...200).contains(Grounding.words(answer)) { turn.answer = answer } else { turn.failed = true }
         } catch {
             turn.failed = true
             turn.why = Self.inSettings(error)

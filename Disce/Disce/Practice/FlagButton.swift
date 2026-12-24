@@ -42,12 +42,12 @@ private struct FlagForm: View {
     let retires: Bool
     /// Nil when he cancels.
     let done: (Flagged?) -> Void
-    @AppStorage(Reports.flagsKey) private var consent: String?
+    @AppStorage(Reports.flagsKey) private var consent: Reports.Consent?
     @FocusState private var writing: Bool
 
     /// His first flag asks once where flags go. With no invite there's nowhere to send one, so nothing to ask.
     private var asks: Bool { Reports.invited && consent == nil }
-    private var sends: Bool { Reports.invited && consent == "send" }
+    private var sends: Bool { Reports.invited && consent == .send }
 
     private var ready: Bool { draft.reason != nil || !draft.why.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -79,8 +79,8 @@ private struct FlagForm: View {
                 Spacer()
                 Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
                 if asks {
-                    Button("Keep on This Mac") { consent = "dont"; submit() }.disabled(!ready)
-                    Button("Send") { consent = "send"; submit() }.disabled(!ready)
+                    Button("Keep on This Mac") { consent = .dont; submit() }.disabled(!ready)
+                    Button("Send") { consent = .send; submit() }.disabled(!ready)
                 } else {
                     Button(sends ? "Send" : "Save", action: submit)
                         .keyboardShortcut(.defaultAction).disabled(!ready)

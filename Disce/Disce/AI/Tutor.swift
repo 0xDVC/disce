@@ -8,46 +8,45 @@ nonisolated extension Grounding {
     static func turn(_ data: Data, move: Move, passage: String, world: String?, asked: [String] = [], idea: String = "") -> Turn? {
         struct Filled: Decodable { let say: String; let quote: String }
         guard let f = try? JSONDecoder().decode(Filled.self, from: data) else { return nil }
-        let say = f.say.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let words = say.split(separator: " ").count
+        let say = squash(f.say)
+        let length = words(say)
         let answer = idea.isEmpty ? passage : idea
         switch move {
         case .narrower, .simpler, .counter:
             // One question, about one thing: \u{201C}what passes, and what does it do?\u{201D} is two. Room for a
             // lead-in that quotes his own words back to him.
-            guard say.hasSuffix("?"), say.filter({ $0 == "?" }).count == 1, (4...(move == .narrower ? 40 : 50)).contains(words),
-                  say.firstMatch(of: /(?i)\band (what|how|why|which|where|who|when|does|do|is|are)\b/) == nil,
+            guard isOneQuestion(say), (4...(move == .narrower ? 40 : 50)).contains(length),
+                  !joinsAsks(say),
                   // A counter states what the passage shows happening, so it may share a few of the idea's words.
                   !echoes(say, answer, run: move == .counter ? 6 : 4), !repeats(say, asked), !recalls(say) else { return nil }
             return Turn(move: move, say: say, world: move == .simpler ? world : nil)
         case .explain:
-            guard (4...80).contains(words), quoted(f.quote, in: passage) else { return nil }
+            guard (4...80).contains(length), quoted(f.quote, in: passage) else { return nil }
             return Turn(move: move, say: say, quote: f.quote)
         case .name:
             // A statement, never another question, resting on the passage's words for the idea.
-            guard (4...80).contains(words), !say.contains("?"), quoted(f.quote, in: passage) else { return nil }
+            guard (4...80).contains(length), !say.contains("?"), quoted(f.quote, in: passage) else { return nil }
             return Turn(move: move, say: say, quote: f.quote)
         case .pushback:
             // Code says \u{201C}Are you sure?\u{201D}; the model gives the one point to weigh, as a statement or one question.
             let body = say.replacingOccurrences(of: #"^(?i)are you sure\?\s*"#, with: "", options: .regularExpression)
-            let n = body.split(separator: " ").count
             // Room to quote his words back before the point, as a counter has: at 28, a third of the model's
             // pushbacks ran a few words over, and one card in nine lost its \u{201C}Are you sure?\u{201D}.
-            guard (4...40).contains(n), body.filter({ $0 == "?" }).count <= 1, !body.dropLast().contains("?"),
-                  body.firstMatch(of: /(?i)\band (what|how|why|which|where|who|when|does|do|is|are)\b/) == nil,
+            guard (4...40).contains(words(body)), body.count(where: { $0 == "?" }) <= 1, !body.dropLast().contains("?"),
+                  !joinsAsks(body),
                   body.firstMatch(of: /(?i)\b(correct|right|wrong|good|great|well done)\b/) == nil,
                   !echoes(body, passage) else { return nil }
             return Turn(move: move, say: "Are you sure? " + body)
         case .answer:
             // His question answered in a statement resting on the passage, then one question that carries on. The
             // question is `say`, so it is checked against the questions already asked like any other.
-            guard say.hasSuffix("?"), say.filter({ $0 == "?" }).count == 1,
+            guard isOneQuestion(say),
                   let cut = say.dropLast().lastIndex(where: { ".!".contains($0) }) else { return nil }
             let told = String(say[...cut]).trimmingCharacters(in: .whitespaces)
             let question = String(say[say.index(after: cut)...]).trimmingCharacters(in: .whitespaces)
-            guard (3...45).contains(told.split(separator: " ").count), (4...40).contains(question.split(separator: " ").count),
+            guard (3...45).contains(words(told)), (4...40).contains(words(question)),
                   told.firstMatch(of: /(?i)\b(good|great|nice) (question|thinking|point)\b|well done/) == nil,
-                  question.firstMatch(of: /(?i)\band (what|how|why|which|where|who|when|does|do|is|are)\b/) == nil,
+                  !joinsAsks(question),
                   quoted(f.quote, in: passage), !echoes(question, answer, run: 6), !repeats(question, asked),
                   !recalls(question) else { return nil }
             return Turn(move: move, say: question, quote: f.quote, told: told)
@@ -69,7 +68,7 @@ nonisolated extension Grounding {
     /// One open question, at most `most` words.
     static func question(_ s: String, most: Int = 28) -> String? {
         let q = squash(s)
-        guard q.hasSuffix("?"), q.filter({ $0 == "?" }).count == 1, (3...most).contains(q.split(separator: " ").count) else { return nil }
+        guard isOneQuestion(q), (3...most).contains(words(q)) else { return nil }
         return q
     }
 
@@ -85,7 +84,7 @@ nonisolated extension Grounding {
         var out: [(at: String.Index, gloss: Gloss)] = []
         for g in f.glosses {
             let phrase = squash(g.phrase).trimmingCharacters(in: CharacterSet(charactersIn: "\"'.,;:!? "))
-            guard (1...12).contains(phrase.split(separator: " ").count),
+            guard (1...12).contains(words(phrase)),
                   let at = reply.range(of: phrase, options: [.caseInsensitive, .diacriticInsensitive])?.lowerBound,
                   !out.contains(where: { $0.gloss.phrase.caseInsensitiveCompare(phrase) == .orderedSame }),
                   let ask = question(g.ask), let hint = question(g.hint),
@@ -145,13 +144,9 @@ extension Gateway {
             HIS REPLY:
             \(reply)
             """
-        for _ in 0..<2 {
-            guard let data = try? await fill(Self.bridgeForm, tier: .live, system: Self.bridgeRules, text: text) else { return nil }
-            if let b = Grounding.bridge(data, reply: reply, passage: passage) {
-                return Turn(move: .bridge, say: reply, glosses: b.glosses, breaks: b.breaks)
-            }
+        return await twice(Self.bridgeForm, system: Self.bridgeRules, text: text) { data in
+            Grounding.bridge(data, reply: reply, passage: passage).map { Turn(move: .bridge, say: reply, glosses: $0.glosses, breaks: $0.breaks) }
         }
-        return nil
     }
 
     nonisolated static let turnForm = Form(name: "tutor_move", description: "The tutor's next move.", schema: Data("""
@@ -234,12 +229,9 @@ extension Gateway {
                world: String?, asked: [String] = [], wrong: String = "", idea: String = "", familiar: String = "") async -> Turn? {
         let text = Self.tutorText(move, concept: concept, question: question, passage: passage, said: said,
                                   missing: missing, world: world, asked: asked, wrong: wrong, familiar: familiar)
-        // A reply that fails the checks gets one more try: the model words a question differently each time.
-        for _ in 0..<2 {
-            guard let data = try? await fill(Self.turnForm, tier: .live, system: Self.tutorRules, text: text) else { return nil }
-            if let t = Grounding.turn(data, move: move, passage: passage, world: world, asked: asked, idea: idea) { return t }
+        return await twice(Self.turnForm, system: Self.tutorRules, text: text) {
+            Grounding.turn($0, move: move, passage: passage, world: world, asked: asked, idea: idea)
         }
-        return nil
     }
 
     nonisolated static func tutorText(_ move: Move, concept: String, question: String, passage: String, said: [String],
@@ -254,9 +246,9 @@ extension Gateway {
             \(passage)
 
             What he has written so far, oldest first:
-            \(said.filter { !$0.isEmpty }.map { "- \($0)" }.joined(separator: "\n"))
+            \(bullets(said.filter { !$0.isEmpty }))
 
-            What his writing most lacks: \(missing.isEmpty ? "the idea itself" : missing)\(wrong.isEmpty ? "" : "\nWHAT HE HOLDS that the passage contradicts: \(wrong)")\(familiar.isEmpty ? "" : "\nTHE CASE HE JUST ANSWERED, in a world he knows: \(familiar)")\(asked.isEmpty ? "" : "\n\nQUESTIONS ALREADY ASKED:\n" + asked.map { "- \($0)" }.joined(separator: "\n"))
+            What his writing most lacks: \(missing.isEmpty ? "the idea itself" : missing)\(wrong.isEmpty ? "" : "\nWHAT HE HOLDS that the passage contradicts: \(wrong)")\(familiar.isEmpty ? "" : "\nTHE CASE HE JUST ANSWERED, in a world he knows: \(familiar)")\(asked.isEmpty ? "" : "\n\nQUESTIONS ALREADY ASKED:\n" + Self.bullets(asked))
             """
     }
 }

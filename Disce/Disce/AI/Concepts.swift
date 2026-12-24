@@ -58,7 +58,7 @@ actor ConceptWriter {
     nonisolated static func file(_ folder: URL, book: String) -> URL { folder.appending(path: "\(book).json") }
 
     nonisolated static func load(_ folder: URL, book: String) -> [String: Saved] {
-        (try? Data(contentsOf: file(folder, book: book))).flatMap { try? JSONDecoder().decode([String: Saved].self, from: $0) } ?? [:]
+        JSONFile.load(file(folder, book: book)) ?? [:]
     }
 
     /// Every concept saved for a book, in reading order.
@@ -87,8 +87,7 @@ actor ConceptWriter {
             do { concepts = try await write(chunk, known: known) } catch { return error }
             var saved = Self.load(folder, book: book)
             saved[chunk.key] = Saved(concepts: concepts, model: await gateway.config.careful, retention: await gateway.config.retention)
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try? JSONEncoder().encode(saved).write(to: Self.file(folder, book: book), options: .atomic)
+            JSONFile.save(saved, to: Self.file(folder, book: book))
         }
         return nil
     }
@@ -154,9 +153,7 @@ nonisolated extension Grounding {
         let words = vocabulary(chunk.passages.map(\.text).joined(separator: "\n"))
         for c in filled.concepts.prefix(4) {
             let name = squash(c.name), question = squash(c.question)
-            let length = question.split(separator: " ").count
-            guard !name.isEmpty, name.split(separator: " ").count <= 8, question.hasSuffix("?"),
-                  question.filter({ $0 == "?" }).count == 1, (4...24).contains(length), clean(c.quote), c.quote.count <= 280,
+            guard !name.isEmpty, Self.words(name) <= 8, isOneQuestion(question), (4...24).contains(Self.words(question)), clean(c.quote), c.quote.count <= 280,
                   !echoes(question, c.quote), c.mechanism == false || doing(question) else { continue }
             for p in chunk.passages {
                 guard let r = locate(c.quote, in: p.text) else { continue }

@@ -226,14 +226,14 @@ private struct ShowMeSettings: View {
 
 /// Privacy: whether problem reports and flags go out.
 private struct PrivacySettings: View {
-    @AppStorage(Reports.consentKey) private var reports: String?
-    @AppStorage(Reports.flagsKey) private var flags: String?
+    @AppStorage(Reports.consentKey) private var reports: Reports.Consent?
+    @AppStorage(Reports.flagsKey) private var flags: Reports.Consent?
 
     var body: some View {
         Form {
             Section {
-                Toggle(isOn: Binding(get: { reports == "send" }, set: {
-                    reports = $0 ? "send" : "dont"
+                Toggle(isOn: Binding(get: { reports == .send }, set: {
+                    reports = $0 ? .send : .dont
                     if $0 { Reports.shared.flush() }
                 })) {
                     Text("Send problem reports")
@@ -244,8 +244,8 @@ private struct PrivacySettings: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section {
-                Toggle(isOn: Binding(get: { flags == "send" }, set: {
-                    flags = $0 ? "send" : "dont"
+                Toggle(isOn: Binding(get: { flags == .send }, set: {
+                    flags = $0 ? .send : .dont
                     if $0 { Reports.shared.flush() }
                 })) {
                     Text("Send what I flag in practice")

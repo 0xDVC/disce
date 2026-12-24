@@ -111,6 +111,9 @@ actor Gateway {
         // before labelling what he showed.
         let reply: String?
         let used: Spend
+        func content(_ pictures: [[String: Any]]) -> Any {
+            pictures.isEmpty ? words : pictures + [["type": "text", "text": words]]
+        }
         // Only Claude is asked to keep them: the other makers' models mostly do so unasked, on terms of their own.
         let keep = reused && (config.provider == .anthropic || model.hasPrefix("anthropic/"))
         // Work run ahead comes as he reads, often more than five minutes apart, so it's kept an hour from each use: twice
@@ -125,7 +128,7 @@ actor Gateway {
             }
             let head: [String: Any] = [
                 "model": model, "max_tokens": most, "system": rules,
-                "messages": [["role": "user", "content": images.isEmpty ? words as Any : (pictures + [["type": "text", "text": words]]) as Any]],
+                "messages": [["role": "user", "content": content(pictures)]],
             ]
             let body = try JSONSerialization.data(withJSONObject: head).dropLast()
                 + Data(#","output_config":{\#(effort.map { #""effort":"\#($0)","# } ?? "")"format":{"type":"json_schema","schema":"#.utf8) + form.schema + Data("}}}".utf8)
@@ -141,7 +144,7 @@ actor Gateway {
             var head: [String: Any] = [
                 "model": model, "max_tokens": most,
                 "messages": [["role": "system", "content": rules],
-                             ["role": "user", "content": images.isEmpty ? words as Any : (pictures + [["type": "text", "text": words]]) as Any]],
+                             ["role": "user", "content": content(pictures)]],
                 // Only endpoints that keep nothing, and only ones that hold the reply to the form.
                 "provider": ["zdr": true, "require_parameters": true],
                 // The reply says what the request cost, which Settings adds up.
@@ -170,6 +173,19 @@ actor Gateway {
         guard let filled = reply.flatMap(Self.object) else { throw Refusal.badReply }
         return filled
     }
+
+    /// Asks a live question of the model, once more when `keep` finds nothing in the reply that passes its checks: the
+    /// model words a thing differently each time. Nil when neither does, or a request fails.
+    func twice<T: Sendable>(_ form: Form, system: String, text: String, keep: (Data) -> T?) async -> T? {
+        for _ in 0..<2 {
+            guard let data = try? await fill(form, tier: .live, system: system, text: text) else { return nil }
+            if let kept = keep(data) { return kept }
+        }
+        return nil
+    }
+
+    /// A list as the model reads it, a line for each.
+    nonisolated static func bullets(_ items: [String]) -> String { items.map { "- \($0)" }.joined(separator: "\n") }
 
     /// Whether a tier's model answers under these rules, with one tiny form and no book text: nil when it does, or
     /// what went wrong, such as a model ID OpenRouter doesn't know or one with no zero-retention provider.

@@ -10,14 +10,16 @@ import SwiftUI
 /// words he flagged, his reason and how the question was made. See PRIVACY.md.
 final class Reports: NSObject, MXMetricManagerSubscriber {
     static let shared = Reports()
-    /// "send" or "dont"; unset until he answers the first-launch sheet.
+    /// His answer to whether reports may be sent, as it's saved: unset until he gives one.
+    nonisolated enum Consent: String { case send, dont }
+    /// Asked in a card in the library on first launch.
     static let consentKey = "ProblemReports"
-    static var sending: Bool { UserDefaults.standard.string(forKey: consentKey) == "send" }
+    static var sending: Bool { UserDefaults.standard.string(forKey: consentKey) == Consent.send.rawValue }
 
     /// The same for flags, asked at his first one: a yes to reports that hold no words is no yes to ones that do.
     static let flagsKey = "FlagReports"
     /// An invite says where reports go; without one they stay on the Mac.
-    static var invited: Bool { endpoint(feed: UserDefaults.standard.string(forKey: "UpdateFeed")) != nil }
+    static var invited: Bool { endpoint(feed: Updates.feed) != nil }
 
     /// One problem, as it leaves the Mac.
     nonisolated struct Problem: Codable, Equatable {
@@ -41,7 +43,7 @@ final class Reports: NSObject, MXMetricManagerSubscriber {
     nonisolated static let flagged = " flagged"
     /// Each kind goes on its own yes, and neither on the other's.
     nonisolated static func allowed(_ p: Problem, reports: String?, flags: String?) -> Bool {
-        (p.flag ? flags : reports) == "send"
+        (p.flag ? flags : reports) == Consent.send.rawValue
     }
     private static func allowed(_ p: Problem) -> Bool {
         let d = UserDefaults.standard
@@ -80,12 +82,17 @@ final class Reports: NSObject, MXMetricManagerSubscriber {
         MXMetricManager.shared.add(self)
     }
 
+    /// A problem met now, in this build on this Mac.
+    private static func problem(_ kind: String, _ detail: String) -> Problem {
+        func info(_ key: String) -> String { Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "?" }
+        return Problem(kind: kind, detail: detail, build: "\(info("CFBundleShortVersionString")) (\(info("CFBundleVersion")))",
+                       macOS: ProcessInfo.processInfo.operatingSystemVersionString, at: .now)
+    }
+
     /// Notes a problem, with the book's context when one is open. Dropped without his yes.
     func note(_ kind: String, _ detail: String, page: Int? = nil, in reader: ReaderModel? = nil) {
-        let info = Bundle.main.infoDictionary ?? [:]
-        var p = Problem(kind: kind, detail: detail,
-                        build: "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))",
-                        macOS: ProcessInfo.processInfo.operatingSystemVersionString, at: .now, page: page)
+        var p = Self.problem(kind, detail)
+        p.page = page
         guard Self.allowed(p), seen.insert("\(kind)|\(detail)").inserted else { return }
         if let reader {
             p.book = reader.pdf != nil ? "pdf" : "epub"
@@ -123,7 +130,7 @@ final class Reports: NSObject, MXMetricManagerSubscriber {
 
     /// Sends what's waiting, and keeps it when the server can't be reached or doesn't take it yet.
     func flush() {
-        guard !flushing, let url = Self.endpoint(feed: UserDefaults.standard.string(forKey: "UpdateFeed")) else { return }
+        guard !flushing, let url = Self.endpoint(feed: Updates.feed) else { return }
         let all = Self.batch(load().filter(Self.allowed))
         guard !all.isEmpty else { return }
         flushing = true
@@ -180,10 +187,9 @@ final class Reports: NSObject, MXMetricManagerSubscriber {
         guard !found.isEmpty else { return }
         Task { @MainActor in
             for (kind, detail, stack) in found where Self.sending {
-                let info = Bundle.main.infoDictionary ?? [:]
-                file(Problem(kind: kind, detail: detail,
-                             build: "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))",
-                             macOS: ProcessInfo.processInfo.operatingSystemVersionString, at: .now, stack: stack))
+                var p = Self.problem(kind, detail)
+                p.stack = stack
+                file(p)
             }
         }
     }

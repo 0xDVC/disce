@@ -88,7 +88,7 @@ private struct BookQueue: View {
     private var ideas: [Idea] {
         let figures = Dictionary(saved.values.flatMap(\.figures).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let failed = saved.values.reduce(into: Set<String>()) { $0.formUnion($1.failed.keys) }
-        let writing: String? = if case .writing(_, let id)? = now?.work { id } else { nil }
+        let writing = now?.writing
         var seen = Set<String>()
         return saved.values.flatMap(\.picks).filter { seen.insert($0.id).inserted }
             .inReadingOrder()
@@ -145,7 +145,7 @@ private struct BookQueue: View {
         } else if let now, !open {
             working("Writing", since: now.since)
         } else if !ideas.isEmpty {
-            Text("\(ideas.filter { $0.state == .ready }.count) of \(ideas.count) ready").monospacedDigit().foregroundStyle(.secondary)
+            Text("\(ideas.count { $0.state == .ready }) of \(ideas.count) ready").monospacedDigit().foregroundStyle(.secondary)
         }
     }
 

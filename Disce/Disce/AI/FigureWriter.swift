@@ -146,7 +146,7 @@ actor FigureWriter {
     nonisolated static func file(_ folder: URL, book: String) -> URL { folder.appending(path: "\(book).json") }
 
     nonisolated static func load(_ folder: URL, book: String) -> [String: Saved] {
-        (try? Data(contentsOf: file(folder, book: book))).flatMap { try? JSONDecoder().decode([String: Saved].self, from: $0) } ?? [:]
+        JSONFile.load(file(folder, book: book)) ?? [:]
     }
 
     /// Every figure written for a book, in reading order.
@@ -245,12 +245,12 @@ actor FigureWriter {
                 ?? chunks.first else { return await say(.failed(nil), r) }
         let key = Self.key(spot, picture: picture?.ref, idea: idea)
         let captioned = spot.length > 0
-        if !captioned, let end = Self.end(of: chunk, before: (spot.spine, spot.offset)) { await expect(end, as: key, r.book) }
+        if !captioned, let end = Self.end(of: chunk, before: spot.position) { await expect(end, as: key, r.book) }
         let before = Self.load(folder, book: r.book)[key]
         // Asked for twice, it is drawn, and paid for, once.
         if let done = before?.figures.first { return await say(.ready(id: done.id), r) }
-        var pick = before?.picks.first
-        if pick == nil {
+        let pick: Pick
+        if let planned = before?.picks.first { pick = planned } else {
             guard wanted(r) else { return }
             await doing(r.book, .planning(sections: 1))
             let his = picture == nil ? "THE LEARNER'S WORDS:\n\(spot.text.prefix(3_000))"
@@ -265,12 +265,11 @@ actor FigureWriter {
             guard let p = plan.picks.first else { return await say(plan.dropped.isEmpty ? .nothing(plan.why) : .failed(nil), r) }
             pick = Pick(mechanism: p.mechanism, shape: p.shape, changes: p.changes, opens: captioned ? spot.text : p.opens, spine: spot.spine,
                         offset: spot.offset, length: spot.length,
-                        after: captioned ? spot : Self.end(of: chunk, before: (spot.spine, spot.offset)), asked: true, picture: picture?.ref, idea: idea)
+                        after: captioned ? spot : Self.end(of: chunk, before: spot.position), asked: true, picture: picture?.ref, idea: idea)
             var saved = Self.load(folder, book: r.book)
-            saved[key] = Saved(picks: [pick!], why: plan.why, model: await gateway.config.quick, retention: await gateway.config.retention)
+            saved[key] = Saved(picks: [pick], why: plan.why, model: await gateway.config.quick, retention: await gateway.config.retention)
             store(saved, book: r.book)
         }
-        guard let pick else { return }
         await write(pick, under: key, in: chunk, r, picture: picture?.png)
     }
 
@@ -289,18 +288,32 @@ actor FigureWriter {
         await doing(r.book, .writing(mechanism: pick.mechanism, id: pick.id))
         guard let (figure, problems) = await attempt(r, { try await self.write(pick, in: chunk, level: r.level, for: r.reader, asked: true, live: true, picture: picture) })
         else { return await say(.failed(refusal), r) }
-        var saved = Self.load(folder, book: r.book)
+        await keep(figure, problems, of: pick, under: key, r.book)
+        guard figure != nil else { return await say(.failed(nil), r) }
+        await say(.ready(id: pick.id), r)
+    }
+
+    /// Saves what came of a pick under its plan's key: its figure, whose mark then appears, or what the check found.
+    /// Returns the book's plans as they are now.
+    @discardableResult
+    private func keep(_ figure: ShowMe?, _ problems: [String], of pick: Pick, under key: String, _ book: String) async -> [String: Saved] {
+        var saved = Self.load(folder, book: book)
         if let figure {
             saved[key]?.figures.append(figure)
             saved[key]?.failed[pick.id] = nil
         } else {
             saved[key]?.failed[pick.id] = problems
+            // How many problems, not what they say: the check quotes the figure, which quotes the book.
             await MainActor.run { Reports.shared.note("figure failed its check", "\(problems.count) problems") }
         }
-        store(saved, book: r.book)
-        guard figure != nil else { return await say(.failed(nil), r) }
-        await MainActor.run { NotificationCenter.default.post(name: .disceFigures, object: r.book) }
-        await say(.ready(id: pick.id), r)
+        store(saved, book: book)
+        if figure != nil { await announce(book) }
+        return saved
+    }
+
+    /// Tells the book's window that its figures have changed.
+    private func announce(_ book: String) async {
+        await MainActor.run { NotificationCenter.default.post(name: .disceFigures, object: book) }
     }
 
     /// Tells the reader's foot what came of what he asked for, while its window is open.
@@ -315,14 +328,11 @@ actor FigureWriter {
         let plans = chunks.flatMap { c in (Self.earlier(c, in: saved) + [c.key]).compactMap { saved[$0] } }
         let figures = plans.flatMap(\.figures).filter { f in chunks.contains { $0.holds(f) } }
         if let first = figures.min(by: { $0.position < $1.position }) { return await say(.ready(id: first.id), r) }
-        if stopped != nil || plans.isEmpty || plans.contains(where: { !$0.picks.isEmpty || $0.dropped?.isEmpty == false }) {
+        if stop != nil || plans.isEmpty || plans.contains(where: { !$0.picks.isEmpty || $0.dropped?.isEmpty == false }) {
             return await say(.failed(refusal), r)
         }
         await say(.nothing(plans.first?.why ?? ""), r)
     }
-
-    /// Why the provider refused, in a few words, when that's what stopped a request.
-    private var refusal: String? { stopped == nil ? nil : brief }
 
     /// Says what is being asked for now, or nothing.
     private func doing(_ book: String, _ work: ShowMeStatus.Work?) async {
@@ -373,7 +383,7 @@ actor FigureWriter {
         }
         if moved {
             store(saved, book: r.book)
-            await MainActor.run { NotificationCenter.default.post(name: .disceFigures, object: r.book) }
+            await announce(r.book)
         }
         let todo = chunks.filter { saved[$0.key] == nil && Self.earlier($0, in: saved).isEmpty }
         for start in stride(from: 0, to: todo.count, by: Self.planning) {
@@ -409,19 +419,11 @@ actor FigureWriter {
                         guard asked[r.book]?.isEmpty != false else { latest[r.book] = r; return }
                     }
                     await doing(r.book, .writing(mechanism: pick.mechanism, id: pick.id))
-                    guard let written = await attempt(r, { try await self.write(pick, in: chunk, level: r.level, for: r.reader, asked: r.asked != nil, live: r.asked != nil) }) else {
+                    guard let (figure, problems) = await attempt(r, { try await self.write(pick, in: chunk, level: r.level, for: r.reader, asked: r.asked != nil, live: r.asked != nil) }) else {
                         // Refused or failed, so nothing is being written now.
                         return await expect([], in: saved, r)
                     }
-                    let (figure, problems) = written
-                    saved = Self.load(folder, book: r.book)
-                    if let figure { saved[key]?.figures.append(figure) } else {
-                        saved[key]?.failed[pick.id] = problems
-                        // How many problems, not what they say: the check quotes the figure, which quotes the book.
-                        await MainActor.run { Reports.shared.note("figure failed its check", "\(problems.count) problems") }
-                    }
-                    store(saved, book: r.book)
-                    if figure != nil { await MainActor.run { NotificationCenter.default.post(name: .disceFigures, object: r.book) } }
+                    saved = await keep(figure, problems, of: pick, under: key, r.book)
                     await expect(chunks, in: saved, r)
                 }
             }
@@ -441,20 +443,20 @@ actor FigureWriter {
         return await attempt(r) { try await self.plan(chunk, for: r.reader) }
     }
 
-    /// Why the last request was refused, until one goes through. A window closing isn't a refusal.
-    private(set) var stopped: String?
-    private var brief: String?
+    /// What refused the last request, until one goes through. A window closing isn't a refusal.
+    private var stop: ShowMeStatus.Stop?
+    /// Why, in a few words.
+    private var refusal: String? { stop?.brief }
 
     private func attempt<T: Sendable>(_ r: Request, _ request: () async throws -> T) async -> T? {
         do {
             let result = try await patiently(r, request)
-            if stopped != nil { stopped = nil; await MainActor.run { ShowMeStatus.shared.stop = nil } }
+            if stop != nil { stop = nil; await MainActor.run { ShowMeStatus.shared.stop = nil } }
             return result
         } catch {
             guard !r.reader.isClosed, !(error is CancellationError) else { return nil }
             let stop = ShowMeStatus.Stop(book: r.book, why: Gateway.reason(error), brief: Gateway.brief(error), at: .now, passing: error is URLError)
-            stopped = stop.why
-            brief = stop.brief
+            self.stop = stop
             await MainActor.run { ShowMeStatus.shared.stop = stop }
             return nil
         }
@@ -475,8 +477,7 @@ actor FigureWriter {
     }
 
     private func store(_ saved: [String: Saved], book: String) {
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(saved).write(to: Self.file(folder, book: book), options: .atomic)
+        JSONFile.save(saved, to: Self.file(folder, book: book))
         Task { @MainActor in ShowMeStatus.shared.saves += 1 }
     }
 
@@ -500,9 +501,13 @@ actor FigureWriter {
         let text = Self.brief(p, in: chunk, level: level) + (picture == nil ? "" : "\n\n" + Gateway.pictureRules)
         let images = picture.map { [$0] } ?? []
         struct Filled: Decodable { let title: String; let quote: String; let script: String }
-        var data = try await gateway.fill(Gateway.figureForm, tier: live ? .live : .ahead, system: FigureKit.writeRules, text: text, tokens: Self.tokens, effort: live ? "medium" : nil, reused: true, images: images,
-                                          cancelled: { reader.isClosed })
-        guard var f = try? JSONDecoder().decode(Filled.self, from: data) else { return (nil, ["The reply wasn't a figure."]) }
+        func ask(own: String = "") async throws -> Filled? {
+            let data = try await gateway.fill(Gateway.figureForm, tier: live ? .live : .ahead, system: FigureKit.writeRules, text: text, own: own,
+                                              tokens: Self.tokens, effort: live ? "medium" : nil, reused: true, images: images,
+                                              cancelled: { reader.isClosed })
+            return try? JSONDecoder().decode(Filled.self, from: data)
+        }
+        guard var f = try await ask() else { return (nil, ["The reply wasn't a figure."]) }
         var problems = await FigureCheck.problems(f.script)
         if !problems.isEmpty {
             // The window closed while the figure was being written: no rewrite, and the figure is left to try again,
@@ -518,13 +523,11 @@ actor FigureWriter {
 
                 Disce's check found:
 
-                \(problems.map { "- \($0)" }.joined(separator: "\n"))
+                \(Gateway.bullets(problems))
 
                 Write the figure again with each of these fixed, keeping what works.
                 """
-            data = try await gateway.fill(Gateway.figureForm, tier: live ? .live : .ahead, system: FigureKit.writeRules, text: text, own: fix, tokens: Self.tokens, effort: live ? "medium" : nil, reused: true, images: images,
-                                          cancelled: { reader.isClosed })
-            guard let again = try? JSONDecoder().decode(Filled.self, from: data) else { return (nil, problems) }
+            guard let again = try await ask(own: fix) else { return (nil, problems) }
             f = again
             problems = await FigureCheck.problems(f.script)
         }
@@ -643,8 +646,8 @@ actor FigureWriter {
 
     /// The section's last sentence, where a mark goes when the model's own end isn't found; or the last one before a
     /// place, for a figure with no caption to go after.
-    nonisolated static func end(of chunk: Chunk, before place: (spine: Int, offset: Int)? = nil) -> ShowMe.Spot? {
-        guard let p = place == nil ? chunk.passages.last : chunk.passages.last(where: { ($0.spine, $0.start) < place! }) else { return nil }
+    nonisolated static func end(of chunk: Chunk, before place: Position? = nil) -> ShowMe.Spot? {
+        guard let p = chunk.passages.last(where: { p in place.map { Position(spine: p.spine, offset: p.start) < $0 } ?? true }) else { return nil }
         var text = p.text as NSString
         if let place, place.spine == p.spine { text = text.substring(to: min(text.length, place.offset - p.start)) as NSString }
         var last: NSRange?

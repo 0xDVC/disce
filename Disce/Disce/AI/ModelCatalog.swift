@@ -16,8 +16,8 @@ final class ModelCatalog {
         let output: Double
         let added: Date
         /// Whether its quick replies ask it to think briefly: set when it thinks at length unless told otherwise and an
-        /// endpoint Disce can reach takes the request. Left alone, Gemini 4 Neon thinks through most of a grade's 1,024
-        /// tokens and the grade is cut off. Claude decides for itself, so it keeps the setting the tutor was measured at.
+        /// endpoint Disce can reach takes the request. Left alone, Gemini 4 Neon thinks
+        /// through most of the tokens a grade may take and the grade is cut off. Claude decides for itself, so it keeps the setting the tutor was measured at.
         let thinkBriefly: Bool
     }
 
@@ -92,7 +92,7 @@ final class ModelCatalog {
         let makers = Dictionary(named.filter { $0.name.count == 2 }.map { (prefix($0.id), $0.name[0]) }) { first, _ in first }
         return named.map { m in
             let cost = cheapest[m.id]!
-            return Model(id: m.id, name: m.name.last!, maker: m.name.count == 2 ? m.name[0] : makers[prefix(m.id)] ?? prefix(m.id).capitalized,
+            return Model(id: m.id, name: m.name.last ?? m.id, maker: m.name.count == 2 ? m.name[0] : makers[prefix(m.id)] ?? prefix(m.id).capitalized,
                          input: cost.input, output: cost.output, added: Date(timeIntervalSince1970: m.created), thinkBriefly: m.brief)
         }
         .sorted { $0.maker != $1.maker ? $0.maker.localizedStandardCompare($1.maker) == .orderedAscending : $0.added > $1.added }

@@ -82,7 +82,7 @@ nonisolated enum Deck {
             case .disagree: prompt = "Make the case against it, then the case for it."
             }
             var card = Card(id: h.id.uuidString, book: book, source: .highlight(h.meaning), context: chapter(h), cue: cue,
-                            prompt: prompt, answer: words, lead: nil, note: note.isEmpty ? nil : note, spine: h.spine, offset: h.start)
+                            prompt: prompt, answer: words, lead: nil, note: note.nonEmpty, spine: h.spine, offset: h.start)
             // The canned requests, such as Explain It, say nothing of what he was unsure of.
             let turns = (talks[h.id] ?? []).filter { !$0.failed }
             card.his = (turns.filter { [.question, .check].contains($0.depth) }.map { "\($0.depth == .check ? "Said" : "Asked"): \(squash($0.question).prefix(300))" }

@@ -96,9 +96,9 @@ nonisolated extension Grounding {
     static func ask(_ data: Data, depth: Depth, passages: [(text: String, at: Passage, earlier: Bool)]) -> (answer: String, cites: [Cite], beyond: String, check: Bool, show: String?)? {
         struct Filled: Decodable { let check: Bool?; let answer: String; let quotes: [String]; let beyond: String; let show: String? }
         guard let f = try? JSONDecoder().decode(Filled.self, from: data) else { return nil }
-        let answer = f.answer.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let answer = squash(f.answer)
         let most = switch depth { case .hint: 40; case .explain, .deeper: 140; default: 110 }
-        guard (3...most).contains(answer.split(separator: " ").count) else { return nil }
+        guard (3...most).contains(words(answer)) else { return nil }
         var cites: [Cite] = []
         for q in f.quotes.prefix(3) {
             guard let p = passages.first(where: { quoted(q, in: $0.text) }) else { continue }
@@ -111,7 +111,7 @@ nonisolated extension Grounding {
         guard !cites.isEmpty else { return nil }
         let beyond = tidy(f.beyond)
         let room = depth == .deeper ? 130 : 70
-        return (answer, cites, beyond.split(separator: " ").count <= room ? beyond : "", depth == .question && f.check == true,
+        return (answer, cites, words(beyond) <= room ? beyond : "", depth == .question && f.check == true,
                 // A hint leaves the seeing to him, so it never offers to show what it points at.
                 depth == .hint ? nil : showable(f.show ?? ""))
     }

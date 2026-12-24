@@ -186,10 +186,8 @@ nonisolated struct EPUBBook: Sendable {
                         searchFrom = found.upperBound
                         pos = src.utf8.distance(from: src.startIndex, to: found.lowerBound)
                     }
-                    var e = ContentsEntry(id: entries.count, depth: r.depth + h.level, number: nil, title: h.text, spine: s,
-                                          target: .text(h.text), page: page(s, pos ?? 0))
-                    e.detected = true
-                    entries.append(e)
+                    entries.append(ContentsEntry(id: entries.count, depth: r.depth + h.level, number: nil, title: h.text, spine: s,
+                                                 target: .text(h.text), page: page(s, pos ?? 0), detected: true))
                 }
             }
         }

@@ -95,7 +95,7 @@ nonisolated enum PDFFigures {
             }
             captions.append((!m.1.uppercased().hasPrefix("TABLE"), block))
         }
-        let captionAreas = captions.map { $0.lines.map(\.r).reduce(CGRect.null) { $0.union($1) } }
+        let captionAreas = captions.map { $0.lines.map(\.r).united }
 
         // Running text: paragraphs of two or more lines, at least half of them full; a lone line as wide as the
         // text ("…as follows:"); four or more lines of text's size set close from the text's margin (code, a list).
@@ -124,22 +124,25 @@ nonisolated enum PDFFigures {
         for p in pixels { counts[Int(p)] += 1 }
         let paper = counts.indices.max { counts[$0] < counts[$1] }!
         var ink = pixels.map { abs(Int($0) - paper) > 20 }
+        /// The rows and columns of pixels an area covers.
+        func rows(_ r: CGRect) -> Range<Int> { max(0, Int(r.minY))..<min(h, Int(r.maxY.rounded(.up))) }
+        func columns(_ r: CGRect) -> Range<Int> { max(0, Int(r.minX))..<min(w, Int(r.maxX.rounded(.up))) }
         // What is drawn other than words: lines, shapes, pictures.
         var shapes = ink
         for l in lines {
             let e = l.r.insetBy(dx: -1.5, dy: -1.5)
-            for y in max(0, Int(e.minY))..<min(h, Int(e.maxY.rounded(.up))) {
-                for x in max(0, Int(e.minX))..<min(w, Int(e.maxX.rounded(.up))) { shapes[y * w + x] = false }
+            for y in rows(e) {
+                for x in columns(e) { shapes[y * w + x] = false }
             }
         }
         /// Whether lines stand on bare paper, with nothing drawn close around them but their words: text, not the
         /// labels of a figure or the words on a screenshot.
         func bare(_ b: [Line]) -> Bool {
             let words = b.map { $0.r.insetBy(dx: -1.5, dy: -1.5) }
-            let e = words.reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -6, dy: -4)
+            let e = words.united.insetBy(dx: -6, dy: -4)
             var n = 0
-            for y in max(0, Int(e.minY))..<min(h, Int(e.maxY.rounded(.up))) {
-                for x in max(0, Int(e.minX))..<min(w, Int(e.maxX.rounded(.up))) where ink[y * w + x] {
+            for y in rows(e) {
+                for x in columns(e) where ink[y * w + x] {
                     if !words.contains(where: { $0.contains(CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(y) + 0.5)) }) { n += 1 }
                 }
             }
@@ -155,13 +158,13 @@ nonisolated enum PDFFigures {
         }
         let heads = lines.filter { $0.r.midY < box.height * 0.08 || $0.r.midY > box.height * 0.92 }.map(\.r)
         let body = prose.joined().map(\.r) + heads
-        let textAreas = prose.map { $0.map(\.r).reduce(CGRect.null) { $0.union($1) } }
+        let textAreas = prose.map { $0.map(\.r).united }
 
         // Taken out of what is drawn: the running text and the captions.
         for r in body + captionAreas {
             let e = r.insetBy(dx: -1.5, dy: -1.5)
-            for y in max(0, Int(e.minY))..<min(h, Int(e.maxY.rounded(.up))) {
-                for x in max(0, Int(e.minX))..<min(w, Int(e.maxX.rounded(.up))) { ink[y * w + x] = false }
+            for y in rows(e) {
+                for x in columns(e) { ink[y * w + x] = false }
             }
         }
 
@@ -319,6 +322,11 @@ nonisolated enum PDFFigures {
         let s = v.sorted()
         return s[min(s.count - 1, Int(Double(s.count - 1) * p))]
     }
+}
+
+private nonisolated extension Sequence<CGRect> {
+    /// The smallest area holding them all: null when there are none.
+    var united: CGRect { reduce(.null) { $0.union($1) } }
 }
 
 /// A walk through a page's drawing for its pictures (`PDFFigures.pictures`), following how each is placed.

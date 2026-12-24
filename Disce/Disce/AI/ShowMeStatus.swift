@@ -35,6 +35,9 @@ extension Notification.Name {
     struct Now: Equatable {
         let work: Work
         let since: Date
+
+        /// The figure being written, by its id.
+        nonisolated var writing: String? { if case .writing(_, let id) = work { id } else { nil } }
     }
     var now: [String: Now] = [:]
 
@@ -61,10 +64,10 @@ extension Notification.Name {
     /// About how many seconds until a figure still to come is ready: its own and those before it, less what the one
     /// being written has had. Nil when nobody is making it.
     nonisolated static func wait(for id: String, in coming: [Coming], now: Now?, at date: Date) -> TimeInterval? {
-        let writing: String? = if case .writing(_, let id)? = now?.work { id } else { nil }
+        let writing = now?.writing
         let queue = coming.filter { $0.id == writing } + coming.filter { $0.id != writing }
         guard let i = queue.firstIndex(where: { $0.id == id }) else { return nil }
-        let had = queue[0].id == writing ? min(date.timeIntervalSince(now!.since), queue[0].seconds) : 0
+        let had = now.map { queue[0].id == writing ? min(date.timeIntervalSince($0.since), queue[0].seconds) : 0 } ?? 0
         return queue[...i].reduce(0) { $0 + $1.seconds } - had
     }
 
@@ -91,7 +94,7 @@ extension Notification.Name {
     private var ledger: URL { FigureWriter.shared.folder.appending(path: "spent.json") }
 
     private init() {
-        spent = (try? Data(contentsOf: ledger)).flatMap { try? JSONDecoder().decode([String: Spent].self, from: $0) } ?? [:]
+        spent = JSONFile.load(ledger) ?? [:]
     }
 
     func add(book: String, tokens: Int, cost: Double?) {
@@ -100,7 +103,6 @@ extension Notification.Name {
         s.tokens += tokens
         if let cost { s.cost += cost; s.priced += 1 }
         spent[book] = s
-        try? FileManager.default.createDirectory(at: ledger.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? JSONEncoder().encode(spent).write(to: ledger, options: .atomic)
+        JSONFile.save(spent, to: ledger)
     }
 }

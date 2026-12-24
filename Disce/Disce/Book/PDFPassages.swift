@@ -76,7 +76,7 @@ nonisolated func headingOffset(_ titles: [String], in text: String, after skip: 
 nonisolated func printedPageLabels(_ pdf: PDFDocument) -> [String?] {
     let n = pdf.pageCount
     // Some PDFs label every page with an empty string, which numbers nothing.
-    let own = (0..<n).map { pdf.page(at: $0)?.label.flatMap { $0.isEmpty ? nil : $0 } }
+    let own = (0..<n).map { pdf.page(at: $0)?.label?.nonEmpty }
     guard own.indices.allSatisfy({ own[$0] == nil || own[$0] == String($0 + 1) }) else { return own }
     // Reading 40 pages spread through the book is enough to see the offset, and costs a fraction of reading them all.
     var edges: [Int: String] = [:]

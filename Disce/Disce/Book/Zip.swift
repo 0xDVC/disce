@@ -5,7 +5,6 @@ import Compression
 /// "stored" and "deflate" entries, so that is all this supports (no ZIP64, no encryption).
 nonisolated struct ZipArchive: Sendable {
     struct Entry: Sendable {
-        let path: String
         let method: UInt16
         let flags: UInt16
         let compressedSize: Int
@@ -48,7 +47,7 @@ nonisolated struct ZipArchive: Sendable {
             let nameLength = u16(at + 28), extraLength = u16(at + 30), commentLength = u16(at + 32)
             guard at + 46 + nameLength <= bytes.count else { throw Failure.corrupt("entry name") }
             let name = String(decoding: bytes[(at + 46)..<(at + 46 + nameLength)], as: UTF8.self)
-            entries[name] = Entry(path: name, method: UInt16(u16(at + 10)), flags: UInt16(u16(at + 8)),
+            entries[name] = Entry(method: UInt16(u16(at + 10)), flags: UInt16(u16(at + 8)),
                                   compressedSize: u32(at + 20), size: u32(at + 24), localOffset: u32(at + 42))
             at += 46 + nameLength + extraLength + commentLength
         }

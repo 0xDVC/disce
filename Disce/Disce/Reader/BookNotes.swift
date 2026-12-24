@@ -22,12 +22,11 @@ nonisolated struct BookNotes: Sendable {
 
     /// Nil when nothing of the kind has been saved, or its file can't be read.
     func load<Value: Decodable>(_ kind: Kind) -> Value? {
-        (try? Data(contentsOf: file(kind))).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
+        JSONFile.load(file(kind))
     }
 
     func save(_ value: some Encodable, _ kind: Kind) {
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(value) { try? data.write(to: file(kind), options: .atomic) }
+        JSONFile.save(value, to: file(kind))
     }
 
     private func file(_ kind: Kind) -> URL { folder.appending(path: "\(book).\(kind.rawValue)") }

@@ -34,7 +34,8 @@ final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStandard
         !(Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String ?? "").isEmpty
     }
 
-    private static var feed: String? { UserDefaults.standard.string(forKey: feedKey) }
+    /// The feed his invite gave, kept once the server knew it.
+    static var feed: String? { UserDefaults.standard.string(forKey: feedKey) }
     var hasFeed: Bool { Self.feed != nil }
 
     private func start() {

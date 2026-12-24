@@ -12,14 +12,30 @@ nonisolated enum Grounding {
                        ("\u{2013}", "-"), ("\u{2014}", "-"), ("\u{00AD}", ""), ("\u{00A0}", " ")] {
             t = t.replacingOccurrences(of: a, with: b)
         }
-        return t.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return squash(t)
+    }
+
+    /// A quote as it is looked for: normalised, without the marks round it.
+    private static func bare(_ quote: String) -> String {
+        normalize(quote).trimmingCharacters(in: CharacterSet(charactersIn: "\"'.,;: "))
+    }
+
+    /// How many words `s` has.
+    static func words(_ s: String) -> Int { s.split(separator: " ").count }
+
+    /// Ends on a question mark, and has no other.
+    static func isOneQuestion(_ s: String) -> Bool { s.hasSuffix("?") && s.count { $0 == "?" } == 1 }
+
+    /// Joins two asks: \u{201C}what passes, and what does it do?\u{201D} is two questions.
+    static func joinsAsks(_ s: String) -> Bool {
+        s.firstMatch(of: /(?i)\band (what|how|why|which|where|who|when|does|do|is|are)\b/) != nil
     }
 
     /// Whether `quote` really is in `passage`, word for word. Spaces don't count, as in `locate`: a PDF's text can run
     /// words together (\u{201C}theright\u{201D}) that the model, copying the sentence, rightly writes apart.
     static func quoted(_ quote: String, in passage: String) -> Bool {
-        let q = normalize(quote).trimmingCharacters(in: CharacterSet(charactersIn: "\"'.,;: "))
-        return q.split(separator: " ").count >= fewestWords && normalize(passage).contains(q) || locate(quote, in: passage) != nil
+        let q = bare(quote)
+        return words(q) >= fewestWords && normalize(passage).contains(q) || locate(quote, in: passage) != nil
     }
 
     /// The model's filled-in form, accepted only when it decodes into the fixed form and its quote is in the passage.
@@ -41,10 +57,10 @@ nonisolated extension Grounding {
         func letters(_ s: String) -> String {
             normalize(s.decomposedStringWithCompatibilityMapping).filter { !$0.isWhitespace && $0 != "-" && $0 != "\u{00AD}" }
         }
-        let trimmed = normalize(quote).trimmingCharacters(in: CharacterSet(charactersIn: "\"'.,;: "))
+        let trimmed = bare(quote)
         let q = letters(trimmed)
         // A model copying a PDF's run-together line can send several words as one, so a long enough run counts too.
-        guard trimmed.split(separator: " ").count >= fewestWords || q.count >= 20 else { return nil }
+        guard words(trimmed) >= fewestWords || q.count >= 20 else { return nil }
         // The text's letters, remembering where each came from.
         var flat = ""
         var from: [Int] = []

@@ -61,7 +61,7 @@ nonisolated struct Spend: Codable, Equatable, Sendable {
 
     init(at file: URL) {
         self.file = file
-        rows = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Row].self, from: $0) } ?? []
+        rows = JSONFile.load(file) ?? []
     }
 
     func add(_ spend: Spend, form: String, model: String, at time: Date = .now) {
@@ -71,7 +71,7 @@ nonisolated struct Spend: Codable, Equatable, Sendable {
         } else {
             rows.append(Row(day: day, form: form, model: model, spend: spend))
         }
-        try? JSONEncoder().encode(rows).write(to: file, options: .atomic)
+        JSONFile.save(rows, to: file)
     }
 
     /// The last `days` days added up under `name`, dearest first; every day when `days` is nil.

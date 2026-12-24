@@ -9,7 +9,7 @@ nonisolated extension Grounding {
                         whatIf: Bool = false) -> String? {
         struct Filled: Decodable { let say: String }
         guard let f = try? JSONDecoder().decode(Filled.self, from: data) else { return nil }
-        let say = f.say.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let say = squash(f.say)
         guard asks(say, most: whatIf ? 60 : 45, naming: [concept] + among, from: [passage]),
               !whatIf || (say.firstMatch(of: /(?i)\bwould\b/) != nil && say.firstMatch(of: /(?i)\b(if|had|without|instead)\b/) != nil),
               !before.contains(say)
@@ -25,7 +25,7 @@ nonisolated extension Grounding {
         // "Which, and why?" asks one thing and its reason. And a highlight's question needs the highlight's own terms, so
         // only a longer run of its words than a concept's question may have is handing it over.
         let one = q.replacing(/(?i),? and why\b[^?]*\?$/, with: "?")
-        guard one.hasSuffix("?"), one.filter({ $0 == "?" }).count == 1, (6...45).contains(q.split(separator: " ").count),
+        guard isOneQuestion(one), (6...45).contains(words(q)),
               one.firstMatch(of: /(?i)\band (what|how|which|where|who|when|does|do|is|are)\b/) == nil,
               !echoes(q, passage, run: 7), !before.contains(q),
               q.firstMatch(of: /(?i)\b(the|this) (passage|book|author|text|figure|highlight)\b|\bfigure \d/) == nil else { return nil }
@@ -39,7 +39,7 @@ nonisolated extension Grounding {
         guard let f = try? JSONDecoder().decode(Filled.self, from: data), f.first != f.second,
               ideas.indices.contains(f.first - 1), ideas.indices.contains(f.second - 1) else { return nil }
         let pair = [ideas[f.first - 1], ideas[f.second - 1]]
-        let say = f.say.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let say = squash(f.say)
         guard asks(say, most: 45, naming: pair.compactMap(\.concept), from: pair.map(\.answer)) else { return nil }
         return Connection(ideas: pair, question: say)
     }
@@ -47,8 +47,7 @@ nonisolated extension Grounding {
     /// A case's question: one question of 10 to `most` words asking one thing, that names none of the ideas and
     /// repeats no run of the book's words.
     static func asks(_ say: String, most: Int, naming names: [String], from passages: [String]) -> Bool {
-        say.hasSuffix("?") && say.filter({ $0 == "?" }).count == 1 && (10...most).contains(say.split(separator: " ").count)
-            && say.firstMatch(of: /(?i)\band (what|how|why|which|where|who|when|does|do|is|are)\b/) == nil
+        isOneQuestion(say) && (10...most).contains(words(say)) && !joinsAsks(say)
             && !names.contains(where: { Gloss.has(say, $0) || Gloss.has(say, $0 + "s") })
             && !passages.contains(where: { echoes(say, $0) })
     }
@@ -122,8 +121,8 @@ extension Gateway {
     /// one thing been different.
     func newCase(concept: String, passage: String, world: String, before: [String], among: [String] = [],
                  whatIf: WhatIf? = nil, flaw: Bool = false, his: String = "") async -> String? {
-        let had = before.isEmpty ? "" : "\n\nCases he has had already; write a different one:\n" + before.map { "- \($0)" }.joined(separator: "\n")
-        let others = among.isEmpty ? "" : "\n\nOTHER IDEAS he has learned:\n" + among.map { "- \($0)" }.joined(separator: "\n")
+        let had = before.isEmpty ? "" : "\n\nCases he has had already; write a different one:\n" + Self.bullets(before)
+        let others = among.isEmpty ? "" : "\n\nOTHER IDEAS he has learned:\n" + Self.bullets(among)
         let text = """
             World: \(world)
             Concept: \(concept)
@@ -134,14 +133,9 @@ extension Gateway {
         let rules = Self.caseRules + (among.isEmpty ? "" : "\n" + Self.mixedRules) + (whatIf.map { "\n" + Self.whatIfRules($0) } ?? "")
             + (flaw ? "\n" + Self.flawRules : "")
             + (his.isEmpty ? "" : "\n" + Self.hisRules)
-        for _ in 0..<2 {
-            guard let data = try? await fill(Self.turnForm, tier: .live, system: rules, text: text) else { return nil }
-            if let q = Grounding.newCase(data, concept: concept, passage: passage, before: before, among: among,
-                                         whatIf: whatIf != nil) {
-                return q
-            }
+        return await twice(Self.turnForm, system: rules, text: text) {
+            Grounding.newCase($0, concept: concept, passage: passage, before: before, among: among, whatIf: whatIf != nil)
         }
-        return nil
     }
 
     nonisolated static let openingForm = Form(name: "opening_question", description: "The question that opens practice on a passage.",
@@ -218,7 +212,7 @@ extension Gateway {
             WHY HE MARKED IT: \(why)
 
             PASSAGE:
-            \(card.passage.prefix(6_000))\(card.his.isEmpty ? "" : "\n\nHIS OWN WORDS, oldest first:\n" + card.his)\(before.isEmpty ? "" : "\n\nQUESTIONS HE HAS HAD already; write a different one:\n" + before.map { "- \($0)" }.joined(separator: "\n"))
+            \(card.passage.prefix(6_000))\(card.his.isEmpty ? "" : "\n\nHIS OWN WORDS, oldest first:\n" + card.his)\(before.isEmpty ? "" : "\n\nQUESTIONS HE HAS HAD already; write a different one:\n" + Self.bullets(before))
             """
         // Not every passage takes every kind, so the second try is free of it.
         for kind in [Opening.next(card.id, had: before.count), nil] {
@@ -256,10 +250,6 @@ extension Gateway {
         guard ideas.count >= 2 else { return nil }
         let list = ideas.enumerated().map { i, c in "\(i + 1). \(c.concept.map { "\($0): " } ?? "")\(c.answer) (\(c.section))" }
         let text = "Chapter: \(chapter)\n\nIDEAS, each in the book's words, with its section:\n" + list.joined(separator: "\n")
-        for _ in 0..<2 {
-            guard let data = try? await fill(Self.connectForm, tier: .live, system: Self.connectRules, text: text) else { return nil }
-            if let c = Grounding.connect(data, ideas: ideas) { return c }
-        }
-        return nil
+        return await twice(Self.connectForm, system: Self.connectRules, text: text) { Grounding.connect($0, ideas: ideas) }
     }
 }

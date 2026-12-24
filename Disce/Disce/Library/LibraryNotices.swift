@@ -5,7 +5,7 @@ import SwiftUI
 /// while the shelf stays usable, instead of a sheet that blocks the window until it is.
 struct LibraryNotices: View {
     @ObservedObject private var updates = Updates.shared
-    @AppStorage(Reports.consentKey) private var consent: String?
+    @AppStorage(Reports.consentKey) private var consent: Reports.Consent?
     @State private var library = Library.shared
     /// The removal whose Undo card has timed out: ⌘Z still brings it back.
     @State private var faded: String?
@@ -77,14 +77,14 @@ private struct Notice<Buttons: View>: View {
 }
 
 private struct ReportsCard: View {
-    @AppStorage(Reports.consentKey) private var consent: String?
+    @AppStorage(Reports.consentKey) private var consent: Reports.Consent?
 
     var body: some View {
         Notice(title: "Send problem reports?",
              detail: "When something goes wrong, even something you didn\u{2019}t notice. Never your books, highlights, notes or answers.") {
-            Button("Don\u{2019}t Send") { consent = "dont" }
+            Button("Don\u{2019}t Send") { consent = .dont }
             Button("Send") {
-                consent = "send"
+                consent = .send
                 Reports.shared.flush()
             }
             .buttonStyle(.borderedProminent)

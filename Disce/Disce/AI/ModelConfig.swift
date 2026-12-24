@@ -16,8 +16,7 @@ nonisolated struct ModelConfig: Sendable {
             self == .anthropic ? ("claude-sonnet-5-5", "claude-opus-5-5") : ("anthropic/claude-sonnet-5.5", "anthropic/claude-opus-5.5")
         }
         var builtInKey: String? {
-            (Bundle.main.object(forInfoDictionaryKey: self == .anthropic ? "DisceAnthropicKey" : "DisceOpenRouterKey") as? String)
-                .flatMap { $0.isEmpty ? nil : $0 }
+            (Bundle.main.object(forInfoDictionaryKey: self == .anthropic ? "DisceAnthropicKey" : "DisceOpenRouterKey") as? String)?.nonEmpty
         }
     }
 
@@ -31,17 +30,17 @@ nonisolated struct ModelConfig: Sendable {
     var quick: String
     var careful: String
     /// Ask the quick model, through OpenRouter, to think briefly, because it thinks at length unless told and a live
-    /// reply has room for 1,024 tokens. Settings decides it from OpenRouter's list when he picks the model.
+    /// reply has room for 4,096 tokens. Settings decides it from OpenRouter's list when he picks the model.
     var thinkBriefly: Bool
 
     init(key: String?, zeroRetentionOrg: String?, allowThirtyDays: Bool = false, provider: Provider = .anthropic,
          quick: String? = nil, careful: String? = nil, thinkBriefly: Bool = false) {
         self.provider = provider
-        self.key = key.flatMap { $0.isEmpty ? nil : $0 }
-        self.zeroRetentionOrg = zeroRetentionOrg.flatMap { $0.isEmpty ? nil : $0 }
+        self.key = key?.nonEmpty
+        self.zeroRetentionOrg = zeroRetentionOrg?.nonEmpty
         self.allowThirtyDays = allowThirtyDays
-        self.quick = quick.flatMap { $0.isEmpty ? nil : $0 } ?? provider.models.quick
-        self.careful = careful.flatMap { $0.isEmpty ? nil : $0 } ?? provider.models.careful
+        self.quick = quick?.nonEmpty ?? provider.models.quick
+        self.careful = careful?.nonEmpty ?? provider.models.careful
         self.thinkBriefly = provider == .openRouter && thinkBriefly
     }
 

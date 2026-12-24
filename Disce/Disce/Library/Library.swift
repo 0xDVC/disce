@@ -101,9 +101,7 @@ final class Library {
         try? FileManager.default.createDirectory(at: root.appending(path: "Books"), withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: root.appending(path: "Covers"), withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: root.appending(path: "Index"), withIntermediateDirectories: true)
-        if let data = try? Data(contentsOf: index), let saved = try? JSONDecoder().decode([BookRecord].self, from: data) {
-            books = saved
-        }
+        books = JSONFile.load(index) ?? []
         // Once per library, books at their last page get a finished date, so one he later puts back among those
         // he's reading stays there.
         let dated = "Disce.finishedDated.\(root.path)"
@@ -172,7 +170,7 @@ final class Library {
     /// the file. Blank leaves it as it was.
     func rename(_ id: String, to title: String) {
         // A title copied from a web page can bring line breaks; a title is one line, so they become spaces.
-        let t = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let t = squash(title)
         guard !t.isEmpty, let i = books.firstIndex(where: { $0.id == id }), books[i].title != t else { return }
         books[i].title = t
         save()
@@ -287,7 +285,7 @@ final class Library {
             if sample.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw ImportError.scanned }
             let attrs = doc.documentAttributes ?? [:]
             // Some PDFs carry junk for a title ("true", "Untitled", "Microsoft Word - ch1.doc"); the file's name says more.
-            let given = (attrs[PDFDocumentAttribute.titleAttribute] as? String)?.split(whereSeparator: \.isWhitespace).joined(separator: " ") ?? ""
+            let given = squash(attrs[PDFDocumentAttribute.titleAttribute] as? String ?? "")
             let title = junk(given) ? name : given
             passages = { PDFDocument(data: data).map { pdfPassages($0, title: title) } ?? [] }
             record = BookRecord(id: id, title: title, author: attrs[PDFDocumentAttribute.authorAttribute] as? String ?? "",
@@ -319,8 +317,5 @@ final class Library {
         ids.forEach(opener)
     }
 
-    private func save() {
-        guard let data = try? JSONEncoder().encode(books) else { return }
-        try? data.write(to: index, options: .atomic)
-    }
+    private func save() { JSONFile.save(books, to: index) }
 }
