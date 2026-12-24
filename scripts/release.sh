@@ -1,9 +1,10 @@
 #!/bin/zsh
 # Builds Disce for others to download: build/Disce-<version>.dmg, with Disce.app and a shortcut to Applications.
 #
-#   scripts/release.sh 0.2 7 [more xcodebuild settings, such as SWIFT_VERSION=5]
+#   scripts/release.sh 0.5~preview.12 273 [more xcodebuild settings, such as SWIFT_VERSION=5]
 #
-# The version is what people see (MARKETING_VERSION); the build number must go up with every release.
+# The version is what people see (MARKETING_VERSION): 0.5~preview.12 for a preview of 0.5, and 0.5 for its release. The
+# build number must go up with every one.
 # The app carries no Anthropic key: readers add their own in Disce › Settings. The script stops if one slips in.
 #
 # Without a Developer ID the app is signed ad hoc, which is fine for your own Macs but macOS blocks it on others.

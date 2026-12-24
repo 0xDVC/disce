@@ -86,7 +86,7 @@ final class Reports: NSObject, MXMetricManagerSubscriber {
     /// A problem met now, in this build on this Mac.
     private static func problem(_ kind: String, _ detail: String) -> Problem {
         func info(_ key: String) -> String { Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "?" }
-        return Problem(kind: kind, detail: detail, build: "\(info("CFBundleShortVersionString")) (\(info("CFBundleVersion")))",
+        return Problem(kind: kind, detail: detail, build: "v\(info("CFBundleShortVersionString"))+\(info("CFBundleVersion"))",
                        macOS: ProcessInfo.processInfo.operatingSystemVersionString, at: .now)
     }
 

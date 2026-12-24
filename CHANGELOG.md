@@ -3,6 +3,7 @@
 Every change worth noticing in Disce goes here, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html): until 1.0, a minor version (0.3) can change anything.
+Test builds are previews of the next version: `v0.5~preview.12+273` is the twelfth preview of 0.5, from the 273rd commit.
 
 Add each change under **Unreleased** in the same commit that makes it, under one of: Added, Changed, Deprecated,
 Removed, Fixed, Security. Write it as a reader would notice it, not as the code changed. On release, rename
@@ -30,6 +31,8 @@ Unreleased to the version and date, and copy that section into the update's note
   every idea.
 
 ### Changed
+- Test builds are named after the version they lead to: `v0.5~preview.12+273` is the twelfth preview of 0.5. Before, they
+  kept the last version's number and a build number, as in 0.4 (267).
 - Widening the Show Me pane makes everything in it larger: the words, the drawing and the buttons grow together, up to
   60% at its widest, and what you're reading stays in place as you drag. At its usual width it looks as it did.
 - Ask answers a plain question about twice as fast, as the model thinks less for it. Go Deeper keeps its longer

@@ -20,7 +20,7 @@ final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStandard
     /// An invite link that arrived by opening a `disce://invite?link=…` link from the tester's page: the card offers
     /// it with one button instead of a field to paste into. Never turned on unasked, since any page can open the link.
     @Published private(set) var offered: String?
-    /// A new build the hourly check found, such as "Disce 0.3 (170)", until he updates or sets it aside.
+    /// A new build the hourly check found, such as "Disce v0.5~preview.12+273", until he updates or sets it aside.
     @Published private(set) var waiting: String?
 
     private override init() {
@@ -119,7 +119,9 @@ final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStandard
 
     func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
         guard !handleShowingUpdate else { return }
-        waiting = "Disce \(update.displayVersionString) (\(update.versionString))"
+        // A preview goes by its build too, as in v0.5~preview.12+273; a release is plain v0.5.
+        let version = update.displayVersionString
+        waiting = "Disce v\(version)" + (version.contains("~") ? "+\(update.versionString)" : "")
     }
 
     func standardUserDriverDidReceiveUserAttention(forUpdate update: SUAppcastItem) { waiting = nil }
