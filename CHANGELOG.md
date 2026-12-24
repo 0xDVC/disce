@@ -58,6 +58,7 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- With the Aa menu open over a Show Me figure, Esc closes the menu first, not the figure behind it.
 - A Show Me mark beside a PDF's text moves with the page as it scrolls. Before, it trailed a line or more behind and
   caught up when the page stopped.
 - A bookmark made on a spread whose right-hand page starts the chapter you went to marks that chapter, with its first

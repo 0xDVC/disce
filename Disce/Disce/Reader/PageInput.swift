@@ -17,6 +17,11 @@ func pageKeys(_ model: ReaderModel, in view: NSView) -> Any? {
             return model.pdfExtend(e.keyCode) ? nil : e
         }
         guard held.isEmpty else { return e }
+        // A popover (Aa, a footnote) never takes the keys from the window, so Esc comes here first: it closes the
+        // popover, the thing in front, and not the Show Me pane behind it.
+        if key == .escape, w.childWindows?.contains(where: { $0.isVisible && $0.className.hasSuffix("PopoverWindow") }) == true {
+            return e
+        }
         // Esc puts away an open note, an open figure, then the Show Me pane.
         if key == .escape, model.openMark != nil { model.openMark = nil; return nil }
         if key == .escape, model.figure != nil { model.closeFigure(); return nil }
