@@ -149,7 +149,7 @@ struct PracticeTests {
     }
 
     @Test func `a key idea is shown whole and asked why, never cued by its first words or a gap`() {
-        let h = Highlight(spine: 0, start: 0, end: 72, text: "A stock is the memory of the history of changing flows within the system",
+        let h = Highlight(spine: 0, start: 0, end: 70, text: "A stock keeps a running total of everything that has flowed in and out",
                           meaning: .key, prefix: "ntally, ", suffix: ". In a ")
         let c = Deck.cards(book: "b", boxes: [], highlights: [h]) { _ in "" }[0]
         #expect(c.cue == "\u{201C}\(h.text)\u{201D}")

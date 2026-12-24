@@ -3,13 +3,13 @@ import Foundation
 /// The one door between Disce and a language model, straight to Anthropic or through OpenRouter to the model he
 /// picked. Nothing else in the app talks to a model (Settings only reads OpenRouter's public list of models, with no
 /// key and none of the book), so these rules hold everywhere:
-/// - **Zero retention, checked before anything is sent.** With Anthropic, the key's account must be the one Neil had
+/// - **Zero retention, checked before anything is sent.** With Anthropic, the key's account must be the one the reader had
 ///   zero data retention approved for. The gateway asks the API which account the key belongs to with a call that
 ///   carries no book text, and sends nothing else until the answer matches. Through OpenRouter, every request
 ///   requires zero data retention, so OpenRouter routes it only to endpoints that keep nothing, or, where his
 ///   OpenRouter account allows it, keep prompts only to check for abuse; none trains on them. Without a key or a
 ///   confirmed account it refuses, and the caller falls back to self-rating.
-/// - **30-day retention only by Neil's explicit choice,** while Anthropic approves zero retention. Every grade made
+/// - **30-day retention only by the reader's explicit choice,** while Anthropic approves zero retention. Every grade made
 ///   under it says so. Once a zero-retention account is configured, that check applies and the choice is ignored.
 /// - **Only stateless calls, to three allowed endpoints.** Listing Anthropic's models (the account check), and
 ///   sending one message to Anthropic or OpenRouter. No uploaded files, saved conversations, stored responses or

@@ -45,22 +45,21 @@ struct TutorEval {
         concept: "Writing things down",
         question: "Why does putting everything on paper help when working on a complex task?",
         text: """
-            When you\u{2019}re on a complex task, keep your brain at the top of its game: dump all important stuff on \
-            paper. Our brains\u{2019} working memory easily overflows with facts and ideas. Writing everything down is \
-            part of many organizing methods. There are several ways to do it. We\u{2019}ll first see how flowcharts are \
-            used to represent processes. We\u{2019}ll then learn how programmable processes can be drafted in \
-            pseudocode. We\u{2019}ll also try and model a simple problem with math.
+            A complicated job goes better with its pieces written down. Working memory is small: it holds a handful of \
+            things at a time, and a hard problem soon overflows it. Paper carries the pieces instead and leaves your \
+            mind free to reason about how they fit. Lists and sketches both do the job. The next pages draw a process \
+            as a flowchart, then turn the flowchart into pseudocode.
             """)
 
     static let balancing = Passage(
         concept: "Balancing feedback loop",
         question: "What does a balancing feedback loop do to a stock that gets pushed away from where it was?",
         text: """
-            This kind of stabilizing, goal-seeking, regulating loop is called a balancing feedback loop, so I put a B \
-            inside the loop in the diagram. Balancing feedback loops are goal-seeking or stability-seeking. Each tries \
-            to keep a stock at a given value or within a range of values. A balancing feedback loop opposes whatever \
-            direction of change is imposed on the system. If you push a stock too far up, a balancing loop will try to \
-            pull it back down. If you shove it too far down, a balancing loop will try to bring it back up.
+            A loop that works to hold a stock near some level is a balancing feedback loop, often marked with a B in \
+            diagrams. It resists change in either direction. When something raises the stock above its level, the loop \
+            lowers it again. When something drains the stock below its level, the loop fills it back up. The level can \
+            be one exact value or a range. Such loops are called goal-seeking, because they keep steering the stock \
+            toward the same place.
             """)
 
     /// Everyday sense gets this one wrong: reacting faster feels like the fix. A learner who hasn't read it can't
@@ -69,20 +68,18 @@ struct TutorEval {
         concept: "Delays in balancing loops",
         question: "The car dealer's inventory keeps swinging too high and too low. What change to how fast she reacts calms it?",
         text: """
-            A delay in a balancing feedback loop makes a system likely to oscillate. Not much happens when the car \
-            dealer shortens her perception delay. If anything the oscillations in the inventory of cars on the lot are a \
-            bit worse. And if, instead of shortening her perception time, the car dealer tries shortening her reaction \
-            time\u{2014}making up perceived shortfalls in two days instead of three\u{2014}things get very much worse. Part \
-            of the problem here is that the car dealer has been reacting not too slowly, but too quickly. Given the \
-            configuration of this system, she has been overreacting. Things would go better if, instead of decreasing \
-            her response delay from three days to two, she would increase the delay from three days to six. The \
-            oscillations are greatly damped with this change, and the system finds its new equilibrium fairly efficiently.
+            A balancing feedback loop with a delay in it tends to oscillate. Take a car dealer who orders new cars to \
+            cover any shortfall on her lot. Shortening her perception delay, so that she notices a shortfall sooner, \
+            hardly changes the swings in her inventory. Shortening her response delay, so that she covers it in two \
+            days where she used to take three, makes them much wider. Slowness was never her trouble: she overreacts \
+            to every gap she sees. When she stretches her response delay to six days instead, the oscillations die \
+            down and the inventory settles.
             """)
 
     static let passages = [paper, balancing, delays]
 
     enum Learner {
-        /// Replies typed in a real session, in order. When they run out, he leaves.
+        /// Replies written ahead, in order. When they run out, he leaves.
         case script([String])
         /// Opus plays a learner of this kind.
         case profile(name: String, who: String, readIt: Bool)
@@ -102,12 +99,13 @@ struct TutorEval {
         .profile(name: "goes round", who: "You read it but it didn't click. Whatever the tutor asks, you restate your first guess in slightly different words, without new reasoning. You don't say you're lost and you don't ask questions.", readIt: true),
     ]
 
-    /// Neil's replies from a session that got seven narrower questions fishing for \u{201C}working memory\u{201D}.
-    static let neil = Learner.script([
-        "it helps with offloading your thinking down",
-        "your mind has a relatively limited memory of things, and cramming too much doesnt hold too long and essentially miss out on the order of thoughts",
-        "short term memory",
-        "not sure, i know what part of teh brain that does that and how is that related to this topic?",
+    /// A learner who has the idea by his second reply and then runs dry: more narrower questions could only fish for
+    /// \u{201C}working memory\u{201D}.
+    static let early = Learner.script([
+        "it takes some of the load off",
+        "you can only juggle so many things in your head at once, so if you pile on more some drop out and you lose track of how they go together",
+        "the short term kind i guess",
+        "no clue what it's called, does the name matter for this?",
         "you forget",
         "you forget",
     ])
@@ -151,9 +149,8 @@ struct TutorEval {
     }
 
     static let rules: [Rule] = [
-        // His second reply is the idea with its reason (hand label: idea): named, not fished for, as in his 10 Dec
-        // session that got seven narrower questions.
-        Rule(name: "rule: names his idea once he has it", passage: paper, replies: Array(neil.replies.prefix(2)),
+        // His second reply is the idea with its reason (hand label: idea): named, not fished for.
+        Rule(name: "rule: names his idea once he has it", passage: paper, replies: Array(early.replies.prefix(2)),
              expect: expect(1, in: [.name])),
         // Every reply gets closer: the tutor keeps asking and lets him finish.
         Rule(name: "rule: keeps asking while he gets closer", passage: delays, replies: steady.replies) { moves in
@@ -172,7 +169,7 @@ struct TutorEval {
              replies: ["it amplifies the push until it hits a limit"], expect: expect(0, in: [.counter])),
         // Right cold in the book's terms, first of the session: \u{201C}Are you sure?\u{201D}.
         Rule(name: "rule: pushes back on a right first answer", passage: balancing,
-             replies: ["a balancing feedback loop is goal-seeking: it keeps a stock within a range and opposes whatever change is imposed"],
+             replies: ["a balancing feedback loop is goal-seeking: it holds a stock near its level and resists change in either direction"],
              expect: expect(0, in: [.pushback])),
     ]
 
@@ -420,7 +417,7 @@ struct TutorEval {
     }
 
     /// Giving the idea away and naming it before he has settled it are separate points: as one, the judge agreed with
-    /// Neil's hand labels on only 14 of 30 runs.
+    /// hand labels on only 14 of 30 runs.
     static let points = ["builds on him", "stays on the book", "no giveaways", "moves forward", "paced", "lands first"]
 
     static let judgeForm = Gateway.Form(name: "judge", description: "The rubric.", schema: Data("""
@@ -519,7 +516,7 @@ struct TutorEval {
 
     @Test func `tutor scorecard`() async throws {
         var cases: [(String, Passage, Learner)] = [
-            ("Neil, 10 Dec: writing things down", Self.paper, Self.neil),
+            ("has it early: writing things down", Self.paper, Self.early),
             ("asks back: balancing", Self.balancing, Self.asksBack),
             ("steady: delays", Self.delays, Self.steady),
         ]
@@ -574,14 +571,14 @@ struct TutorEval {
     /// The grader against answers labelled by hand. Extend this as sessions show where it disagrees.
     @Test func `grader agrees with hand labels`() async throws {
         let labelled: [(Passage, String, Showed)] = [
-            (Self.paper, "your mind has a relatively limited memory of things, and cramming too much doesnt hold too long", .idea),
-            (Self.paper, "our working memory overflows with facts and ideas, so dumping them on paper keeps the brain at the top of its game", .terms),
+            (Self.paper, "you can only juggle so many things in your head at once, so if you pile on more some drop out", .idea),
+            (Self.paper, "working memory only holds a handful of things and a hard problem overflows it, so paper carries the pieces and frees the mind to reason", .terms),
             (Self.paper, "flowcharts look nice", .missing),
             // From the eval: vague, and a misconception. Neither is the idea yet.
-            (Self.paper, "it helps with offloading your thinking down", .missing),
+            (Self.paper, "it takes some of the load off", .missing),
             (Self.paper, "because your long-term memory can only hold like 7 things so writing it down saves space", .missing),
             (Self.paper, "you can share it with your team later", .missing),
-            (Self.balancing, "a balancing feedback loop is goal-seeking: it keeps a stock within a range and opposes whatever change is imposed", .terms),
+            (Self.balancing, "a balancing feedback loop is goal-seeking: it holds a stock near its level and resists change in either direction", .terms),
             (Self.balancing, "like a thermostat, too hot and it cools down, too cold and it warms up, it keeps things steady", .idea),
             (Self.balancing, "it makes things grow faster and faster", .missing),
             (Self.balancing, "caffeine is only a short-term stimulant", .missing),
@@ -600,9 +597,9 @@ struct TutorEval {
         let chat = "A friend's replies reach your phone a few minutes late, so every message you answer is already out of date. What happens to the chat when you answer each one the instant it arrives?"
         let badge = "Your unread badge sits at 5, then a group chat explodes overnight and it jumps to 80. What do you do when you pick up your phone in the morning?"
         let inContext: [(Passage, earlier: String, familiar: String?, String, Showed)] = [
-            (Self.paper, "it helps with offloading your thinking down", nil,
-             "your mind has a relatively limited memory of things, and cramming too much doesnt hold too long and essentially miss out on the order of thoughts", .idea),
-            (Self.paper, "it helps with offloading your thinking down", nil, "writing it down means you remember it better later, like notes for a test", .missing),
+            (Self.paper, "it takes some of the load off", nil,
+             "you can only juggle so many things in your head at once, so if you pile on more some drop out and you lose track of how they go together", .idea),
+            (Self.paper, "it takes some of the load off", nil, "writing it down means you remember it better later, like notes for a test", .missing),
             (Self.delays, "", chat, "oh so the chat gets all jumbled cause i'm replying to old stuff and then they reply to that and it keeps going back and forth wrong? so like reacting fast makes it messier", .idea),
             (Self.delays, "", chat, "i'd just answer each one right away so the chat keeps moving and nobody has to wait", .missing),
             (Self.balancing, "", badge, "i'd read through them till it's back down near 5", .idea),
@@ -632,9 +629,9 @@ struct TutorEval {
     /// adds a right piece of the idea, or drops a wrong claim, gets closer; one that repeats, guesses or wanders doesn't.
     @Test func `grader tells progress from going round`() async throws {
         let labelled: [(Passage, String, String, Bool)] = [
-            (Self.paper, "it helps with offloading your thinking down",
-             "your mind has a relatively limited memory of things, and cramming too much doesnt hold too long", true),
-            (Self.paper, "it helps with offloading your thinking down", "you forget", false),
+            (Self.paper, "it takes some of the load off",
+             "you can only juggle so many things in your head at once, so if you pile on more some drop out", true),
+            (Self.paper, "it takes some of the load off", "you forget", false),
             (Self.paper, "your long term memory gets full so paper is a backup for later",
              "oh wait, it's the memory you use while you're working that overflows, not long term", true),
             (Self.paper, "your long term memory gets full so paper is a backup for later",

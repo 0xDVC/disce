@@ -24,7 +24,7 @@ nonisolated struct ModelConfig: Sendable {
     var key: String?
     /// The Anthropic organisation ID that zero data retention was approved for.
     var zeroRetentionOrg: String?
-    /// Neil accepted Anthropic's standard 30-day retention until zero retention is approved.
+    /// The reader accepted Anthropic's standard 30-day retention until zero retention is approved.
     var allowThirtyDays: Bool
     /// Live jobs' model, and the one for jobs run ahead of his reading.
     var quick: String

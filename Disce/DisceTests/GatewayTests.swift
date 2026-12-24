@@ -534,7 +534,7 @@ struct GatewayTests {
         #expect(!g.earns("receive window"))
     }
 
-    @Test func `worlds keep Neil's order until one has led him to the terms`() {
+    @Test func `worlds keep their written order until one has led him to the terms`() {
         #expect(Worlds.ranked([:]) == Worlds.start)
         #expect(Worlds.ranked(["football": 2, "building software": 1]) == ["football", "building software", "messaging apps"])
     }

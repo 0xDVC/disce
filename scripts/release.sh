@@ -9,7 +9,7 @@
 #
 # Without a Developer ID the app is signed ad hoc, which is fine for your own Macs but macOS blocks it on others.
 # With one, set these and the DMG is also notarised and stapled, so it opens anywhere without a warning:
-#   DEVELOPER_ID="Developer ID Application: Neil Ohene (TEAMID)"
+#   DEVELOPER_ID="Developer ID Application: Your Name (TEAMID)"
 #   NOTARY_PROFILE=disce   # saved once with: xcrun notarytool store-credentials disce --key … --key-id … --issuer …
 #
 # Testers get the DMG from scripts/publish-test-build.sh, which also signs it for their updates.

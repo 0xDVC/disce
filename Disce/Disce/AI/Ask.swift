@@ -140,8 +140,7 @@ extension Gateway {
         """.utf8))
 
     /// The book leads: the answer comes from the text around his passage, as its author means it. Anything from
-    /// outside the book is kept apart and labelled. From Neil: \u{201C}relative to the content of the book first before
-    /// info on the web\u{201D}, and \u{201C}what you're trying to read is the book\u{201D}.
+    /// outside the book is kept apart and labelled.
     nonisolated static let askRules = """
         You help one learner understand a passage he selected in the book he is reading. The book leads: answer from \
         the book's text given (BOOK TEXT, around his passage, and EARLIER IN THE BOOK, which he has already read), \

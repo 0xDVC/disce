@@ -8,11 +8,11 @@ private func turn(_ move: Move, _ say: String, _ reply: String) -> Turn { Turn(m
 struct TutoringTests {
     /// Once he has the idea, narrower questions can only fish for the book's word (\u{201C}working memory\u{201D}); he is given it.
     @Test func `an idea without the book's word gets the word, not more questions`() {
-        let cold = Tutoring.next(turns: [], showed: .missing, reply: "it helps with offloading your thinking down",
+        let cold = Tutoring.next(turns: [], showed: .missing, reply: "it takes some of the load off",
                                  missesInRow: 0, rightCold: 1)
         #expect(cold == .ask(.narrower))
         let turns = [turn(.narrower, "What happens to your mind when you try to hold every piece of a complex task in it at once?",
-                          "your mind has a relatively limited memory of things, and cramming too much doesnt hold too long")]
+                          "you can only juggle so many things in your head at once, so if you pile on more some drop out")]
         #expect(Tutoring.next(turns: turns, showed: .idea, reply: turns[0].reply, missesInRow: 0, rightCold: 1) == .ask(.name))
         // Cold, too: the idea in his own words is understanding, so the word comes at once.
         #expect(Tutoring.next(turns: [], showed: .idea, reply: "x", missesInRow: 0, rightCold: 1) == .ask(.name))
@@ -81,7 +81,7 @@ struct TutoringTests {
     }
 
     @Test func `a question already asked in other words is a repeat; a new one is not`() {
-        let asked = ["You said your mind has limited memory and cramming too much doesn't hold. When you try to hold many facts at once while working, what happens to them?"]
+        let asked = ["You said you can only juggle so many things at once and some drop out. When you try to hold many facts at once while working, what happens to them?"]
         #expect(Grounding.repeats("You mention short term memory and a limited capacity. When you try to hold many facts and ideas in your head at once while working, what happens to them?", asked))
         #expect(!Grounding.repeats("What does writing a task down free your mind to do?", asked))
     }
@@ -123,8 +123,8 @@ struct TutoringTests {
     }
 
     @Test func `an answer is kept only as a grounded statement and then one new question`() {
-        let passage = "A balancing feedback loop opposes whatever direction of change is imposed on the system."
-        func filled(_ say: String, _ quote: String = "opposes whatever direction of change") -> Data {
+        let passage = "A balancing feedback loop resists change in either direction."
+        func filled(_ say: String, _ quote: String = "resists change in either direction") -> Data {
             try! JSONEncoder().encode(["say": say, "quote": quote])
         }
         let t = Grounding.turn(filled("Yes: sweating opposes the rise in heat, pushing it back. What does your body do when it gets too cold?"),
@@ -166,11 +166,11 @@ struct TutoringTests {
     }
 
     @Test func `a question may set the scene in the book's words but not repeat the words that give the answer`() {
-        let passage = "If she makes up shortfalls in two days instead of three, things get very much worse. She has been reacting not too slowly, but too quickly."
-        let idea = "she has been reacting not too slowly, but too quickly"
-        let scene = try! JSONEncoder().encode(["say": "You said react faster. If she makes up shortfalls in two days instead of three, what happens to the swings?", "quote": ""])
+        let passage = "If she covers each gap in two days instead of three, the swings grow much wider. Her trouble is that she overreacts to every gap she sees."
+        let idea = "she overreacts to every gap she sees"
+        let scene = try! JSONEncoder().encode(["say": "You said react faster. If she covers each gap in two days instead of three, what happens to the swings?", "quote": ""])
         #expect(Grounding.turn(scene, move: .counter, passage: passage, world: nil, idea: idea) != nil)
-        let gives = try! JSONEncoder().encode(["say": "Could she be reacting not too slowly, but too quickly?", "quote": ""])
+        let gives = try! JSONEncoder().encode(["say": "Could it be that she overreacts to every gap she sees?", "quote": ""])
         #expect(Grounding.turn(gives, move: .counter, passage: passage, world: nil, idea: idea) == nil)
         // A counter may state what happened in the idea's words, a few at a time, to set against his claim.
         let shown = try! JSONEncoder().encode(["say": "You said react faster. When she cut it from three days to two, it got worse. How does your claim explain that?", "quote": ""])
@@ -180,9 +180,9 @@ struct TutoringTests {
     }
 
     @Test func `only an answer short of the idea can hold a wrong one`() {
-        let passage = "A balancing feedback loop opposes whatever direction of change is imposed on the system."
+        let passage = "A balancing feedback loop resists change in either direction."
         func label(_ showed: String, _ wrong: String) -> Verdict? {
-            Grounding.label(try! JSONEncoder().encode(["showed": showed, "quote": "opposes whatever direction of change", "missing": "", "wrong": wrong]), passage: passage)
+            Grounding.label(try! JSONEncoder().encode(["showed": showed, "quote": "resists change in either direction", "missing": "", "wrong": wrong]), passage: passage)
         }
         #expect(label("missing", "it amplifies the push")?.wrong == "it amplifies the push")
         #expect(label("idea", "it amplifies the push")?.wrong == nil)

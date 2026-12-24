@@ -150,7 +150,7 @@ nonisolated struct Flagged: Codable, Sendable, Equatable {
 }
 
 /// The worlds his simpler cases come from. Code orders them by which have led him to the book's terms before, counted
-/// from the event log; with no evidence yet they keep Neil's own order.
+/// from the event log; with no evidence yet they keep the order written here.
 nonisolated enum Worlds {
     static let start = ["messaging apps", "football", "building software"]
 

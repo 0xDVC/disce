@@ -1,6 +1,6 @@
 import Foundation
 
-/// What Neil saw before he answered. Only an answer with no help can place a concept or move it up.
+/// What the reader saw before he answered. Only an answer with no help can place a concept or move it up.
 nonisolated enum Help: String, Sendable {
     case none, simpler, hint, explained
     /// The book's words were in front of him earlier: a card back after a miss.

@@ -3,10 +3,10 @@ import Testing
 @testable import Disce
 
 private let passage = """
-    A balancing feedback loop opposes whatever direction of change is imposed on the system. If you push a stock too \
-    far up, a balancing loop will try to pull it back down. If you shove it too far down, it will try to bring it back up.
+    A balancing feedback loop resists change in either direction. When something raises a stock above its level, the \
+    loop lowers it again. When something drains it below, the loop fills it back up.
     """
-private let quote = "A balancing feedback loop opposes whatever direction of change is imposed on the system"
+private let quote = "A balancing feedback loop resists change in either direction"
 
 private let card = Card(id: "concept:3:120", book: "b", source: .concept, context: "Balancing loops \u{00B7} page 12",
                         cue: "What does a balancing feedback loop do to a stock pushed away from where it was?", prompt: "",
@@ -95,7 +95,7 @@ private let narrower = move("What happens to the stock once something has pushed
 private let narrower2 = move("Now suppose somebody drains it instead: where does the level head next?")
 private let simpler = move("When your group chat suddenly gets very busy, what do people in it tend to do?")
 private let explanation = move("The loop pushes back against any change: push the stock up and it pulls it down again.",
-                               quote: "If you push a stock too far up, a balancing loop will try to pull it back down")
+                               quote: "When something raises a stock above its level, the loop lowers it again")
 private let pushback = move("Some stocks keep drifting further from their starting value even with a loop like that in place.")
 
 @MainActor private func session(_ model: Model, rightCold: Int = 1, newCase: TutorSession.NewCase? = nil,
@@ -191,7 +191,7 @@ private let pushback = move("Some stocks keep drifting further from their starti
     @Test func `every third right cold answer is pushed back on, and one that gives way is suggested as partly`() async {
         let model = Model(labels: [label(.terms), label(.idea), label(.terms)], moves: [.pushback: [pushback]])
         let first = session(model, rightCold: 0)
-        await first.answer("It opposes whatever change is imposed on the stock.")
+        await first.answer("It resists any change to the stock.")
         #expect(first.turns.map(\.move) == [.pushback])
         #expect(first.turns[0].say.hasPrefix("Are you sure? "))
         await first.answer("hmm, maybe it only slows the change down")
@@ -199,7 +199,7 @@ private let pushback = move("Some stocks keep drifting further from their starti
         #expect(first.suggested == .partly)
 
         let second = session(model, rightCold: 1)
-        await second.answer("It opposes whatever change is imposed on the stock.")
+        await second.answer("It resists any change to the stock.")
         #expect(second.shown)
         #expect(second.suggested == .gotIt)
         #expect(await model.asked == ["label", "pushback", "label", "label"])
@@ -243,7 +243,7 @@ private let pushback = move("Some stocks keep drifting further from their starti
         #expect(open(Model(), .init(opening: good)).question == good)
         // One that leans on what he can't see, or hands over the passage, doesn't pass: the card shows the highlight.
         for bad in ["What does the passage say happens to a stock that is pushed away from its level?",
-                    "Why is it that the loop will try to pull it back down when the stock climbs?"] {
+                    "Why is it that when something raises a stock above its level, it comes down later?"] {
             let t = open(Model(newCase: filled(["point": "p", "question": bad])))
             await t.start()
             #expect(t.question == mark.cue && !t.finding)

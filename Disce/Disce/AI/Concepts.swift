@@ -1,7 +1,7 @@
 import BookKit
 import Foundation
 
-/// One idea the book teaches, found by a model a chapter ahead of Neil's reading and checked by code: its name, the
+/// One idea the book teaches, found by a model a chapter ahead of the reader's place and checked by code: its name, the
 /// book's own words that state it (found in the text, so it has a place), and the first question asked about it cold.
 nonisolated struct Concept: Codable, Hashable, Sendable, Placed {
     let name: String
@@ -32,7 +32,7 @@ nonisolated struct Concept: Codable, Hashable, Sendable, Placed {
     }
 }
 
-/// Writes concepts and cold questions ahead of Neil's reading with the careful model, once per chunk, and keeps them
+/// Writes concepts and cold questions ahead of the reader's place with the careful model, once per chunk, and keeps them
 /// beside the book. A chunk is written once: what's saved is never asked for again, so a concept's card, and the
 /// answers logged against it, keep the same id for good.
 actor ConceptWriter {

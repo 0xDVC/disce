@@ -1,6 +1,6 @@
 import Foundation
 
-/// How a practice answer went, as Neil rates it (or, in layer 3, as the grader does). It is also what the answer
+/// How a practice answer went, as the reader rates it (or, in layer 3, as the grader does). It is also what the answer
 /// showed, which moves the concept's rung: missed it, had the idea in his own words, or had it in the book's terms.
 nonisolated enum Rating: Int, Codable, CaseIterable, Sendable {
     case missed = 1, partly = 2, gotIt = 3

@@ -21,7 +21,7 @@ nonisolated struct Card: Identifiable, Hashable, Sendable, Placed {
     /// The book's words, with the part to recall first when the book bolds one.
     let answer: String
     let lead: String?
-    /// Neil's own note, shown under the book's words.
+    /// The reader's own note, shown under the book's words.
     let note: String?
     let spine: Int
     let offset: Int
