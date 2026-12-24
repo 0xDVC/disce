@@ -138,7 +138,7 @@ struct ShowMeMark: View {
         // The ring says a figure is here, so it waits until one is.
         .onChange(of: mark.coming, initial: true) {
             guard !reduce, !mark.coming else { return }
-            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 1.1).delay(0.26)) { ring = true }
+            withAnimation(.settling(1.1).delay(0.26)) { ring = true }
         }
     }
 }

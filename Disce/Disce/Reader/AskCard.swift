@@ -58,7 +58,7 @@ struct AskCard: View {
             composer
         }
         .cardSurface(model.paper)
-        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3), value: turns)
+        .animation(.settling(0.3), value: turns)
         .onAppear { Task { try? await Task.sleep(for: .milliseconds(120)); typing = true } }
         .onExitCommand { model.openMark = nil }
     }
@@ -115,7 +115,7 @@ struct AskCard: View {
                 .font(.system(size: 13)).padding(.top, 10)
             } else if t.answer.isEmpty {
                 Text("Reading the section\u{2026}")
-                    .font(.system(size: 12)).foregroundStyle(.tertiary).modifier(Shimmer()).padding(.top, 10)
+                    .waiting().padding(.top, 10)
             } else {
                 Text(answer(t))
                     .font(.system(size: 15.5, design: .serif)).lineSpacing(4)

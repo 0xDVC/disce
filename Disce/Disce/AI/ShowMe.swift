@@ -3,9 +3,9 @@ import Foundation
 /// A Show Me figure: a small working model of the mechanism a section is about, written by the model ahead of his
 /// reading, at his level, and run by code before it was saved. Its mark sits after the sentence where the book
 /// has finished explaining the mechanism, so the figure is offered once he has read what it asks about.
-nonisolated struct ShowMe: Codable, Hashable, Sendable, Identifiable {
+nonisolated struct ShowMe: Codable, Hashable, Sendable, Identifiable, Placed {
     /// A sentence of the book and where it is, counted the way the reader script counts (a PDF: in its page's text).
-    nonisolated struct Spot: Codable, Hashable, Sendable {
+    nonisolated struct Spot: Codable, Hashable, Sendable, Placed {
         let text: String
         let spine: Int
         let offset: Int

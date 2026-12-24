@@ -161,14 +161,12 @@ struct RabbitHoleSpace: View {
         VStack(alignment: .leading, spacing: 10) {
             if finding { Text("What did you find, in a line or two?").font(.system(size: 14, weight: .medium)) }
             else if !answered { Text("Before looking, what\u{2019}s your guess?").font(.system(size: 14, weight: .medium)) }
-            HStack(alignment: .top, spacing: 12) {
-                SideRule(.quaternary)
+            Ruled(.quaternary) {
                 TextField(finding || !answered ? "In your own words" : "Ask one more thing", text: $text, axis: .vertical)
                     .textFieldStyle(.plain).font(.system(size: 15)).lineLimit(1...6)
                     .focused($typing)
                     .onSubmit(send)
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -188,29 +186,23 @@ struct RabbitHoleSpace: View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
                 if into == nil {
-                    primary("Read On", leave)
+                    NextButton("Read On", action: leave)
                 } else if finding, !written.isEmpty {
-                    Button(action: leave) { Text(back).frame(minWidth: 72) }.buttonStyle(.glass)
-                    primary("Save", keep)
+                    QuietButton(back, action: leave)
+                    NextButton("Save", action: keep)
                 } else {
                     if !finding, answered, !busy {
-                        Button {
+                        QuietButton("Save What I Found") {
                             withAnimation(.easeOut(duration: 0.2)) { finding = true }
                             focus()
-                        } label: { Text("Save What I Found").frame(minWidth: 72) }.buttonStyle(.glass)
+                        }
                     }
-                    primary(back, leave)
+                    NextButton(back, action: leave)
                 }
             }
         }
         .controlSize(.large)
         .buttonBorderShape(.capsule)
-    }
-
-    private func primary(_ title: String, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) { Text(title).frame(minWidth: 120).foregroundStyle(.white) }
-            .buttonStyle(.glassProminent).tint(.coralFill)
-            .keyboardShortcut(.return, modifiers: .command)
     }
 
     private func start(_ h: RabbitHole) {

@@ -134,8 +134,7 @@ struct KeptView: View {
         let today = calendar.startOfDay(for: .now)
         let earlier = practice.answers.filter { $0.at < today }
         let ladder = Ladder(earlier)
-        var memory: [String: Memory] = [:]
-        for a in earlier { memory[a.card] = FSRS.review(memory[a.card], a.rating, at: a.at) }
+        let memory = FSRS.memories(earlier)
         var out: [Chapter] = []
         for c in practice.cards where c.book == model.record.id {
             let t = model.chapterTitle(at: c.position)
@@ -212,7 +211,7 @@ struct KeptView: View {
                 .font(.system(size: 11)).foregroundStyle(.secondary)
                 ForEach(Array(ways.enumerated()), id: \.element) { i, w in
                     let ms = after.misses.filter { $0.way == w }
-                    let alone = ms.filter { $0.since == .alone }.count, asked = ms.filter { $0.since != .waiting }.count
+                    let alone = ms.count { $0.since == .alone }, asked = ms.count { $0.since != .waiting }
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(alignment: .firstTextBaseline) {
                             Text(w.name).font(.system(size: 13))
@@ -236,7 +235,7 @@ struct KeptView: View {
     @ViewBuilder private var together: some View {
         if !joined.isEmpty {
             let read = joined.filter { $0.label != nil }
-            let had = read.filter { $0.label != .missing }.count
+            let had = read.count { $0.label != .missing }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Two ideas together").font(.system(size: 13, weight: .semibold))
@@ -268,7 +267,7 @@ private struct CaseRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.25)) { open.toggle() }
+                withAnimation(.settling(0.25)) { open.toggle() }
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     MissMark(since: item.label.map { $0 == .missing ? .missed : .alone } ?? .waiting)
@@ -298,12 +297,10 @@ private struct CaseRow: View {
                         .font(.system(size: 15, design: .serif)).lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
                     if !item.answer.isEmpty {
-                        HStack(alignment: .top, spacing: 12) {
-                            RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
+                        Ruled(.quaternary) {
                             Text(item.answer).font(.system(size: 13)).foregroundStyle(.secondary).lineSpacing(2)
                                 .textSelection(.enabled)
                         }
-                        .fixedSize(horizontal: false, vertical: true)
                     }
                     if item.label == .missing, !item.missing.isEmpty {
                         Text("Missing: \(item.missing)").font(.system(size: 12)).foregroundStyle(.secondary)
@@ -385,18 +382,18 @@ private struct MissMarks: View {
 private struct Kept: View {
     let terms: Double
     let idea: Double
-    var termsBefore: Double? = nil
-    var ideaBefore: Double? = nil
-    var filled = true
-    var delay = 0.0
+    let termsBefore: Double
+    let ideaBefore: Double
+    let filled: Bool
+    let delay: Double
     /// When today moved this chapter: how long after the fill its line grows from yesterday's length to today's.
-    var grow: Double? = nil
+    let grow: Double?
     @State private var shown = 0.0
     @State private var today = false
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
-        let t = today ? terms : termsBefore ?? terms, i = today ? idea : ideaBefore ?? idea
+        let t = today ? terms : termsBefore, i = today ? idea : ideaBefore
         GeometryReader { g in
             HStack(spacing: 0) {
                 Rectangle().fill(.primary).frame(width: g.size.width * t)
@@ -409,7 +406,7 @@ private struct Kept: View {
         .onChange(of: filled, initial: true) {
             guard filled else { return }
             guard !reduce else { withAnimation(.easeOut(duration: 0.2)) { shown = 1; today = true }; return }
-            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.7).delay(delay)) { shown = 1 }
+            withAnimation(.settling(0.7).delay(delay)) { shown = 1 }
             // Then today's gain pushes on from where yesterday stopped, with a little give at the end.
             guard let grow else { today = true; return }
             withAnimation(.spring(duration: 0.55, bounce: 0.18).delay(grow)) { today = true }

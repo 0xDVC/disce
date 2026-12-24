@@ -2,7 +2,7 @@ import Foundation
 
 /// One idea the book teaches, found by a model a chapter ahead of Neil's reading and checked by code: its name, the
 /// book's own words that state it (found in the text, so it has a place), and the first question asked about it cold.
-nonisolated struct Concept: Codable, Hashable, Sendable {
+nonisolated struct Concept: Codable, Hashable, Sendable, Placed {
     let name: String
     /// The book's words, exactly as the book has them.
     let quote: String
@@ -21,7 +21,7 @@ nonisolated struct Concept: Codable, Hashable, Sendable {
 
     func card(book: String) -> Card {
         Card(id: "\(book)/concept:\(spine):\(offset)", book: book, source: .concept,
-             context: [section, page.map { "page \($0)" }].compactMap { $0 }.joined(separator: " \u{00B7} "),
+             context: placeName(section, page: page),
              cue: question, prompt: mechanism ?? true ? "What happens, and why" : "In your own words",
              answer: passage, lead: nil, note: nil, spine: spine, offset: offset, concept: name, mechanism: mechanism ?? true)
     }
@@ -63,7 +63,7 @@ actor ConceptWriter {
 
     /// Every concept saved for a book, in reading order.
     nonisolated static func concepts(_ folder: URL, book: String) -> [Concept] {
-        load(folder, book: book).values.flatMap(\.concepts).sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+        load(folder, book: book).values.flatMap(\.concepts).inReadingOrder()
     }
 
     /// Writes the chunks that aren't saved yet, in the order given. Stops at the first refusal or failed request,
@@ -78,7 +78,7 @@ actor ConceptWriter {
         // Text another cut of the book already has concepts in (older PDF sections were cut at page breaks) isn't
         // written again, so no idea is asked about twice.
         let saved = Self.load(folder, book: book), have = saved.values.flatMap(\.concepts)
-        let todo = chunks().filter { c in saved[c.key] == nil && !have.contains { c.holds(spine: $0.spine, offset: $0.offset) } }
+        let todo = chunks().filter { c in saved[c.key] == nil && !have.contains { c.holds($0) } }
         for chunk in todo {
             // Ideas already found earlier in the same section, so a long section isn't asked about the same idea twice.
             let known = Self.load(folder, book: book).filter { $0.value.concepts.first?.section == chunk.section }

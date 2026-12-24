@@ -91,7 +91,7 @@ private struct BookQueue: View {
         let writing: String? = if case .writing(_, let id)? = now?.work { id } else { nil }
         var seen = Set<String>()
         return saved.values.flatMap(\.picks).filter { seen.insert($0.id).inserted }
-            .sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+            .inReadingOrder()
             .map { p in
                 let state: State = figures[p.id] != nil ? .ready : p.id == writing ? .writing : failed.contains(p.id) ? .failed
                     : coming.contains { $0.id == p.id } ? .queued : .idle

@@ -32,11 +32,22 @@ nonisolated struct Verdict: Codable, Sendable, Equatable {
     var why: String? = nil
 }
 
+extension Verdict {
+    /// What the reading says of the answer in a line: only what isn't there yet, else how far he got.
+    var line: String {
+        let gap = missing.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        return gap.isEmpty ? showed.rating.name : "Missing: \(gap)"
+    }
+}
+
 /// How an answer was graded, so it's always visible what left the Mac.
 nonisolated enum Graded: Sendable, Equatable {
     case model(Verdict, model: String, retention: String)
     /// The model couldn't be used or its reply failed the checks, so he rates himself. The reason is for the log.
     case selfRate(String)
+
+    /// The model's reading, when there is one.
+    var verdict: Verdict? { if case .model(let v, _, _) = self { v } else { nil } }
 }
 
 extension Gateway {

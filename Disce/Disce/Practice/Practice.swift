@@ -55,7 +55,7 @@ final class Practice {
     /// The questions to ask when he goes over a chapter: ideas never asked first, in reading order, then those he
     /// answered longest ago.
     nonisolated static func drilled(_ cards: [Card], in chunks: [Chunk], last: [String: Date]) -> [Card] {
-        let inside = cards.filter { c in chunks.contains { $0.holds(spine: c.spine, offset: c.offset) } }
+        let inside = cards.filter { c in chunks.contains { $0.holds(c) } }
         let fresh = inside.filter { last[$0.id] == nil }
         return Array((fresh + inside.filter { last[$0.id] != nil }.sorted { last[$0.id]! < last[$1.id]! }).prefix(Drill.most))
     }
@@ -71,9 +71,9 @@ final class Practice {
         var again = false
 
         func contains(_ p: Position) -> Bool {
-            guard (p.spine, p.offset) >= (from.spine, from.offset) else { return false }
+            guard p >= from else { return false }
             // A PDF place is a page: everything on the page he's on counts.
-            return pdf ? p.spine <= to.spine : (p.spine, p.offset) <= (to.spine, to.offset)
+            return pdf ? p.spine <= to.spine : p <= to
         }
     }
 
@@ -89,12 +89,12 @@ final class Practice {
     /// The session: the card showing first. A missed card goes back in a few cards later.
     private(set) var queue: [Card] = []
     private(set) var done = 0
-    private(set) var total = 0
+    /// How many the session holds now, those answered included.
+    var total: Int { done + queue.count }
     private(set) var loaded = false
     /// Cards answered today, in this session and earlier ones.
     private(set) var answeredToday = 0
-    /// Cold answers in a row that didn't have the idea.
-    private(set) var missesInRow = 0
+    /// The cards of the cold answers in a row, up to now, that didn't have the idea.
     private var missedRow: [Card] = []
     /// The grader's reason for each miss in the row.
     private var missedWhy: [String: String] = [:]
@@ -139,7 +139,7 @@ final class Practice {
     var unasked: Int {
         cards.filter { c in
             (book == nil || c.book == book) && memories[c.id] == nil && !held.contains(c.id)
-                && (drill == nil || drilling.contains { $0.holds(spine: c.spine, offset: c.offset) })
+                && (drill == nil || drilling.contains { $0.holds(c) })
         }.count
     }
 
@@ -177,7 +177,7 @@ final class Practice {
             guard !retired.contains(c.id) else { return false }
             if case .highlight = c.source { return true }
             return read[c.book]?.has(c.position) ?? false
-                || c.book == book && asked.contains { $0.holds(spine: c.spine, offset: c.offset) }
+                || c.book == book && asked.contains { $0.holds(c) }
         }
         // Questions on pages he went through faster than anyone reads: not asked, since there is nothing to recall
         // and a blank answer then teaches little, and the session's end says they wait for the reading.
@@ -187,7 +187,6 @@ final class Practice {
                 && (passed[c.book]?.has(c.position) ?? false)
         }
         sentBack = nil
-        missesInRow = 0
         missedRow = []
         missedWhy = [:]
         answers = log.answers()
@@ -210,8 +209,7 @@ final class Practice {
         let retesting = cards.filter { retests.contains($0.id) && (book == nil || $0.book == book) }
         ladder = Ladder(answers)
         shownInSession = []
-        memories = [:]
-        for a in answers { memories[a.card] = FSRS.review(memories[a.card], a.rating, at: a.at) }
+        memories = FSRS.memories(answers)
         let today = Calendar.current.startOfDay(for: .now)
         // Each book's new cards are taken nearest his place in it first; `cards` itself stays in reading order.
         var pool: [Card] = []
@@ -227,7 +225,7 @@ final class Practice {
         } else if let focus {
             // One question on the stretch: an idea not yet asked first, else the one most nearly forgotten.
             let inside = pool.filter { $0.source == .concept && focus.contains($0.position) }
-                .sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+                .inReadingOrder()
             let fresh = inside.filter { memories[$0.id] == nil }
             let pick = (focus.latest ? fresh.last : fresh.first)
                 ?? inside.min { FSRS.retrievability(memories[$0.id]!, at: .now) < FSRS.retrievability(memories[$1.id]!, at: .now) }
@@ -237,9 +235,8 @@ final class Practice {
             // Practice opens on a question that's there: one still to be written is, while he answers it.
             if retesting.isEmpty, let i = queue.firstIndex(where: { !tutor($0).waits }) { queue.insert(queue.remove(at: i), at: 0) }
         }
-        total = queue.count
         done = 0
-        answeredToday = answers.filter { $0.at >= today }.count
+        answeredToday = answers.count { $0.at >= today }
         loaded = true
     }
 
@@ -252,25 +249,7 @@ final class Practice {
         record(c, r, seconds: seconds, help: shownInSession.contains(c.id) ? .shown : .none, graded: graded,
                caved: Tutoring.caved(tutored, reached: reached), opening: opening, asked: asked, among: among, whatIf: whatIf, skipped: skipped)
         if !tutored.isEmpty {
-            var data: [String: Any] = ["moves": tutored.map { t -> [String: Any] in
-                var m: [String: Any] = ["move": t.move.rawValue, "say": t.say, "reply": t.reply]
-                if !t.quote.isEmpty { m["quote"] = t.quote }
-                if !t.told.isEmpty { m["told"] = t.told }
-                // Whether his reply got him closer: where he struggled productively, and where he stalled, and why.
-                if let s = t.showed { m["showed"] = s.rawValue }
-                if let c = t.closer { m["closer"] = c }
-                if let why = t.why { m["why"] = why }
-                // What he flagged it for: his own label for the move, against which the eval's judge is checked.
-                if let flag = t.flag {
-                    m["flag"] = Turn.Flag.allCases.first { $0.name == flag.reason }?.rawValue ?? ""
-                    m["flagWhy"] = flag.why
-                }
-                // Each phrase, its term, his wrong tries, and whether he named it or was given it.
-                if !t.glosses.isEmpty {
-                    m["glosses"] = t.glosses.map { ["phrase": $0.phrase, "term": $0.term, "tried": $0.tried, "given": $0.given] as [String: Any] }
-                }
-                return m
-            }]
+            var data: [String: Any] = ["moves": tutored.map(\.logged)]
             if let world = tutored.first(where: { $0.move == .simpler })?.world { data["world"] = world }
             if let reached { data["reached"] = reached.rawValue }
             log.add(.tutored, book: c.book, at: c.position, ref: c.id, data: data)
@@ -278,25 +257,22 @@ final class Practice {
         shownInSession.insert(c.id)
         queue.removeFirst()
         done += 1
-        if case .model(let v, _, _)? = graded, v.showed == .terms { rightCold += 1 }
-        let missedCold: Bool = if case .model(let v, _, _)? = graded { v.showed == .missing } else { r == .missed }
+        if graded?.verdict?.showed == .terms { rightCold += 1 }
+        let missedCold = graded?.verdict.map { $0.showed == .missing } ?? (r == .missed)
         // A question asked again after rereading never sends him back a second time, nor when a miss without the tutor
         // brings it back later in the session. Modeled in tla/Retests.tla.
         let counts = missedCold && !retests.contains(c.id)
-        missesInRow = counts ? missesInRow + 1 : 0
         missedRow = counts ? missedRow + [c] : []
-        if !counts { missedWhy = [:] } else if case .model(let v, _, _)? = graded, let why = Self.why(v) { missedWhy[c.id] = why }
+        if !counts { missedWhy = [:] } else if let why = graded?.verdict.flatMap(Self.why) { missedWhy[c.id] = why }
         // Two cold misses from one chapter in a run of misses: he doesn't have it yet, and more questions there would
         // only ask him to guess. The rest of that chapter waits until he has read it again, and the questions he
         // missed go back with him, to read for.
         if let chapter = Self.setAside(missedRow) {
-            let before = queue.count
             queue.removeAll { Self.chapter($0) == chapter }
-            total -= before - queue.count
             // The same card twice, when a miss came straight back with nothing left after it, is one question.
             var seen = Set<String>()
             let missed = missedRow.filter { Self.chapter($0) == chapter && seen.insert($0.id).inserted }
-                .sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+                .inReadingOrder()
             let title = c.context.components(separatedBy: " \u{00B7} ").first ?? ""
             let places = Dictionary(uniqueKeysWithValues: missed.map { ($0.id, $0.position) })
             log.add(.setAside, book: c.book, at: missed.first?.position, ref: chapter,
@@ -306,7 +282,6 @@ final class Practice {
             sentBack = SentBack(title: title, missed: missed, why: missedWhy.filter { id, _ in missed.contains { $0.id == id } },
                                 questions: Dictionary(answers.compactMap { a in a.opening.map { (a.card, $0) } }, uniquingKeysWith: { $1 }))
             missedWhy = [:]
-            missesInRow = 0
             missedRow = []
             return
         }
@@ -316,7 +291,6 @@ final class Practice {
         // One whose question he flagged isn't asked again at all.
         if r == .missed, tutored.isEmpty, !skipped, focus == nil, cards.contains(where: { $0.id == c.id }) {
             queue.insert(c, at: min(3, queue.count))
-            total += 1
         }
     }
 
@@ -331,31 +305,27 @@ final class Practice {
         Reports.shared.flag(f, what.rawValue, words: bare ? nil : words, how: how, page: c.spine, in: reader)
     }
 
-    enum FlagPlace: String { case question = "question", newCase = "new case", tutor = "tutor\u{2019}s message" }
+    enum FlagPlace: String { case question, newCase = "new case", tutor = "tutor\u{2019}s message" }
 
     /// The card showing goes, unanswered: its question was flagged.
     func pass() {
         guard let c = queue.first else { return }
-        let before = queue.count
         queue.removeFirst()
         // One missed earlier and waiting to come back goes with it, unless only its new case was at fault.
         if !cards.contains(where: { $0.id == c.id }) { queue.removeAll { $0.id == c.id } }
-        total -= before - queue.count
     }
 
     /// Highlights removed while practice is open take their cards with them: none is asked or counted as due.
     func drop(highlights ids: Set<String>) {
         func gone(_ c: Card) -> Bool { if case .highlight = c.source { ids.contains(c.id) } else { false } }
-        let before = queue.count
         queue.removeAll(where: gone)
-        total -= before - queue.count
         cards.removeAll(where: gone)
     }
 
     /// The first passage still to be read again in this book's chapters set aside: where Read It Again goes.
     func readAgain(in book: String) -> Card? {
         let ids = Set(waiting.filter { $0.book == book }.flatMap(\.missed.keys))
-        return cards.filter { ids.contains($0.id) }.min { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+        return cards.filter { ids.contains($0.id) }.min { $0.position < $1.position }
     }
 
     /// The chapter a card is from, as its context names it (\u{201C}Bathtubs 101 \u{00B7} page 17\u{201D}).
@@ -367,7 +337,7 @@ final class Practice {
     /// in one chapter and one in another are two ideas he lacks, not a chapter.
     static func setAside(_ run: [Card]) -> String? {
         guard let last = run.last, let chapter = chapter(last) else { return nil }
-        return run.filter { Self.chapter($0) == chapter }.count >= 2 ? chapter : nil
+        return run.count { Self.chapter($0) == chapter } >= 2 ? chapter : nil
     }
 
     /// Logs one rating for a card and updates its memory: from a session, or from a chapter's check.
@@ -432,7 +402,7 @@ final class Practice {
         // A highlight's question comes back until he has the book's terms; after that, or when he goes over the chapter
         // again, he gets a different one.
         let openings = answers.filter { $0.card == c.id }.compactMap(\.opening)
-        let setup = TutorSession.Setup(missesInRow: retest ? 0 : missesInRow, rightCold: rightCold,
+        let setup = TutorSession.Setup(missesInRow: retest ? 0 : missedRow.count, rightCold: rightCold,
                                        worlds: Worlds.ranked(log.worlds()), newCase: newCase,
                                        opening: r >= 2 || drill != nil ? nil : openings.last, openings: openings,
                                        skip: !retest && Int.random(in: 0..<Self.skipOneIn) == 0)
@@ -505,7 +475,7 @@ final class Practice {
                     if texts[h.spine] == nil { texts[h.spine] = book.plainText(h.spine) }
                     let page = texts[h.spine]?.pages.last { $0.offset <= h.start }?.label
                     let chapter = texts[h.spine].flatMap { book.chapters(h.spine, $0)(h.start) }?.title ?? book.title
-                    return [chapter, page.map { "page \($0)" }].compactMap { $0 }.joined(separator: " \u{00B7} ")
+                    return placeName(chapter, page: page)
                 }
             case .pdf:
                 guard let doc = PDFDocument(data: data) else { continue }
@@ -514,13 +484,13 @@ final class Practice {
                 out += Deck.cards(book: r.id, boxes: [], highlights: highlights, talks: talks) { h in
                     let page = labels.indices.contains(h.spine) ? labels[h.spine] ?? String(h.spine + 1) : String(h.spine + 1)
                     let chapter = contents.last { $0.spine <= h.spine }?.title ?? r.title
-                    return "\(chapter) \u{00B7} page \(page)"
+                    return placeName(chapter, page: page)
                 }
             }
             // Concepts are written a chapter ahead; practice asks only about what he has reached.
             let reached = ConceptWriter.concepts(concepts, book: r.id).filter { c in r.position.map { c.spine <= $0.spine } ?? false }
             out = Array(out[..<first]) + Deck.concepts(book: r.id, reached, besides: Array(out[first...]))
-            out[first...].sort { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+            out[first...].sort { $0.position < $1.position }
         }
         return out
     }

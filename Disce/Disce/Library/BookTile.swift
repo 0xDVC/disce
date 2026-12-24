@@ -60,6 +60,9 @@ struct BookTile: View {
 
 /// What can be done with a book, the same from its right-click menu and its ⋯ button.
 struct BookActions: View {
+    /// The menu's name for it, and Undo's.
+    static let remove = "Remove from Library"
+
     let book: BookRecord
     let open: (String) -> Void
 
@@ -70,11 +73,11 @@ struct BookActions: View {
             withAnimation(.smooth(duration: 0.3)) { Library.shared.setFinished(book.id, book.finished == nil) }
         }
         Divider()
-        Button("Remove from Library", role: .destructive) {
+        Button(Self.remove, role: .destructive) {
             withAnimation(.smooth(duration: 0.3)) { Library.shared.remove(book.id) }
             let undo = undoManager ?? NSApp.keyWindow?.undoManager
             undo?.registerUndo(withTarget: Library.shared) { l in withAnimation(.smooth(duration: 0.3)) { l.restore() } }
-            undo?.setActionName("Remove from Library")
+            undo?.setActionName(Self.remove)
         }
     }
 

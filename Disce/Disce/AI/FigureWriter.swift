@@ -102,7 +102,7 @@ actor FigureWriter {
     }
 
     /// One mechanism the model picked in a section, found in the text.
-    nonisolated struct Pick: Codable, Hashable, Sendable {
+    nonisolated struct Pick: Codable, Hashable, Sendable, Placed {
         let mechanism: String
         let shape: String
         let changes: String
@@ -151,7 +151,7 @@ actor FigureWriter {
 
     /// Every figure written for a book, in reading order.
     nonisolated static func figures(_ folder: URL, book: String) -> [ShowMe] {
-        load(folder, book: book).values.flatMap(\.figures).sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+        load(folder, book: book).values.flatMap(\.figures).inReadingOrder()
     }
 
     /// How hard a figure asks, from 0 to 2: the rungs of the last ideas he answered in this book on his own, or 1
@@ -211,7 +211,7 @@ actor FigureWriter {
     private func expect(_ chunks: [Chunk], in saved: [String: Saved], _ r: Request) async {
         sectionMarks[r.book] = chunks.flatMap { chunk in
             (Self.earlier(chunk, in: saved) + [chunk.key]).flatMap { saved[$0]?.left ?? [] }
-                .filter { chunk.holds(spine: $0.spine, offset: $0.offset) }
+                .filter { chunk.holds($0) }
                 .map { .init(id: $0.id, mark: $0.after ?? Self.end(of: chunk) ?? $0.spot, seconds: r.asked == nil ? 180 : 60) }
         }
         await showMarks(r.book)
@@ -240,7 +240,7 @@ actor FigureWriter {
     /// section's own plan, so the section can still be planned.
     private func draw(_ spot: ShowMe.Spot, _ picture: Picture?, idea: String?, _ r: Request, in chunks: [Chunk]) async {
         // A figure can sit between two paragraphs, or after a section's last: it goes with the text before it.
-        guard let chunk = chunks.first(where: { $0.holds(spine: spot.spine, offset: spot.offset) })
+        guard let chunk = chunks.first(where: { $0.holds(spot) })
                 ?? chunks.last(where: { c in c.passages.first.map { ($0.spine, $0.start) <= (spot.spine, spot.offset) } ?? false })
                 ?? chunks.first else { return await say(.failed(nil), r) }
         let key = Self.key(spot, picture: picture?.ref, idea: idea)
@@ -279,7 +279,7 @@ actor FigureWriter {
         let saved = Self.load(folder, book: r.book)
         guard let (key, pick) = Self.planned(id, in: saved) else { return }
         if saved[key]?.figures.contains(where: { $0.id == id }) == true { return await say(.ready(id: id), r) }
-        guard let chunk = chunks.first(where: { $0.holds(spine: pick.spine, offset: pick.offset) }) else { return await say(.failed(nil), r) }
+        guard let chunk = chunks.first(where: { $0.holds(pick) }) else { return await say(.failed(nil), r) }
         await write(pick, under: key, in: chunk, r)
     }
 
@@ -313,8 +313,8 @@ actor FigureWriter {
     private func sum(_ r: Request, _ chunks: [Chunk]) async {
         let saved = Self.load(folder, book: r.book)
         let plans = chunks.flatMap { c in (Self.earlier(c, in: saved) + [c.key]).compactMap { saved[$0] } }
-        let figures = plans.flatMap(\.figures).filter { f in chunks.contains { $0.holds(spine: f.spine, offset: f.offset) } }
-        if let first = figures.min(by: { ($0.spine, $0.offset) < ($1.spine, $1.offset) }) { return await say(.ready(id: first.id), r) }
+        let figures = plans.flatMap(\.figures).filter { f in chunks.contains { $0.holds(f) } }
+        if let first = figures.min(by: { $0.position < $1.position }) { return await say(.ready(id: first.id), r) }
         if stopped != nil || plans.isEmpty || plans.contains(where: { !$0.picks.isEmpty || $0.dropped?.isEmpty == false }) {
             return await say(.failed(refusal), r)
         }
@@ -365,7 +365,7 @@ actor FigureWriter {
         var moved = false
         for chunk in chunks {
             for (key, s) in saved {
-                for i in s.figures.indices where s.figures[i].after == nil && chunk.holds(spine: s.figures[i].spine, offset: s.figures[i].offset) {
+                for i in s.figures.indices where s.figures[i].after == nil && chunk.holds(s.figures[i]) {
                     saved[key]?.figures[i].after = Self.end(of: chunk)
                     moved = true
                 }
@@ -398,7 +398,7 @@ actor FigureWriter {
         for chunk in chunks {
             saved = Self.load(folder, book: r.book)
             for key in Self.earlier(chunk, in: saved) + [chunk.key] {
-                for pick in saved[key]?.left ?? [] where chunk.holds(spine: pick.spine, offset: pick.offset) {
+                for pick in saved[key]?.left ?? [] where chunk.holds(pick) {
                     // A figure the window closed on before its rewrite throws, so it is saved neither written nor
                     // failed, and is written when the book is open again. Once he has moved on, the request from his
                     // new place takes over, so no figure is paid for at a place he has left.
@@ -432,7 +432,7 @@ actor FigureWriter {
     /// They stand, so nothing is planned, or paid for, twice, and their picks still to write are written with this
     /// section's.
     nonisolated static func earlier(_ chunk: Chunk, in saved: [String: Saved]) -> [String] {
-        saved.compactMap { key, s in key != chunk.key && !key.hasPrefix("asked:") && s.picks.contains { chunk.holds(spine: $0.spine, offset: $0.offset) } ? key : nil }
+        saved.compactMap { key, s in key != chunk.key && !key.hasPrefix("asked:") && s.picks.contains { chunk.holds($0) } ? key : nil }
     }
 
     /// One section's plan, or nil when Show Me is off, the window has closed, or the request failed.

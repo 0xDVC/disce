@@ -50,9 +50,9 @@ struct ChapterCheckStep: View {
                 ScrollView {
                     Group {
                         switch step {
-                        case .recall: AnyView(recall)
-                        case .compare: AnyView(compare)
-                        case .connect: AnyView(connect)
+                        case .recall: recall
+                        case .compare: compare
+                        case .connect: connect
                         }
                     }
                         .frame(maxWidth: 560, alignment: .leading)
@@ -63,13 +63,7 @@ struct ChapterCheckStep: View {
                         .animation(.easeOut(duration: 0.2), value: step)
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                // The words fade into the paper above the buttons instead of running under them.
-                .mask {
-                    VStack(spacing: 0) {
-                        Color.black
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 36)
-                    }
-                }
+                .fadesAtFoot()
                 controls
                     .padding(.top, 6)
                     .padding(.bottom, 28)
@@ -129,22 +123,32 @@ struct ChapterCheckStep: View {
 
     // MARK: Steps
 
+    /// What heads each step: the chapter it checks, what to do, and how.
+    @ViewBuilder private func heading(_ title: String, _ how: String) -> some View {
+        Text("End of \(check.title)")
+            .font(.system(size: 12)).foregroundStyle(.tertiary)
+        Text(title)
+            .font(.system(size: 30, design: .serif)).tracking(-0.4)
+            .padding(.top, 10)
+        Text(how)
+            .font(.system(size: 13)).foregroundStyle(.secondary)
+            .padding(.top, 10)
+    }
+
+    /// His own words, written earlier.
+    private func said(_ words: String) -> some View {
+        Text(words).font(.system(size: 14)).foregroundStyle(.secondary).lineSpacing(2).textSelection(.enabled)
+    }
+
+    private static let placeholder = "The chapter, as you\u{2019}d explain it to a friend\u{2026}"
+
     private var recall: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("End of \(check.title)")
-                .font(.system(size: 12)).foregroundStyle(.tertiary)
-            Text("What do you understand?")
-                .font(.system(size: 30, design: .serif)).tracking(-0.4)
-                .padding(.top, 10)
-            Text("Say it in your own words, before looking back. A few sentences is enough.")
-                .font(.system(size: 13)).foregroundStyle(.secondary)
-                .padding(.top, 10)
-            HStack(alignment: .top, spacing: 12) {
-                // The bar runs as long as what he has written, not the room left for it.
-                RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
+            heading("What do you understand?", "Say it in your own words, before looking back. A few sentences is enough.")
+            Ruled(.quaternary) {
                 ZStack(alignment: .topLeading) {
                     // The words, unseen, give the editor its height: one line to start, growing as he writes.
-                    Text(words.isEmpty ? "The chapter, as you\u{2019}d explain it to a friend\u{2026}" : words.hasSuffix("\n") ? words + " " : words)
+                    Text(words.isEmpty ? Self.placeholder : words.hasSuffix("\n") ? words + " " : words)
                         .font(.system(size: 15)).lineSpacing(3)
                         .padding(.leading, 5).padding(.vertical, 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -156,13 +160,12 @@ struct ChapterCheckStep: View {
                         .scrollDisabled(true)
                         .focused($typing)
                     if words.isEmpty {
-                        Text("The chapter, as you\u{2019}d explain it to a friend\u{2026}")
+                        Text(Self.placeholder)
                             .font(.system(size: 15)).foregroundStyle(.tertiary)
                             .padding(.leading, 5).allowsHitTesting(false)
                     }
                 }
             }
-            .fixedSize(horizontal: false, vertical: true)
             // Below the words is still the field: a click anywhere there puts the caret in.
             .frame(minHeight: 150, alignment: .topLeading)
             .contentShape(Rectangle())
@@ -174,24 +177,8 @@ struct ChapterCheckStep: View {
 
     private var compare: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("End of \(check.title)")
-                .font(.system(size: 12)).foregroundStyle(.tertiary)
-            Text("Which of these did you have?")
-                .font(.system(size: 30, design: .serif)).tracking(-0.4)
-                .padding(.top, 10)
-            Text("The chapter\u{2019}s key ideas, in the author\u{2019}s words. Tick the ones you said, even roughly. The rest come back tomorrow.")
-                .font(.system(size: 13)).foregroundStyle(.secondary)
-                .padding(.top, 10)
-            let mine = words.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !mine.isEmpty {
-                HStack(alignment: .top, spacing: 12) {
-                    RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
-                    Text(mine).font(.system(size: 14)).foregroundStyle(.secondary).lineSpacing(2)
-                        .textSelection(.enabled)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 24)
-            }
+            heading("Which of these did you have?", "The chapter\u{2019}s key ideas, in the author\u{2019}s words. Tick the ones you said, even roughly. The rest come back tomorrow.")
+            if !mine(words).isEmpty { Ruled(.quaternary) { said(mine(words)) }.padding(.top, 24) }
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(check.ideas) { idea in
                     IdeaRow(idea: idea, on: got.contains(idea.id)) {
@@ -206,14 +193,7 @@ struct ChapterCheckStep: View {
 
     private var connect: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("End of \(check.title)")
-                .font(.system(size: 12)).foregroundStyle(.tertiary)
-            Text("Put two ideas together")
-                .font(.system(size: 30, design: .serif)).tracking(-0.4)
-                .padding(.top, 10)
-            Text("A case the chapter doesn\u{2019}t give, where two of its ideas are at work. Say what happens, and why.")
-                .font(.system(size: 13)).foregroundStyle(.secondary)
-                .padding(.top, 10)
+            heading("Put two ideas together", "A case the chapter doesn\u{2019}t give, where two of its ideas are at work. Say what happens, and why.")
             if let c = connection {
                 Text(c.question)
                     .font(.system(size: 20, design: .serif)).lineSpacing(3)
@@ -221,23 +201,20 @@ struct ChapterCheckStep: View {
                     .padding(.top, 28)
                 // Once the ideas are up, an empty field has nothing left to say.
                 if !shown || !mine(reply).isEmpty {
-                    HStack(alignment: .top, spacing: 12) {
-                        RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
+                    Ruled(.quaternary) {
                         if !shown && !reading {
                             TextField("Your answer, and why", text: $reply, axis: .vertical)
                                 .textFieldStyle(.plain).font(.system(size: 15)).lineLimit(3...10)
                                 .focused($typing)
                         } else {
-                            Text(mine(reply)).font(.system(size: 14)).foregroundStyle(.secondary).lineSpacing(2)
-                                .textSelection(.enabled)
+                            said(mine(reply))
                         }
                     }
-                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 20)
                 }
                 if reading {
                     Text("Reading your answer\u{2026}")
-                        .font(.system(size: 12)).foregroundStyle(.tertiary).modifier(Shimmer())
+                        .waiting()
                         .padding(.leading, 15).padding(.top, 10)
                 } else if shown {
                     if let graded { verdict(graded).padding(.leading, 15).padding(.top, 10) }
@@ -248,7 +225,7 @@ struct ChapterCheckStep: View {
                 }
             } else {
                 Text("Finding two ideas to put together\u{2026}")
-                    .font(.system(size: 12)).foregroundStyle(.tertiary).modifier(Shimmer())
+                    .waiting()
                     .padding(.top, 28)
             }
         }
@@ -258,9 +235,8 @@ struct ChapterCheckStep: View {
 
     /// What the grader read, as a card's verdict says it: only what isn't there yet, else how far he got.
     @ViewBuilder private func verdict(_ g: Graded) -> some View {
-        if case .model(let v, _, _) = g {
-            let gap = v.missing.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-            Text(gap.isEmpty ? v.showed.rating.name : "Missing: \(gap)")
+        if let v = g.verdict {
+            Text(v.line)
                 .font(.system(size: 12)).foregroundStyle(.secondary)
                 .help(v.missing)
         }
@@ -270,22 +246,17 @@ struct ChapterCheckStep: View {
     private var controls: some View {
         let asking = step == .connect && !shown
         return GlassEffectContainer(spacing: 10) {
-        HStack(spacing: 10) {
-            if step != .connect {
-                Button { typing = false; done(nil, [], nil) } label: { Text("Later").frame(minWidth: 72) }
-                    .buttonStyle(.glass)
-            } else if asking {
-                Button { typing = false; finish() } label: { Text("Skip").frame(minWidth: 72) }
-                    .buttonStyle(.glass)
+            HStack(spacing: 10) {
+                if step != .connect {
+                    QuietButton("Later") { typing = false; done(nil, [], nil) }
+                } else if asking {
+                    QuietButton("Skip") { typing = false; finish() }
+                }
+                NextButton(step == .recall && !check.ideas.isEmpty ? "Compare with the Book"
+                           : asking ? (mine(reply).isEmpty ? "Show Answer" : "Check") : "Continue", width: 72) {
+                    if asking { checkCase() } else { next() }
+                }
             }
-            Button { if asking { checkCase() } else { next() } } label: {
-                Text(step == .recall && !check.ideas.isEmpty ? "Compare with the Book"
-                     : asking ? (mine(reply).isEmpty ? "Show Answer" : "Check") : "Continue")
-                    .frame(minWidth: 72).foregroundStyle(.white)
-            }
-            .keyboardShortcut(.return, modifiers: .command)
-            .buttonStyle(.glassProminent).tint(.coralFill)
-        }
         }
         .controlSize(.large)
         .buttonBorderShape(.capsule)
@@ -297,22 +268,13 @@ private struct BookWords: View {
     let idea: Card
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            RoundedRectangle(cornerRadius: 1.5).fill(Meaning.key.color).frame(width: 3)
+        Ruled(Meaning.key.color) {
             VStack(alignment: .leading, spacing: 6) {
-                Text([chapterLabel(idea.section), idea.page.map { "page \($0)" }].compactMap { $0 }.joined(separator: " \u{00B7} "))
+                Text(placeName(chapterLabel(idea.section), page: idea.page))
                     .font(.system(size: 12)).foregroundStyle(.tertiary).lineLimit(1)
-                words.lineSpacing(3).textSelection(.enabled)
+                idea.words().lineSpacing(3).textSelection(.enabled)
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var words: Text {
-        let book = Font.system(size: 16, design: .serif).italic()
-        guard let lead = idea.lead, idea.answer.hasPrefix(lead) else { return Text(idea.answer).font(book) }
-        return Text(lead).font(.system(size: 16, weight: .semibold, design: .serif).italic())
-            + Text(idea.answer.dropFirst(lead.count)).font(book)
     }
 }
 
@@ -329,7 +291,7 @@ private struct IdeaRow: View {
                     .font(.system(size: 17))
                     .foregroundStyle(on ? AnyShapeStyle(Color.coral) : AnyShapeStyle(.tertiary))
                     .contentTransition(.symbolEffect(.replace))
-                words.lineSpacing(3).multilineTextAlignment(.leading)
+                idea.words(italic: false).lineSpacing(3).multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 10).padding(.vertical, 9)
@@ -337,11 +299,5 @@ private struct IdeaRow: View {
         }
         .buttonStyle(PressRow())
         .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    private var words: Text {
-        let book = Font.system(size: 16, design: .serif)
-        guard let lead = idea.lead, idea.answer.hasPrefix(lead) else { return Text(idea.answer).font(book) }
-        return Text(lead).font(.system(size: 16, weight: .semibold, design: .serif)) + Text(idea.answer.dropFirst(lead.count)).font(book)
     }
 }

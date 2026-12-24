@@ -41,7 +41,7 @@ struct LibraryNotices: View {
 
     /// Undo from the card takes the menu's Undo with it, so ⌘Z doesn't try to bring the book back twice.
     private func undo() {
-        if let u = undoManager, u.canUndo, u.undoActionName == "Remove from Library" { u.undo() } else { library.restore() }
+        if let u = undoManager, u.canUndo, u.undoActionName == BookActions.remove { u.undo() } else { library.restore() }
     }
 }
 

@@ -6,9 +6,26 @@ import PDFKit
 import SwiftUI
 
 /// Where the reader is in a book: a spine file and a character offset in it (EPUB), or a page index (PDF, offset 0).
-nonisolated struct Position: Codable, Hashable, Sendable {
+nonisolated struct Position: Codable, Hashable, Comparable, Sendable {
     var spine: Int
     var offset: Int
+
+    /// Reading order.
+    static func < (a: Position, b: Position) -> Bool { (a.spine, a.offset) < (b.spine, b.offset) }
+}
+
+/// Something that sits at one place in a book: a card, a bookmark, a figure.
+nonisolated protocol Placed {
+    var spine: Int { get }
+    var offset: Int { get }
+}
+
+nonisolated extension Placed {
+    var position: Position { Position(spine: spine, offset: offset) }
+}
+
+nonisolated extension Sequence where Element: Placed {
+    func inReadingOrder() -> [Element] { sorted { $0.position < $1.position } }
 }
 
 nonisolated struct BookRecord: Codable, Identifiable, Hashable {

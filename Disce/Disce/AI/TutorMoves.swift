@@ -28,11 +28,6 @@ nonisolated enum Move: String, Codable, Sendable {
     /// Straight after the explanation, the skill's re-test: a case the explanation didn't give, where the idea decides
     /// what happens. It shows whether the explanation landed; being just told, he earns nothing on his rung by it.
     case retest
-
-    /// What an answer after this move counts as having seen.
-    var help: Help {
-        switch self { case .narrower: .hint; case .simpler, .bridge, .breaks, .again: .simpler; case .explain, .retest: .explained; case .name, .answer, .counter: .hint; case .pushback: .none }
-    }
 }
 
 /// One phrase of his own, from his reasoning in a familiar world, and the book's term it stands for. He names the
@@ -101,6 +96,27 @@ nonisolated struct Turn: Codable, Sendable, Equatable {
     /// What he flagged this move for, if anything. Logged with the exchange, so the eval's judge can be checked
     /// against his own sessions. It changes nothing the tutor does next.
     var flag: Flagged? = nil
+
+    /// The exchange as the event log keeps it: only what it has.
+    var logged: [String: Any] {
+        var m: [String: Any] = ["move": move.rawValue, "say": say, "reply": reply]
+        if !quote.isEmpty { m["quote"] = quote }
+        if !told.isEmpty { m["told"] = told }
+        // Whether his reply got him closer: where he struggled productively, and where he stalled, and why.
+        if let showed { m["showed"] = showed.rawValue }
+        if let closer { m["closer"] = closer }
+        if let why { m["why"] = why }
+        // What he flagged it for: his own label for the move, against which the eval's judge is checked.
+        if let flag {
+            m["flag"] = Flag.allCases.first { $0.name == flag.reason }?.rawValue ?? ""
+            m["flagWhy"] = flag.why
+        }
+        // Each phrase, its term, his wrong tries, and whether he named it or was given it.
+        if !glosses.isEmpty {
+            m["glosses"] = glosses.map { ["phrase": $0.phrase, "term": $0.term, "tried": $0.tried, "given": $0.given] as [String: Any] }
+        }
+        return m
+    }
 
     /// What a move did wrong, as he saw it. Each is a point the eval's judge scores.
     enum Flag: String, Codable, Sendable, CaseIterable {

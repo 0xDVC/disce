@@ -59,7 +59,7 @@ struct Figure: Identifiable, Equatable {
     static func == (a: Figure, b: Figure) -> Bool { a.id == b.id }
 }
 
-nonisolated struct Bookmark: Codable, Identifiable, Hashable {
+nonisolated struct Bookmark: Codable, Identifiable, Hashable, Placed {
     var id = UUID()
     var spine: Int
     var offset: Int
@@ -69,8 +69,6 @@ nonisolated struct Bookmark: Codable, Identifiable, Hashable {
     /// The first words on the page and the text just before them, to find the place again if the offset drifts.
     var quote: String?
     var prefix: String?
-
-    var position: Position { Position(spine: spine, offset: offset) }
 }
 
 extension Bookmark {

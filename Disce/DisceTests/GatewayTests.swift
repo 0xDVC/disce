@@ -271,7 +271,7 @@ struct GatewayTests {
         let ok = Fake(org: "org-zdr", reply: ["say": "When something gets lost, what does the sender change about how much it has out?", "quote": ""])
         let t = try #require(await Gateway(config: confirmed, transport: ok).tutor(.narrower, concept: "Congestion window",
             question: "What limits a TCP sender?", passage: passage, said: [answer], missing: "the window", world: nil))
-        #expect(t.move.help == .hint)
+        #expect(t.move == .narrower)
         #expect(try json(#require(await ok.lastBody))["model"] as? String == "claude-sonnet-5-5")
 
         // Four words running from the passage hand over the answer; two questions ask two things; a statement asks nothing.

@@ -17,7 +17,7 @@ import SwiftUI
  * Reduce Motion keeps only the fades.
  * ───────────────────────────────────────────────────────── */
 
-private enum TIMING {
+private enum Timing {
     static let frost = 0        // the book frosts over
     static let paper = 120      // paper fills in
     static let question = 220   // the question arrives
@@ -25,28 +25,28 @@ private enum TIMING {
     static let leave = 220      // everything clears
 }
 
-private enum FROST {
+private enum Frost {
     static let animation = Animation.easeOut(duration: 0.25)
 }
 
-private enum PAPER {
+private enum Paper {
     static let animation = Animation.easeOut(duration: 0.3)
 }
 
-private enum QUESTION {
+private enum Question {
     static let fromScale = 1.03   // arrives from just in front of the page, as if coming towards you
     static let fromBlur = 6.0
     static let spring = Animation.spring(duration: 0.5, bounce: 0)
 }
 
-private enum FIELD {
+private enum Field {
     static let rise = 8.0
     static let spring = Animation.spring(duration: 0.4, bounce: 0)
 }
 
-private enum LEAVE {
+private enum Leave {
     static let lift = 1.02
-    static let animation = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.22)
+    static let animation = Animation.settling(0.22)
 }
 
 /// The practice space's arrival over the book and its departure, shared by every takeover. The content gets whether
@@ -70,8 +70,8 @@ struct Takeover<Content: View>: View {
             Rectangle().fill(.regularMaterial).opacity(stage >= 1 ? 1 : 0).ignoresSafeArea()
             background.opacity(stage >= 2 ? 1 : 0).ignoresSafeArea()
             content(stage >= 4)
-                .scaleEffect(reduce ? 1 : (stage >= 3 ? 1 : leaving ? LEAVE.lift : QUESTION.fromScale))
-                .blur(radius: reduce || stage >= 3 ? 0 : QUESTION.fromBlur)
+                .scaleEffect(reduce ? 1 : (stage >= 3 ? 1 : leaving ? Leave.lift : Question.fromScale))
+                .blur(radius: reduce || stage >= 3 ? 0 : Question.fromBlur)
                 .opacity(stage >= 3 ? 1 : 0)
         }
         .ignoresSafeArea(edges: .vertical)
@@ -82,16 +82,16 @@ struct Takeover<Content: View>: View {
         .onChange(of: leaving) {
             guard leaving else { return }
             Sound.leave.play()
-            withAnimation(LEAVE.animation) { stage = 0; recede(false) }
-            Task { try? await Task.sleep(for: .milliseconds(TIMING.leave)); gone() }
+            withAnimation(Leave.animation) { stage = 0; recede(false) }
+            Task { try? await Task.sleep(for: .milliseconds(Timing.leave)); gone() }
         }
     }
 
     private func arrive() async {
         Sound.arrive.play()
         let stages: [(Int, Int, Animation)] = [
-            (1, TIMING.frost, FROST.animation), (2, TIMING.paper, PAPER.animation),
-            (3, TIMING.question, QUESTION.spring), (4, TIMING.field, FIELD.spring),
+            (1, Timing.frost, Frost.animation), (2, Timing.paper, Paper.animation),
+            (3, Timing.question, Question.spring), (4, Timing.field, Field.spring),
         ]
         var at = 0
         for (s, when, animation) in stages {
@@ -109,12 +109,56 @@ struct Takeover<Content: View>: View {
 extension View {
     /// The takeover's field and buttons rise into place once the question has arrived.
     func rises(_ risen: Bool) -> some View { modifier(Rise(risen: risen)) }
+
+    /// What scrolls fades into the paper above the buttons instead of running under them.
+    func fadesAtFoot() -> some View {
+        mask {
+            VStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 36)
+            }
+        }
+    }
+}
+
+/// The one button to press next in a takeover: the tinted capsule, which \u{2318}Return presses too.
+struct NextButton: View {
+    let title: String
+    let width: CGFloat
+    let action: () -> Void
+
+    init(_ title: String, width: CGFloat = 120, action: @escaping () -> Void) {
+        self.title = title
+        self.width = width
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) { Text(title).frame(minWidth: width).foregroundStyle(.white) }
+            .buttonStyle(.glassProminent).tint(.coralFill)
+            .keyboardShortcut(.return, modifiers: .command)
+    }
+}
+
+/// Anything else he can press beside it: a clear capsule.
+struct QuietButton: View {
+    let title: String
+    let action: () -> Void
+
+    init(_ title: String, action: @escaping () -> Void) {
+        self.title = title
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) { Text(title).frame(minWidth: 72) }.buttonStyle(.glass)
+    }
 }
 
 private struct Rise: ViewModifier {
     let risen: Bool
     @Environment(\.accessibilityReduceMotion) private var reduce
     func body(content: Content) -> some View {
-        content.offset(y: risen || reduce ? 0 : FIELD.rise).opacity(risen ? 1 : 0)
+        content.offset(y: risen || reduce ? 0 : Field.rise).opacity(risen ? 1 : 0)
     }
 }

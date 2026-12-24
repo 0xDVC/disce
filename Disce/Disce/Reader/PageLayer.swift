@@ -141,7 +141,7 @@ private struct NoteArrivalMark: View {
             .opacity(here ? 1 : 0)
             .position(x: arrival.rect.midX, y: arrival.rect.midY)
             .allowsHitTesting(false)
-            .onAppear { withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.18)) { here = true } }
+            .onAppear { withAnimation(.settling(0.18)) { here = true } }
     }
 }
 

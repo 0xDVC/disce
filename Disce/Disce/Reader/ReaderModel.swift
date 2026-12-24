@@ -1241,7 +1241,7 @@ final class ReaderModel {
         bookmarks.append(b)
         Sound.pin.play()
         logEvent(.bookmarked, at: b.position, ref: b.id)
-        bookmarks.sort { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+        bookmarks.sort { $0.position < $1.position }
         saveBookmarks()
     }
 
@@ -1254,7 +1254,7 @@ final class ReaderModel {
         offerUndo("Remove Bookmark") { m in
             guard !m.bookmarks.contains(where: { $0.id == b.id }) else { return }
             m.bookmarks.append(b)
-            m.bookmarks.sort { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+            m.bookmarks.sort { $0.position < $1.position }
             m.saveBookmarks()
             m.logEvent(.bookmarked, at: b.position, ref: b.id)
         }

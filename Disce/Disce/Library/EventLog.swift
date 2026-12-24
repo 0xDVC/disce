@@ -113,24 +113,35 @@ final class EventLog {
         return true
     }
 
+    /// One row of a query's answer, read by column.
+    private struct Row {
+        let stmt: OpaquePointer?
+
+        func int(_ i: Int32) -> Int? { sqlite3_column_type(stmt, i) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(stmt, i)) }
+        func double(_ i: Int32) -> Double? { sqlite3_column_type(stmt, i) == SQLITE_NULL ? nil : sqlite3_column_double(stmt, i) }
+        func text(_ i: Int32) -> String? { sqlite3_column_text(stmt, i).map { String(cString: $0) } }
+        func flag(_ i: Int32) -> Bool { sqlite3_column_int64(stmt, i) != 0 }
+        func date(_ i: Int32) -> Date { Date(timeIntervalSince1970: sqlite3_column_double(stmt, i)) }
+    }
+
+    /// The rows a query answers with, `texts` bound to its places in order: those `read` makes something of.
+    private func rows<T>(_ sql: String, _ texts: [String] = [], _ read: (Row) -> T?) -> [T] {
+        var stmt: OpaquePointer?
+        sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
+        defer { sqlite3_finalize(stmt) }
+        for (i, t) in texts.enumerated() { sqlite3_bind_text(stmt, Int32(i + 1), t, -1, Self.transient) }
+        var out: [T] = []
+        while sqlite3_step(stmt) == SQLITE_ROW { if let t = read(Row(stmt: stmt)) { out.append(t) } }
+        return out
+    }
+
     /// A book's events, oldest first: only those of `kinds`, when any are given.
     func events(book: String, kinds: [Kind] = []) -> [Event] {
-        var stmt: OpaquePointer?
         let only = kinds.isEmpty ? "" : " AND kind IN (\(kinds.indices.map { "?\($0 + 2)" }.joined(separator: ", ")))"
-        sqlite3_prepare_v2(db, "SELECT at, kind, spine, place, ref, seconds, data FROM event WHERE book = ?1\(only) ORDER BY id", -1, &stmt, nil)
-        defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_text(stmt, 1, book, -1, Self.transient)
-        for (i, k) in kinds.enumerated() { sqlite3_bind_text(stmt, Int32(i + 2), k.rawValue, -1, Self.transient) }
-        var out: [Event] = []
-        func int(_ i: Int32) -> Int? { sqlite3_column_type(stmt, i) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(stmt, i)) }
-        func text(_ i: Int32) -> String? { sqlite3_column_text(stmt, i).map { String(cString: $0) } }
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            out.append(Event(at: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0)), kind: text(1) ?? "",
-                             spine: int(2), place: int(3), ref: text(4),
-                             seconds: sqlite3_column_type(stmt, 5) == SQLITE_NULL ? nil : sqlite3_column_double(stmt, 5),
-                             data: text(6)))
+        return rows("SELECT at, kind, spine, place, ref, seconds, data FROM event WHERE book = ?1\(only) ORDER BY id",
+                    [book] + kinds.map(\.rawValue)) { r in
+            Event(at: r.date(0), kind: r.text(1) ?? "", spine: r.int(2), place: r.int(3), ref: r.text(4), seconds: r.double(5), data: r.text(6))
         }
-        return out
     }
 
     struct Answer {
@@ -157,40 +168,25 @@ final class EventLog {
     /// Every practice answer in every book, oldest first: the evidence card memories are rebuilt from.
     func answers() -> [Answer] {
         if let answered { return answered }
-        var stmt: OpaquePointer?
-        sqlite3_prepare_v2(db, """
+        let all = rows("""
             SELECT at, book, ref, json_extract(data, '$.rating'), coalesce(seconds, 0), json_extract(data, '$.help'),
                    json_extract(data, '$.case'), json_extract(data, '$.label'), coalesce(json_extract(data, '$.caved'), 0),
                    coalesce(json_extract(data, '$.skipped'), 0), coalesce(json_extract(data, '$.whatIf'), 0),
                    json_extract(data, '$.opening')
             FROM event WHERE kind = 'answered' ORDER BY at, id
-            """, -1, &stmt, nil)
-        defer { sqlite3_finalize(stmt) }
-        var out: [Answer] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            guard let ref = sqlite3_column_text(stmt, 2), let r = Rating(rawValue: Int(sqlite3_column_int64(stmt, 3))) else { continue }
-            out.append(Answer(at: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0)),
-                              book: String(cString: sqlite3_column_text(stmt, 1)), card: String(cString: ref),
-                              rating: r, seconds: sqlite3_column_double(stmt, 4),
-                              help: sqlite3_column_text(stmt, 5).flatMap { Help(rawValue: String(cString: $0)) } ?? .none,
-                              asked: sqlite3_column_text(stmt, 6).map { String(cString: $0) },
-                              opening: sqlite3_column_text(stmt, 11).map { String(cString: $0) },
-                              whatIf: sqlite3_column_int64(stmt, 10) != 0,
-                              label: sqlite3_column_text(stmt, 7).flatMap { Showed(rawValue: String(cString: $0)) },
-                              caved: sqlite3_column_int64(stmt, 8) != 0, skipped: sqlite3_column_int64(stmt, 9) != 0))
+            """) { r -> Answer? in
+            guard let book = r.text(1), let card = r.text(2), let rating = r.int(3).flatMap(Rating.init) else { return nil }
+            return Answer(at: r.date(0), book: book, card: card, rating: rating, seconds: r.double(4) ?? 0,
+                          help: r.text(5).flatMap(Help.init) ?? .none, asked: r.text(6), opening: r.text(11), whatIf: r.flag(10),
+                          label: r.text(7).flatMap(Showed.init), caved: r.flag(8), skipped: r.flag(9))
         }
-        answered = out
-        return out
+        answered = all
+        return all
     }
 
     /// Cards whose question he flagged: none is asked again.
     func retired() -> Set<String> {
-        var stmt: OpaquePointer?
-        sqlite3_prepare_v2(db, "SELECT DISTINCT ref FROM event WHERE kind = 'flagged' AND json_extract(data, '$.retired')", -1, &stmt, nil)
-        defer { sqlite3_finalize(stmt) }
-        var out = Set<String>()
-        while sqlite3_step(stmt) == SQLITE_ROW { if let ref = sqlite3_column_text(stmt, 0) { out.insert(String(cString: ref)) } }
-        return out
+        Set(rows("SELECT DISTINCT ref FROM event WHERE kind = 'flagged' AND json_extract(data, '$.retired')") { $0.text(0) })
     }
 
     /// One card the tutor worked with him: whether it came to explaining the idea, and what his writing reached.
@@ -203,22 +199,13 @@ final class EventLog {
 
     /// Every card the tutor worked in a book, oldest first.
     func tutored(book: String) -> [Tutored] {
-        var stmt: OpaquePointer?
-        sqlite3_prepare_v2(db, """
+        rows("""
             SELECT at, ref, EXISTS (SELECT 1 FROM json_each(data, '$.moves') WHERE json_extract(value, '$.move') = 'explain'),
                    json_extract(data, '$.reached') FROM event
             WHERE kind = 'tutored' AND book = ? ORDER BY at, id
-            """, -1, &stmt, nil)
-        defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_text(stmt, 1, book, -1, Self.transient)
-        var out: [Tutored] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            guard let ref = sqlite3_column_text(stmt, 1) else { continue }
-            out.append(Tutored(at: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0)), card: String(cString: ref),
-                                explained: sqlite3_column_int64(stmt, 2) != 0,
-                                reached: sqlite3_column_text(stmt, 3).flatMap { Showed(rawValue: String(cString: $0)) }))
+            """, [book]) { r in
+            r.text(1).map { Tutored(at: r.date(0), card: $0, explained: r.flag(2), reached: r.text(3).flatMap(Showed.init)) }
         }
-        return out
     }
 
     /// A chapter's connecting case, as he answered it at the chapter's end.
@@ -270,9 +257,14 @@ final class EventLog {
         /// What he has really read of the book since it was set aside.
         func since(_ spells: [Reading.Spell], pdf: Bool) -> Reading { Reading(spells.filter { $0.at >= at }, pdf: pdf) }
 
+        /// The cards he missed and hasn't answered since.
+        func unanswered(_ answers: [Answer]) -> [String: Position] {
+            missed.filter { id, _ in !answers.contains { $0.card == id && $0.at > at } }
+        }
+
         /// The cards he missed whose passages he has read again, and hasn't answered since: asked first, cold.
         func again(_ since: Reading, answers: [Answer]) -> [String: Position] {
-            missed.filter { id, p in since.has(p) && !answers.contains { $0.card == id && $0.at > at } }
+            unanswered(answers).filter { since.has($0.value) }
         }
     }
 
@@ -297,7 +289,7 @@ final class EventLog {
             guard !all.isEmpty else { return }
             let answers = log.answers()
             asides = all.compactMap { a in
-                let missed = a.missed.filter { id, _ in !answers.contains { $0.card == id && $0.at > a.at } }
+                let missed = a.unanswered(answers)
                 return missed.isEmpty ? nil : Aside(at: a.at, book: a.book, chapter: a.chapter, title: a.title, missed: missed)
             }
             guard !asides.isEmpty else { return }
@@ -317,8 +309,7 @@ final class EventLog {
         func due(_ current: Reading.Spell?) -> [Position] {
             var reread = reread
             if let current { for (i, ids) in covered(by: current) { reread[i].formUnion(ids) } }
-            return asides.indices.flatMap { i in asides[i].missed.filter { reread[i].contains($0.key) }.values }
-                .sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+            return asides.indices.flatMap { i in asides[i].missed.filter { reread[i].contains($0.key) }.values }.sorted()
         }
 
         /// For each chapter set aside before `s`, the missed cards it passed over, if it was real reading.
@@ -334,40 +325,25 @@ final class EventLog {
 
     /// Every chapter set aside, in one book or all of them, oldest first.
     func asides(book: String? = nil) -> [Aside] {
-        var stmt: OpaquePointer?
         // Two forms, not `?1 IS NULL OR book = ?1`, which keeps SQLite from using an index.
         let only = book == nil ? "" : " AND book = ?1"
-        sqlite3_prepare_v2(db, "SELECT at, book, ref, data FROM event WHERE kind = 'setAside'\(only) ORDER BY at, id", -1, &stmt, nil)
-        defer { sqlite3_finalize(stmt) }
-        if let book { sqlite3_bind_text(stmt, 1, book, -1, Self.transient) }
-        var out: [Aside] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            guard let ref = sqlite3_column_text(stmt, 2), let data = sqlite3_column_text(stmt, 3),
-                  let o = try? JSONSerialization.jsonObject(with: Data(String(cString: data).utf8)) as? [String: Any],
-                  let missed = o["missed"] as? [String: [Int]] else { continue }
-            out.append(Aside(at: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0)),
-                             book: String(cString: sqlite3_column_text(stmt, 1)), chapter: String(cString: ref),
-                             title: o["title"] as? String ?? "",
-                             missed: missed.compactMapValues { $0.count == 2 ? Position(spine: $0[0], offset: $0[1]) : nil }))
+        return rows("SELECT at, book, ref, data FROM event WHERE kind = 'setAside'\(only) ORDER BY at, id", book.map { [$0] } ?? []) { r in
+            guard let book = r.text(1), let chapter = r.text(2), let data = r.text(3),
+                  let o = try? JSONSerialization.jsonObject(with: Data(data.utf8)) as? [String: Any],
+                  let missed = o["missed"] as? [String: [Int]] else { return nil }
+            return Aside(at: r.date(0), book: book, chapter: chapter, title: o["title"] as? String ?? "",
+                         missed: missed.compactMapValues { $0.count == 2 ? Position(spine: $0[0], offset: $0[1]) : nil })
         }
-        return out
     }
 
     /// How often each familiar world's case led him on to the book's terms: what orders the worlds.
     func worlds() -> [String: Int] {
-        var stmt: OpaquePointer?
-        sqlite3_prepare_v2(db, """
+        let led = rows("""
             SELECT json_extract(data, '$.world'), count(*) FROM event
             WHERE kind = 'tutored' AND json_extract(data, '$.world') IS NOT NULL AND json_extract(data, '$.reached') = 'terms'
             GROUP BY 1
-            """, -1, &stmt, nil)
-        defer { sqlite3_finalize(stmt) }
-        var out: [String: Int] = [:]
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            guard let w = sqlite3_column_text(stmt, 0) else { continue }
-            out[String(cString: w)] = Int(sqlite3_column_int64(stmt, 1))
-        }
-        return out
+            """) { r in r.text(0).map { ($0, r.int(1) ?? 0) } }
+        return Dictionary(led, uniquingKeysWith: { $1 })
     }
 
     /// Seconds read on each day since a moment, keyed by the day's start.
@@ -382,15 +358,5 @@ final class EventLog {
             out[d, default: 0] += sqlite3_column_double(stmt, 1)
         }
         return out
-    }
-
-    /// Seconds spent reading since a moment (such as the start of today), in one book or all of them: the minutes in the reading calendar.
-    func readingSeconds(since: Date, book: String? = nil) -> Double {
-        var stmt: OpaquePointer?
-        sqlite3_prepare_v2(db, "SELECT total(seconds) FROM event WHERE kind = 'read' AND at >= ? AND (?2 IS NULL OR book = ?2)", -1, &stmt, nil)
-        defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_double(stmt, 1, since.timeIntervalSince1970)
-        if let book { sqlite3_bind_text(stmt, 2, book, -1, Self.transient) } else { sqlite3_bind_null(stmt, 2) }
-        return sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_double(stmt, 0) : 0
     }
 }

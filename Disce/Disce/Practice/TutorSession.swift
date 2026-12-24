@@ -122,7 +122,7 @@ import SwiftUI
     /// The rating the reading of his cold answer suggests, for him to confirm or change. A right answer that gave way
     /// when the tutor pushed back on it didn't hold: the suggestion steps down to the idea.
     var suggested: Rating? {
-        guard case .model(let v, _, _)? = graded else { return nil }
+        guard let v = graded?.verdict else { return nil }
         return Tutoring.caved(turns, reached: reached) ? .partly : v.showed.rating
     }
 
@@ -256,7 +256,7 @@ import SwiftUI
     static let again = "Now explain it again, using the terms you named."
 
     /// How a new move lands under the last.
-    private static let lands = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.3)
+    private static let lands = Animation.settling(0.3)
 
     /// Runs one action's requests as work `end` can stop.
     private func run(_ body: @escaping @MainActor () async -> Void) async {
@@ -287,7 +287,7 @@ import SwiftUI
         log.append(.graded(g, turns: turns.count, familiar: familiar != nil))
         // The cold answer is the evidence: it alone is rated and places the concept.
         if turns.isEmpty { withAnimation(.easeOut(duration: 0.2)) { graded = g } }
-        guard case .model(let v, _, _) = g else { return reveal() }
+        guard let v = g.verdict else { return reveal() }
         if familiar == nil { reached = v.showed }
         // Whether this reply got him closer decides how long the tutor keeps asking before it helps more.
         if !turns.isEmpty {
@@ -385,7 +385,7 @@ import SwiftUI
             t.glosses[i].given = true
             t.glosses[i].done = true
         }
-        withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.28)) { turns[turns.count - 1] = t }
+        withAnimation(.settling(0.28)) { turns[turns.count - 1] = t }
         guard !t.glosses.contains(where: { !$0.done }) else { return }
         let next = t.breaks.isEmpty ? Turn(move: .again, say: Self.again) : Turn(move: .breaks, say: t.breaks)
         withAnimation(Self.lands.delay(0.24)) { turns.append(next) }

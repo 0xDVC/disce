@@ -3,7 +3,7 @@ import Foundation
 /// One thing to practise: a question about an idea, and the book's own words to check against after.
 /// No card asks him to reproduce words. A model's concept comes with its cold question; an author's boxed principle or
 /// his own highlight gets one from the tutor as it comes up. Without a model, it's shown whole with a fixed prompt.
-nonisolated struct Card: Identifiable, Hashable, Sendable {
+nonisolated struct Card: Identifiable, Hashable, Sendable, Placed {
     /// A concept is an idea a model found in the book a chapter ahead, asked as a cold question.
     enum Source: Hashable, Sendable { case box, highlight(Meaning), concept }
 
@@ -36,14 +36,17 @@ nonisolated struct Card: Identifiable, Hashable, Sendable {
     /// All of the book this card's answer is read against, and shown with.
     var passage: String { ([answer] + also).joined(separator: "\n\n") }
 
-    var position: Position { Position(spine: spine, offset: offset) }
-
     /// `context` in its two parts: \u{201C}Bathtubs 101\u{201D} and \u{201C}17\u{201D}.
     var section: String { context.components(separatedBy: " \u{00B7} page ").first ?? context }
     var page: String? {
         let parts = context.components(separatedBy: " \u{00B7} page ")
         return parts.count > 1 ? parts.last : nil
     }
+}
+
+/// Where something is in a book, in words: \u{201C}Bathtubs 101 \u{00B7} page 17\u{201D}.
+nonisolated func placeName(_ section: String, page: String?) -> String {
+    section + (page.map { " \u{00B7} page \($0)" } ?? "")
 }
 
 /// A boxed principle in a book's text, at its offset as the reader script counts it.
@@ -62,7 +65,7 @@ nonisolated enum Deck {
                       chapter: (Highlight) -> String) -> [Card] {
         let fromBoxes = boxes.map { b in
             Card(id: "\(book)/box:\(b.spine):\(b.offset)", book: book, source: .box,
-                 context: [b.section, b.page.map { "page \($0)" }].compactMap { $0 }.joined(separator: " \u{00B7} "),
+                 context: placeName(b.section, page: b.page),
                  cue: "\u{201C}\(b.text)\u{201D}", prompt: Self.why,
                  answer: b.text, lead: b.lead, note: nil, spine: b.spine, offset: b.offset)
         }
@@ -87,7 +90,7 @@ nonisolated enum Deck {
             for q in turns.flatMap(\.cites).map(\.quote) where card.also.count < 3 && !Grounding.quoted(q, in: card.passage) { card.also.append(q) }
             return card
         }
-        return (fromBoxes + fromMarks).sorted { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
+        return (fromBoxes + fromMarks).inReadingOrder()
     }
 
     /// Cards nearest the reading place first: what he has just read, then further back, then what's still ahead.
@@ -95,7 +98,7 @@ nonisolated enum Deck {
     static func nearest(_ cards: [Card], to here: Position) -> [Card] {
         cards.sorted { a, b in
             func key(_ c: Card) -> (Int, Int, Int) {
-                (c.spine, c.offset) <= (here.spine, here.offset) ? (0, here.spine - c.spine, -c.offset) : (1, c.spine - here.spine, c.offset)
+                c.position <= here ? (0, here.spine - c.spine, -c.offset) : (1, c.spine - here.spine, c.offset)
             }
             return key(a) < key(b)
         }
@@ -105,7 +108,7 @@ nonisolated enum Deck {
     /// no partner in the words goes, so `the party.”` doesn't show as `“the party.””`. A whole quotation keeps its own.
     static func unquoted(_ words: String) -> String {
         var w = Substring(words)
-        let open = w.filter { $0 == "\u{201C}" }.count, close = w.filter { $0 == "\u{201D}" }.count
+        let open = w.count { $0 == "\u{201C}" }, close = w.count { $0 == "\u{201D}" }
         if close > open, w.last == "\u{201D}" { w = w.dropLast() }
         if open > close, w.first == "\u{201C}" { w = w.dropFirst() }
         return String(w)

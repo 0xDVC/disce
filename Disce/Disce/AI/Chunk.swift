@@ -9,8 +9,8 @@ nonisolated struct Chunk: Sendable {
 
     var text: String { passages.map { squash($0.text) }.joined(separator: "\n\n") }
 
-    func holds(spine: Int, offset: Int) -> Bool {
-        passages.contains { $0.spine == spine && offset >= $0.start && offset < $0.start + ($0.text as NSString).length }
+    func holds(_ place: some Placed) -> Bool {
+        passages.contains { $0.spine == place.spine && place.offset >= $0.start && place.offset < $0.start + ($0.text as NSString).length }
     }
 
     /// A chapter's passages cut into chunks: one per section, a long section split between paragraphs.

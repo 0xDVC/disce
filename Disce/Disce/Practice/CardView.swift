@@ -1,5 +1,34 @@
 import SwiftUI
 
+/// The way back to the page something is on, as in Ask.
+struct PageLink: View {
+    let page: String?
+    let open: () -> Void
+
+    var body: some View {
+        Button(page.map { "Page \($0)" } ?? "Open in Book", action: open)
+            .buttonStyle(.coralLink).font(.system(size: 12))
+            .focusEffectDisabled()
+    }
+}
+
+extension Card {
+    /// The colour of its rule: the highlight's own, else a key idea's.
+    var color: Color {
+        if case .highlight(let m) = source { m.color } else { Meaning.key.color }
+    }
+
+    /// The book's words, with the bold idea they open with set bold, as the book sets it.
+    func words(italic: Bool = true) -> Text {
+        func set(_ weight: Font.Weight) -> Font {
+            let font = Font.system(size: 16, weight: weight, design: .serif)
+            return italic ? font.italic() : font
+        }
+        guard let lead, answer.hasPrefix(lead) else { return Text(answer).font(set(.regular)) }
+        return Text(lead).font(set(.semibold)) + Text(answer.dropFirst(lead.count)).font(set(.regular))
+    }
+}
+
 /// Where a tutor's explanation or answer comes from, beside it, as a footnote marks its source: the page, which opens
 /// it. When the book's words aren't on screen with it, pointing at the page shows them, so a claim can be checked
 /// against the book without leaving the question. The tutor's quote is code-checked to be in the passage.
@@ -11,9 +40,7 @@ private struct PageCite: View {
     @State private var showing = false
 
     var body: some View {
-        Button(page.map { "Page \($0)" } ?? "Open in Book", action: open)
-            .buttonStyle(.coralLink).font(.system(size: 12))
-            .focusEffectDisabled()
+        PageLink(page: page, open: open)
             .onHover { over = $0 }
             // The words come up after a short rest on the page, so passing over it shows nothing.
             .task(id: over) {
@@ -36,22 +63,22 @@ struct CardView: View {
     let card: Card
     /// The question: the card's own, or a new case for it.
     let cue: String
-    var finding = false
+    let finding: Bool
     /// A case set among other ideas: where it's from would say which idea it is, so that waits for the book's words.
-    var mixed = false
+    let mixed: Bool
     /// What to do with the cue: it sits in the field, where he does it, and goes when he starts.
     let prompt: String
     @Binding var answer: String
     let shown: Bool
-    var graded: Graded? = nil
+    let graded: Graded?
     /// The miss went straight to the book's words: chance skipped the tutor.
-    var skipped = false
-    var reading = false
+    let skipped: Bool
+    let reading: Bool
     /// His cold answer once the tutor has stepped in, and the exchange since.
-    var first = ""
-    var turns: [Turn] = []
-    var asking = false
-    var offers: [Move] = []
+    let first: String
+    let turns: [Turn]
+    let asking: Bool
+    let offers: [Move]
     @Binding var term: String
     var typing: FocusState<Bool>.Binding
     let check: () -> Void
@@ -59,18 +86,14 @@ struct CardView: View {
     /// Names the bridge's current term; true gives it (Show Me).
     let name: (Bool) -> Void
     /// What he flagged the question for, and whether flagging it keeps it from being asked again.
-    var flagged: Flagged?
-    var retires = true
+    let flagged: Flagged?
+    let retires: Bool
     let flag: (Int?, Flagged) -> Void
     let open: () -> Void
     /// The tutor's move the pointer is over, whose flag shows.
     @State private var over: Int?
     /// The tutor's move whose flag is open: it stays while the pointer is in the popover.
     @State private var flagging: Int?
-
-    private var color: Color {
-        if case .highlight(let m) = card.source { m.color } else { Meaning.key.color }
-    }
 
     var body: some View {
         ScrollView {
@@ -83,7 +106,7 @@ struct CardView: View {
                 // Once the book's words are up, the question steps back: the eye goes down the card, not back to the top.
                 if finding {
                     Text(card.source == .concept ? "Finding a new case\u{2026}" : "Thinking of a question\u{2026}")
-                        .font(.system(size: 12)).foregroundStyle(.tertiary).modifier(Shimmer())
+                        .waiting()
                         .padding(.top, 12)
                 }
                 HStack(alignment: .top, spacing: 4) {
@@ -134,17 +157,16 @@ struct CardView: View {
                 // What the model is doing, and on a cold answer what it read: never praise, only what's missing.
                 if reading || asking {
                     Text(asking ? "Thinking of a question\u{2026}" : "Reading your answer\u{2026}")
-                        .font(.system(size: 12)).foregroundStyle(.tertiary).modifier(Shimmer())
+                        .waiting()
                         .padding(.leading, 15).padding(.top, 10)
                 } else if shown, turns.isEmpty, graded != nil {
                     verdict.padding(.leading, 15).padding(.top, 10)
                 }
 
                 if shown {
-                    HStack(alignment: .top, spacing: 12) {
-                        RoundedRectangle(cornerRadius: 1.5).fill(color).frame(width: 3)
+                    Ruled(card.color) {
                         VStack(alignment: .leading, spacing: 8) {
-                            words
+                            card.words()
                                 .lineSpacing(3)
                                 .textSelection(.enabled)
                                 .modifier(Rising())
@@ -154,14 +176,9 @@ struct CardView: View {
                             if let note = card.note {
                                 Text(note).font(.system(size: 13)).foregroundStyle(.secondary)
                             }
-                            // The citation is the way back to the page, as in Ask.
-                            Button(card.page.map { "Page \($0)" } ?? "Open in Book", action: open)
-                                .buttonStyle(.coralLink).font(.system(size: 12))
-                                .focusEffectDisabled()
-                                .padding(.top, 2)
+                            PageLink(page: card.page, open: open).padding(.top, 2)
                         }
                     }
-                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 24)
                 }
             }
@@ -178,8 +195,7 @@ struct CardView: View {
     }
 
     private func field(_ placeholder: String, lines: ClosedRange<Int>) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
+        Ruled(.quaternary) {
             TextField(placeholder, text: $answer, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 15))
@@ -187,16 +203,13 @@ struct CardView: View {
                 .focused(typing)
                 .onSubmit(check)
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// His own words, written earlier: his voice, quieter once answered.
     private func mine(_ words: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
+        Ruled(.quaternary) {
             Text(words).font(.system(size: 15)).foregroundStyle(.secondary).textSelection(.enabled)
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// The tutor's move: a question in the book's type; an explanation in plain type over the book's words it rests on.
@@ -208,7 +221,7 @@ struct CardView: View {
                 // Once the book's words are up below, a quote from them would only say them twice.
                 if !(shown && Grounding.quoted(t.quote, in: card.answer)) {
                     HStack(alignment: .top, spacing: 12) {
-                        RoundedRectangle(cornerRadius: 1.5).fill(color).frame(width: 3)
+                        SideRule(card.color)
                         VStack(alignment: .leading, spacing: 6) {
                             Text(t.quote).font(.system(size: 15, design: .serif).italic()).foregroundStyle(.secondary)
                             PageCite(page: card.page, quote: nil, open: open)
@@ -262,11 +275,9 @@ struct CardView: View {
     /// at a time; a wrong try is struck through, followed by one narrower question, and Show Me after two.
     @ViewBuilder private func bridge(_ t: Turn, now: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 12) {
-                RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
+            Ruled(.quaternary) {
                 Text(glossed(t, now: now)).font(.system(size: 15)).lineSpacing(3).textSelection(.enabled)
             }
-            .fixedSize(horizontal: false, vertical: true)
             if now, let i = t.glosses.firstIndex(where: { !$0.done }) {
                 let g = t.glosses[i]
                 Text(g.ask)
@@ -289,7 +300,7 @@ struct CardView: View {
                         .padding(.top, 8)
                 }
                 HStack(spacing: 12) {
-                    RoundedRectangle(cornerRadius: 1.5).fill(color).frame(width: 3, height: 20)
+                    RoundedRectangle(cornerRadius: 1.5).fill(card.color).frame(width: 3, height: 20)
                     TextField("The book\u{2019}s term", text: $term)
                         .textFieldStyle(.plain)
                         .font(.system(size: 15, weight: .medium))
@@ -322,7 +333,7 @@ struct CardView: View {
                 out.insert(arrow + term, at: r.upperBound)
             } else if i == current {
                 out[r].foregroundColor = .primary
-                out[r].underlineStyle = Text.LineStyle(pattern: .solid, color: color)
+                out[r].underlineStyle = Text.LineStyle(pattern: .solid, color: card.color)
             }
         }
         return out
@@ -340,11 +351,10 @@ struct CardView: View {
     }
 
     @ViewBuilder private var verdict: some View {
-        if case .model(let v, _, _)? = graded {
+        if let v = graded?.verdict {
             // The suggested rating is already tinted below, so this line says only what isn't there yet.
-            let gap = v.missing.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
             VStack(alignment: .leading, spacing: 4) {
-                Text(gap.isEmpty ? v.showed.rating.name : "Missing: \(gap)")
+                Text(v.line)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .help(v.missing)
@@ -358,13 +368,5 @@ struct CardView: View {
             .font(.system(size: 12))
             .transition(.opacity)
         }
-    }
-
-    /// The book's words, with the bold idea it opens with set bold, as the book sets it.
-    private var words: Text {
-        let book = Font.system(size: 16, design: .serif).italic()
-        guard let lead = card.lead, card.answer.hasPrefix(lead) else { return Text(card.answer).font(book) }
-        return Text(lead).font(.system(size: 16, weight: .semibold, design: .serif).italic())
-            + Text(card.answer.dropFirst(lead.count)).font(book)
     }
 }

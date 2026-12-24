@@ -65,6 +65,11 @@ nonisolated enum FSRS {
         return Memory(stability: max(s, 0.01), difficulty: min(max(reverted, 1), 10), last: t)
     }
 
+    /// Every card's memory, rebuilt from its answers, oldest first.
+    static func memories(_ answers: [EventLog.Answer]) -> [String: Memory] {
+        answers.reduce(into: [:]) { $0[$1.card] = review($0[$1.card], $1.rating, at: $1.at) }
+    }
+
     private static func initialDifficulty(_ g: Double) -> Double {
         min(max(w[4] - exp(w[5] * (g - 1)) + 1, 1), 10)
     }

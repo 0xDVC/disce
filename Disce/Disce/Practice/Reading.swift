@@ -48,9 +48,7 @@ nonisolated struct Reading: Sendable {
         spells.contains { s in
             // Paging back ends a spell before it starts, and a range that runs backwards would stop the app.
             if pdf { return (min(s.from.spine, s.to.spine)...max(s.from.spine, s.to.spine)).contains(p.spine) }
-            let after = (p.spine, p.offset) >= (s.from.spine, s.from.offset)
-            let before = (p.spine, p.offset) <= (s.to.spine, s.to.offset + Self.page)
-            return after && before
+            return p >= s.from && p <= Position(spine: s.to.spine, offset: s.to.offset + Self.page)
         }
     }
 }

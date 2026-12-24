@@ -71,6 +71,26 @@ struct SideRule<Ink: ShapeStyle>: View {
     var body: some View { RoundedRectangle(cornerRadius: 1.5).fill(ink).frame(width: 3) }
 }
 
+/// Words beside their rule, which runs exactly as long as they do.
+struct Ruled<Ink: ShapeStyle, Content: View>: View {
+    let ink: Ink
+    let content: Content
+    init(_ ink: Ink, @ViewBuilder content: () -> Content) { self.ink = ink; self.content = content() }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            SideRule(ink)
+            content
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+extension Animation {
+    /// Quick to answer, then slow to settle: how anything arrives or grows without a spring.
+    static func settling(_ seconds: TimeInterval) -> Animation { .timingCurve(0.23, 1, 0.32, 1, duration: seconds) }
+}
+
 extension View {
     /// A card over the page, heavily frosted, so the book's words never ghost through behind what it says.
     func cardSurface(_ paper: Color) -> some View {

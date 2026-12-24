@@ -81,10 +81,6 @@ private struct MemoryCard: View {
     let card: Card
     let book: String
 
-    private var color: Color {
-        if case .highlight(let m) = card.source { m.color } else { Meaning.key.color }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(card.book == book ? card.context : Library.shared.record(card.book)?.title ?? card.context)
@@ -94,7 +90,7 @@ private struct MemoryCard: View {
         }
         .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12)
         .frame(width: Memories.w, height: Memories.h, alignment: .topLeading)
-        .background(alignment: .leading) { Rectangle().fill(color).frame(width: 4) }
+        .background(alignment: .leading) { Rectangle().fill(card.color).frame(width: 4) }
         .background(.background)
         .clipShape(RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(.primary.opacity(0.07), lineWidth: 0.5))

@@ -261,22 +261,24 @@ private struct Skyline: View, Animatable {
         let m = d.minutes
         return m < 1 ? (d.ideas > 0 ? 1 : 0) : m < 10 ? 1 : m < 25 ? 2 : m < 45 ? 3 : 4
     }
+    static func coral(dark: Bool) -> RGB { RGB(hex: dark ? 0xF28E78 : 0xDA5F4C) }
     /// Each step's colour: an empty day a breath of ink on the page, then the icon's gradient (AppIcon's delta), peach
     /// to coral and on toward plum. The more he read, the further a day stands from the page: darker on a light page,
     /// brighter on a dark one, so there it runs the other way. The last step stops short of plum, at a wine: plum
     /// itself reads as a different mark, not as more.
     static func ramp(ink: RGB, ground: RGB, dark: Bool) -> [RGB] {
-        let peach = RGB(hex: dark ? 0xFFC9B5 : 0xF59B80), coral = RGB(hex: dark ? 0xF28E78 : 0xDA5F4C)
+        let peach = RGB(hex: dark ? 0xFFC9B5 : 0xF59B80), coral = coral(dark: dark)
         let wine = coral.mix(RGB(hex: dark ? 0xA45A82 : 0x6A2D58), 0.6)
         let steps = dark ? [wine, coral, peach] : [peach, coral, wine]
         return [ground.mix(ink, 0.08), ground.mix(steps[0], 0.5)] + steps
     }
 
+    enum Side { case top, front, end }
+
     struct Face {
         let path: Path
         let day: Int
-        let depth: Double
-        let kind: Int  // 0 top, 1 front, 2 end
+        let side: Side
     }
 
     static func layout(_ days: [ReadingDay], t: Double, turn: Double, grow: Double = 1, size: CGSize)
@@ -294,7 +296,7 @@ private struct Skyline: View, Animatable {
         }
         // Gentle, not a tower: the longest day stands about three squares tall.
         let tall = 0.72 * 64, spread = 0.3
-        var raw: [(pts: [CGPoint], day: Int, depth: Double, kind: Int)] = []
+        var raw: [(pts: [CGPoint], day: Int, depth: Double, side: Side)] = []
         for (i, d) in days.enumerated() {
             let lag = Double(d.week) / Double(weeks - 1) * spread
             let rise = max(0, min(1.15, (t - lag) / (1 - spread)))
@@ -303,13 +305,13 @@ private struct Skyline: View, Animatable {
             let x0 = Double(d.week) * step, y0 = Double(d.weekday) * step, x1 = x0 + cell, y1 = y0 + cell
             let depth = proj((x0 + x1) / 2, (y0 + y1) / 2, z / 2).1
             if z > 0.4 {
-                raw.append(([proj(x0, y1, z).0, proj(x1, y1, z).0, proj(x1, y1, 0).0, proj(x0, y1, 0).0], i, depth - 0.01, 1))
+                raw.append(([proj(x0, y1, z).0, proj(x1, y1, z).0, proj(x1, y1, 0).0, proj(x0, y1, 0).0], i, depth - 0.01, .front))
                 if abs(sy) > 0.06 {
                     let e = sy < 0 ? x0 : x1
-                    raw.append(([proj(e, y0, z).0, proj(e, y1, z).0, proj(e, y1, 0).0, proj(e, y0, 0).0], i, depth - 0.02, 2))
+                    raw.append(([proj(e, y0, z).0, proj(e, y1, z).0, proj(e, y1, 0).0, proj(e, y0, 0).0], i, depth - 0.02, .end))
                 }
             }
-            raw.append(([proj(x0, y0, z).0, proj(x1, y0, z).0, proj(x1, y1, z).0, proj(x0, y1, z).0], i, depth, 0))
+            raw.append(([proj(x0, y0, z).0, proj(x1, y0, z).0, proj(x1, y1, z).0, proj(x0, y1, z).0], i, depth, .top))
         }
         raw.sort { $0.depth < $1.depth }
         // The month names ride the near edge, under the last row, so standing bars never bury them.
@@ -329,8 +331,8 @@ private struct Skyline: View, Animatable {
         // The flat calendar's rounded squares sharpen into boxes as it stands, so the bars stay crisp.
         let round = cell * 0.3 * s * max(0, 1 - min(1, ts) * 1.6)
         let faces = raw.map { f in
-            Face(path: f.kind == 0 && round > 0.2 ? rounded(f.pts.map(place), round) : Path { $0.addLines(f.pts.map(place)); $0.closeSubpath() },
-                 day: f.day, depth: f.depth, kind: f.kind)
+            Face(path: f.side == .top && round > 0.2 ? rounded(f.pts.map(place), round) : Path { $0.addLines(f.pts.map(place)); $0.closeSubpath() },
+                 day: f.day, side: f.side)
         }
         return (faces, months.map { ($0.0, place($0.1)) })
     }
@@ -356,14 +358,14 @@ private struct Skyline: View, Animatable {
             let black = RGB(0, 0, 0)
             let ramp = Self.ramp(ink: ink, ground: ground, dark: dark)
             let today = days.count - 1
-            let centre = faces.first { $0.day == today && $0.kind == 0 }
+            let centre = faces.first { $0.day == today && $0.side == .top }
                 .map { CGPoint(x: $0.path.boundingRect.midX, y: $0.path.boundingRect.midY) } ?? .zero
             for f in faces {
                 let level = Self.level(days[f.day]), top = ramp[level]
                 // The day under the pointer goes halfway to the next step, so it stays in the gradient's family.
                 let lit = f.day == hover ? (level < 4 ? top.mix(ramp[level + 1], 0.5) : top.mix(dark ? RGB(1, 1, 1) : black, 0.15)) : nil
                 // Barely shaded: the front a touch darker than the top, an end a touch more.
-                let c = f.kind == 0 ? lit ?? top : (lit ?? top).mix(black, f.kind == 1 ? 0.07 : 0.13)
+                let c = f.side == .top ? lit ?? top : (lit ?? top).mix(black, f.side == .front ? 0.07 : 0.13)
                 var g = ctx
                 if f.day == today, popX != 1 || popY != 1 {
                     // From a smaller square, never from nothing, scaled about its own centre, each axis on its own.
@@ -373,13 +375,13 @@ private struct Skyline: View, Animatable {
                     g.translateBy(x: -centre.x, y: -centre.y)
                 }
                 g.fill(f.path, with: .color(c.color))
-                if f.kind == 0, f.day == today, t < 0.5 {
+                if f.side == .top, f.day == today, t < 0.5 {
                     // Today: a coral ring a little outside the square, as the chosen theme gets, so it reads on any
                     // colour the day has. Grown about the square's centre, so it follows the square as it tips.
                     let k = 1 + 6 / max(1, f.path.boundingRect.width)
                     let ring = f.path.applying(CGAffineTransform(translationX: centre.x, y: centre.y)
                         .scaledBy(x: k, y: k).translatedBy(x: -centre.x, y: -centre.y))
-                    g.stroke(ring, with: .color(RGB(hex: dark ? 0xF28E78 : 0xDA5F4C).color.opacity(1 - t * 2)), lineWidth: 1.5)
+                    g.stroke(ring, with: .color(Self.coral(dark: dark).color.opacity(1 - t * 2)), lineWidth: 1.5)
                 }
             }
             for (name, at) in months {

@@ -267,7 +267,7 @@ extension Gateway {
 
     /// Where an earlier passage is, as its label says it: "Chapter 2: Caches · page 40".
     nonisolated static func place(_ p: Passage) -> String {
-        p.chapter + (p.page.map { " \u{00B7} page \($0)" } ?? "")
+        placeName(p.chapter, page: p.page)
     }
 
     /// A passage as the model reads it: one line, and a PDF page's line-end hyphens mended by the words around it.

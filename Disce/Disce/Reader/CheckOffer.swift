@@ -26,7 +26,7 @@ import SwiftUI
 struct CheckOffer: View {
     let model: ReaderModel
 
-    private enum TIMING {
+    private enum Timing {
         static let pill = 250     // the pill arrives
         static let later = 330    // Later buds out of it
         static let bounce = 400   // the bubble bounces once
@@ -34,28 +34,28 @@ struct CheckOffer: View {
         static let leave = 220    // the way out has played
     }
 
-    private enum PILL {
+    private enum Pill {
         static let rise = 10.0
         static let fromScale = 0.96
         static let spring = Animation.spring(duration: 0.4, bounce: 0.15)
         static let pressed = 0.97
     }
 
-    private enum LATER {
+    private enum Later {
         static let melt = Animation.spring(duration: 0.25, bounce: 0)
     }
 
-    private enum HOVER {
+    private enum Hover {
         static let fill = 0.06
         static let into = Animation.easeOut(duration: 0.12)
         static let out = Animation.easeOut(duration: 0.2)
     }
 
-    private enum LEAVE {
+    private enum Leave {
         static let sink = 8.0     // Later: down and away
         static let lift = -6.0    // Check: up and towards him
         static let grow = 1.04
-        static let animation = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.2)
+        static let animation = Animation.settling(0.2)
     }
 
     /// Where the offer is in its life on the page, in order.
@@ -89,8 +89,8 @@ struct CheckOffer: View {
         return GlassEffectContainer(spacing: 6) {
             HStack(spacing: 6) {
                 Button { model.acceptCheck() } label: { pill(offer) }
-                    .buttonStyle(Pressed(scale: PILL.pressed))
-                    .onHover { on in withAnimation(on ? HOVER.into : HOVER.out) { overPill = on } }
+                    .buttonStyle(Pressed(scale: Pill.pressed))
+                    .onHover { on in withAnimation(on ? Hover.into : Hover.out) { overPill = on } }
                 // Later's place is kept while it's away, so the pill stays where it arrived. Taken out of the
                 // container, its glass dissolves, as it budded out of the pill's on the way in.
                 ZStack {
@@ -100,8 +100,8 @@ struct CheckOffer: View {
             }
         }
         .opacity([.pill, .whole, .melted].contains(phase) ? 1 : 0)
-        .offset(y: !moving ? 0 : phase == .away ? PILL.rise : phase == .sunk ? LEAVE.sink : phase == .taken ? LEAVE.lift : 0)
-        .scaleEffect(!moving ? 1 : phase == .away ? PILL.fromScale : phase == .taken ? LEAVE.grow : 1)
+        .offset(y: !moving ? 0 : phase == .away ? Pill.rise : phase == .sunk ? Leave.sink : phase == .taken ? Leave.lift : 0)
+        .scaleEffect(!moving ? 1 : phase == .away ? Pill.fromScale : phase == .taken ? Leave.grow : 1)
         .allowsHitTesting(phase == .pill || phase == .whole)
     }
 
@@ -115,7 +115,7 @@ struct CheckOffer: View {
         }
         .font(.system(size: 13, weight: .medium))
         .padding(.horizontal, 18).frame(height: 40)
-        .background(Capsule().fill(Color.primary.opacity(overPill ? HOVER.fill : 0)))
+        .background(Capsule().fill(Color.primary.opacity(overPill ? Hover.fill : 0)))
         .contentShape(Capsule())
         .glassEffect(.regular, in: .capsule)
         .glassEffectID(Part.pill, in: glass)
@@ -126,13 +126,13 @@ struct CheckOffer: View {
             Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Color(nsColor: overLater ? .labelColor : .secondaryLabelColor))
                 .frame(width: 40, height: 40)
-                .background(Circle().fill(Color.primary.opacity(overLater ? HOVER.fill : 0)))
+                .background(Circle().fill(Color.primary.opacity(overLater ? Hover.fill : 0)))
                 .contentShape(Circle())
                 .glassEffect(.regular, in: .circle)
                 .glassEffectID(Part.later, in: glass)
         }
         .buttonStyle(Pressed())
-        .onHover { on in withAnimation(on ? HOVER.into : HOVER.out) { overLater = on } }
+        .onHover { on in withAnimation(on ? Hover.into : Hover.out) { overLater = on } }
         .help("Later")
         .accessibilityLabel("Later")
     }
@@ -141,16 +141,16 @@ struct CheckOffer: View {
         // Already on the page, or on its way out: it comes straight back rather than starting over.
         if shown != nil {
             shown = offer
-            withAnimation(PILL.spring) { phase = .whole }
+            withAnimation(Pill.spring) { phase = .whole }
             return
         }
         shown = offer
-        guard await wait(TIMING.pill) else { return }
+        guard await wait(Timing.pill) else { return }
         guard !reduce else { withAnimation(.easeOut(duration: 0.2)) { phase = .whole }; return }
-        withAnimation(PILL.spring) { phase = .pill }
-        guard await wait(TIMING.later - TIMING.pill) else { return }
-        withAnimation(PILL.spring) { phase = .whole }
-        guard await wait(TIMING.bounce - TIMING.later) else { return }
+        withAnimation(Pill.spring) { phase = .pill }
+        guard await wait(Timing.later - Timing.pill) else { return }
+        withAnimation(Pill.spring) { phase = .whole }
+        guard await wait(Timing.bounce - Timing.later) else { return }
         bounce += 1
     }
 
@@ -159,13 +159,13 @@ struct CheckOffer: View {
         if reduce {
             withAnimation(.easeOut(duration: 0.2)) { phase = .sunk }
         } else if model.practicing {
-            withAnimation(LEAVE.animation) { phase = .taken }
+            withAnimation(Leave.animation) { phase = .taken }
         } else {
-            withAnimation(LATER.melt) { phase = .melted }
-            guard await wait(TIMING.melt) else { return }
-            withAnimation(LEAVE.animation) { phase = .sunk }
+            withAnimation(Later.melt) { phase = .melted }
+            guard await wait(Timing.melt) else { return }
+            withAnimation(Leave.animation) { phase = .sunk }
         }
-        guard await wait(TIMING.leave) else { return }
+        guard await wait(Timing.leave) else { return }
         shown = nil
         phase = .away
     }

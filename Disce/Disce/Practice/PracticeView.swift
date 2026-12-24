@@ -61,7 +61,7 @@ struct PracticeSpace: View {
                     } else if let sent = practice.sentBack {
                         ReadAgainStep(sent: sent, go: go)
                             .transition(.asymmetric(
-                                insertion: .opacity.combined(with: .offset(y: 8)).animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2)),
+                                insertion: .opacity.combined(with: .offset(y: 8)).animation(.settling(0.2)),
                                 removal: .opacity.animation(.easeOut(duration: 0.12))))
                     } else if let card = practice.queue.first, let s = session {
                         CardView(card: card, cue: s.question, finding: s.finding, mixed: !s.among.isEmpty,
@@ -75,7 +75,7 @@ struct PracticeSpace: View {
                             // A rated card lifts away softly and the next rises into its place, quick enough that
                             // pressing 1, 2 or 3 never waits on it.
                             .transition(.asymmetric(
-                                insertion: .opacity.combined(with: .offset(y: 8)).animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.15)),
+                                insertion: .opacity.combined(with: .offset(y: 8)).animation(.settling(0.15)),
                                 removal: .opacity.combined(with: .offset(y: -8)).combined(with: .modifier(active: Blurred(radius: 2), identity: Blurred(radius: 0)))
                                     .animation(.easeOut(duration: 0.12))))
                     } else {
@@ -83,12 +83,7 @@ struct PracticeSpace: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .mask {
-                    VStack(spacing: 0) {
-                        Color.black
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 36)
-                    }
-                }
+                .fadesAtFoot()
                 controls
                     .padding(.top, 6)
                     .padding(.bottom, 28)
@@ -113,8 +108,7 @@ struct PracticeSpace: View {
             guard session === s, !Task.isCancelled else { return }
             practice.prepareNext()
             guard waited else { return }
-            try? await Task.sleep(for: .milliseconds(170))
-            typing = true
+            await focus()
         }
         // A highlight removed from the sidebar mid-practice: its card goes, and the next one comes up if it was showing.
         .onChange(of: model.marks.map(\.id)) { old, new in
@@ -159,40 +153,26 @@ struct PracticeSpace: View {
         GlassEffectContainer(spacing: 10) {
             if let sent = practice.sentBack {
                 HStack(spacing: 10) {
-                    Button {
+                    QuietButton(practice.queue.isEmpty ? "Not Now" : "Keep Practising") {
                         withAnimation { practice.sentBack = nil }
-                        Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }
-                    } label: { Text(practice.queue.isEmpty ? "Not Now" : "Keep Practising").frame(minWidth: 72) }
-                        .buttonStyle(.glass)
-                    Button { if let c = sent.missed.first { go(c) } } label: {
-                        Text("Read It Again").frame(minWidth: 120).foregroundStyle(.white)
+                        Task { await focus() }
                     }
-                    .buttonStyle(.glassProminent).tint(.coralFill)
-                    .keyboardShortcut(.return, modifiers: .command)
+                    NextButton("Read It Again") { if let c = sent.missed.first { go(c) } }
                 }
             } else if practice.queue.first == nil {
                 // A chapter still waiting to be read again: the way back goes to its first missed passage.
                 let again = practice.readAgain(in: model.record.id)
                 HStack(spacing: 10) {
                     if practice.unasked > 0 {
-                        Button(action: leave) { Text("Back to the Book").frame(minWidth: 72) }
-                            .buttonStyle(.glass)
-                        Button { more(practice.drill?.entry) } label: { Text("Keep Going").frame(minWidth: 120).foregroundStyle(.white) }
-                            .buttonStyle(.glassProminent).tint(.coralFill)
-                            .keyboardShortcut(.return, modifiers: .command)
+                        QuietButton("Back to the Book", action: leave)
+                        NextButton("Keep Going") { more(practice.drill?.entry) }
                     } else if let again {
-                        Button(action: leave) { Text("Back to the Book").frame(minWidth: 72) }
-                            .buttonStyle(.glass)
-                        Button { go(again) } label: { Text("Read It Again").frame(minWidth: 120).foregroundStyle(.white) }
-                            .buttonStyle(.glassProminent).tint(.coralFill)
-                            .keyboardShortcut(.return, modifiers: .command)
+                        QuietButton("Back to the Book", action: leave)
+                        NextButton("Read It Again") { go(again) }
                     } else if let skim = practice.skimmed.first(where: { $0.book == model.record.id }) {
                         // Pages that went by too quickly: the way back goes to the first of them.
-                        Button(action: leave) { Text("Back to the Book").frame(minWidth: 72) }
-                            .buttonStyle(.glass)
-                        Button { go(skim) } label: { Text("Read Them").frame(minWidth: 120).foregroundStyle(.white) }
-                            .buttonStyle(.glassProminent).tint(.coralFill)
-                            .keyboardShortcut(.return, modifiers: .command)
+                        QuietButton("Back to the Book", action: leave)
+                        NextButton("Read Them") { go(skim) }
                     } else {
                         // A key that's missing or refused is put right in Settings, so the way there is here.
                         if let t = practice.trouble, Gateway.inSettings(t) != nil {
@@ -200,13 +180,10 @@ struct PracticeSpace: View {
                                 .buttonStyle(.glass)
                         }
                         if practice.loaded, practice.trouble == nil, let id = practice.drill?.entry ?? model.chapterEntry {
-                            Button { more(id) } label: { Text("Ask Me More").frame(minWidth: 72) }
-                                .buttonStyle(.glass)
+                            QuietButton("Ask Me More") { more(id) }
                                 .help("More questions on this chapter, now")
                         }
-                        Button(action: leave) { Text("Back to the Book").frame(minWidth: 120).foregroundStyle(.white) }
-                            .buttonStyle(.glassProminent).tint(.coralFill)
-                            .keyboardShortcut(.return, modifiers: .command)
+                        NextButton("Back to the Book", action: leave)
                     }
                 }
             } else if let s = session, s.shown {
@@ -244,8 +221,7 @@ struct PracticeSpace: View {
                             .transition(.opacity.combined(with: .offset(y: 4)))
                     }
                     HStack(spacing: 10) {
-                        Button(action: leave) { Text("Later").frame(minWidth: 72) }
-                            .buttonStyle(.glass)
+                        QuietButton("Later", action: leave)
                         if blank {
                             HoldToShow(show: check, clicked: nudge)
                                 .background {
@@ -254,10 +230,8 @@ struct PracticeSpace: View {
                                         .keyboardShortcut(.return, modifiers: .command).opacity(0)
                                 }
                         } else {
-                            Button(action: check) { Text("Check").frame(minWidth: 120).foregroundStyle(.white) }
-                                .buttonStyle(.glassProminent).tint(.coralFill)
-                                .keyboardShortcut(.return, modifiers: .command)
                             // Never greyed: a disabled tinted capsule all but vanishes. Check waits on its own.
+                            NextButton("Check", action: check)
                         }
                     }
                 }
@@ -294,9 +268,14 @@ struct PracticeSpace: View {
             guard session === s else { return }
             if s.turns.count > before { if s.naming { term = "" } else { answer = "" } }
             guard !s.shown else { return }
-            try? await Task.sleep(for: .milliseconds(170))
-            typing = true
+            await focus()
         }
+    }
+
+    /// The field is his once it is on screen: set in the same update, focus is lost with the view it replaces.
+    private func focus(after ms: Int = 170) async {
+        try? await Task.sleep(for: .milliseconds(ms))
+        typing = true
     }
 
     /// He names the book's term for the underlined phrase, or after two wrong tries has it given. Once every phrase
@@ -310,7 +289,7 @@ struct PracticeSpace: View {
         term = ""
         guard s.turns.count > before else { return }
         answer = ""
-        Task { try? await Task.sleep(for: .milliseconds(420)); typing = true }
+        Task { await focus(after: 420) }
     }
 
     private func rate(_ r: Rating) {
@@ -346,8 +325,7 @@ struct PracticeSpace: View {
         if practice.focus != nil, practice.queue.isEmpty { return leave() }
         answer = ""
         started = .now
-        // Focus the next card's field once it is on screen; set in the same update, the old field takes it with it.
-        Task { try? await Task.sleep(for: .milliseconds(170)); typing = true }
+        Task { await focus() }
     }
 
     /// Another round: of the chapter with that contents entry, or of the whole book.
@@ -362,8 +340,7 @@ struct PracticeSpace: View {
             await p.reload()
             session = p.queue.first.map(p.tutor)
             started = .now
-            try? await Task.sleep(for: .milliseconds(170))
-            typing = true
+            await focus()
         }
     }
 

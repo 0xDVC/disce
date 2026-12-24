@@ -55,6 +55,11 @@ struct Shimmer: ViewModifier {
     }
 }
 
+extension View {
+    /// A line that says what is being waited for.
+    func waiting() -> some View { font(.system(size: 12)).foregroundStyle(.tertiary).modifier(Shimmer()) }
+}
+
 /// Plays the rise once, as the words arrive; Reduce Motion shows them at once.
 struct Rising: ViewModifier {
     @State private var elapsed = 0.0

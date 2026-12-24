@@ -384,8 +384,7 @@ struct EPUBTests {
         let log = EventLog(at: url)  // reopened from disk
         #expect(log.events(book: "a").map(\.kind) == ["read", "read", "highlighted"])
         #expect(log.events(book: "a").last?.data == #"{"meaning":"key"}"#)
-        #expect(log.readingSeconds(since: day, book: "a") == 120)
-        #expect(log.readingSeconds(since: day) == 165)
+        #expect(log.readingByDay(since: day).values.reduce(0, +) == 165)
     }
 
     @Test func `a chapter's connecting case is read back from its check as it was saved, and a check without one gives none`() throws {

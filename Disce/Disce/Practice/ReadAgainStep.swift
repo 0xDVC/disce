@@ -37,9 +37,7 @@ struct ReadAgainStep: View {
                                     .offset(y: told || reduce ? 0 : 4)
                                     .animation(.spring(response: 0.4, dampingFraction: 1).delay(0.3 + Double(i) * 0.12), value: told)
                             }
-                            Button(c.page.map { "Page \($0)" } ?? "Open in Book") { go(c) }
-                                .buttonStyle(.coralLink).font(.system(size: 12))
-                                .focusEffectDisabled()
+                            PageLink(page: c.page) { go(c) }
                         }
                     }
                 }

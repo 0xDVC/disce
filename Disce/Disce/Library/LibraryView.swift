@@ -193,6 +193,6 @@ private struct Arrive: ViewModifier {
         content
             .opacity(on ? 1 : 0)
             .offset(y: on || reduce ? 0 : 6)
-            .animation(reduce ? .easeOut(duration: 0.2) : .timingCurve(0.23, 1, 0.32, 1, duration: 0.4).delay(delay), value: on)
+            .animation(reduce ? .easeOut(duration: 0.2) : .settling(0.4).delay(delay), value: on)
     }
 }
