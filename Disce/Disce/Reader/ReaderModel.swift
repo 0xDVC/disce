@@ -1167,7 +1167,11 @@ final class ReaderModel {
             t?.ahead = ahead.map { Signpost(chapter: $0.chapter, spine: $0.spine, offset: $0.start, page: $0.page) }
             thinking = nil
             guard var turns = talks[h.id], !turns.isEmpty else { return }
-            turns[turns.count - 1] = t ?? AskTurn(depth: depth, question: q, failed: true)
+            // The answer fills in the question waiting for it, as the same turn: a new one put in its place came in after
+            // the card had scrolled, and the question stayed low with the answer under the fold.
+            var answered = t ?? AskTurn(depth: depth, question: q, failed: true)
+            answered.id = turns[turns.count - 1].id
+            turns[turns.count - 1] = answered
             talks[h.id] = turns
             saveTalks()
             guard let t else { return }
