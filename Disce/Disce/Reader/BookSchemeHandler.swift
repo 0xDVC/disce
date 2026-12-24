@@ -7,6 +7,22 @@ final class BookSchemeHandler: NSObject, WKURLSchemeHandler {
     let book: EPUBBook
     init(book: EPUBBook) { self.book = book }
 
+    /// For every web view that shows a book's files: refuses every address but theirs. A picture, a font, a redirect or
+    /// even a hint to connect early would tell a server when the page is read.
+    static let offline = Task { @MainActor in
+        let rules = """
+            [{"trigger": {"url-filter": ".*"}, "action": {"type": "block"}},
+             {"trigger": {"url-filter": "^book:"}, "action": {"type": "ignore-previous-rules"}},
+             {"trigger": {"url-filter": "^data:"}, "action": {"type": "ignore-previous-rules"}},
+             {"trigger": {"url-filter": "^about:"}, "action": {"type": "ignore-previous-rules"}}]
+            """
+        return await withCheckedContinuation { done in
+            WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "offline", encodedContentRuleList: rules) { list, _ in
+                done.resume(returning: list)
+            }
+        }
+    }
+
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         guard let url = task.request.url else { return }
         let path = url.bookPath

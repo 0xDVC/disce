@@ -33,8 +33,13 @@ struct BookWebView: NSViewRepresentable {
         web.navigationDelegate = context.coordinator
         web.underPageBackgroundColor = .clear
         web.setValue(false, forKey: "drawsBackground")
-        model.web = web
-        model.loadCurrent()
+        // No page loads before the rules are in: until the model has the view, it has nowhere to load one.
+        Task {
+            guard let rules = await BookSchemeHandler.offline.value else { return }
+            content.add(rules)
+            model.web = web
+            model.loadCurrent()
+        }
         context.coordinator.keys = pageKeys(model, in: web)
         return web
     }

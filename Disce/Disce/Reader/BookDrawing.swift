@@ -12,8 +12,10 @@ final class BookDrawing: NSObject, WKNavigationDelegate {
         guard let url = at.url else { return nil }
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(scheme, forURLScheme: "book")
-        // As on the page, nothing the book brings runs.
+        // As on the page, nothing the book brings runs, or reaches the network.
         config.defaultWebpagePreferences.allowsContentJavaScript = false
+        guard let rules = await BookSchemeHandler.offline.value else { return nil }
+        config.userContentController.add(rules)
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 800), configuration: config)
         web.navigationDelegate = self
         // Its ink only, to lie on a page of any colour.

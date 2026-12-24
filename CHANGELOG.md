@@ -135,6 +135,9 @@ Unreleased to the version and date, and copy that section into the update's note
 ### Security
 - A book can no longer run code of its own. A script inside an EPUB ran as its page opened and could reach the
   internet; now only Disce's own code runs on the page. A book's interactive parts stay still.
+- Opening a book's page no longer contacts any website. A book could load pictures, fonts and media from a server, which
+  told it when you were reading, or swap the page for a website. A picture a book keeps online now stays blank; links
+  you click still open in your browser.
 
 ## [0.4] - 2026-12-22
 

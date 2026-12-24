@@ -2,6 +2,7 @@ import Foundation
 import PDFKit
 import SwiftUI
 import Testing
+import WebKit
 @testable import BookKit
 @testable import Disce
 
@@ -61,32 +62,68 @@ private func book(_ extra: [(String, String)] = []) -> Data {
          ("OEBPS/xhtml/chapter2.xhtml", "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><h2 id=\"s1\">Stocks</h2></body></html>")] + extra)
 }
 
-/// A book is a file from anywhere, so nothing in it runs: its own scripts never reach the network or the reader.
+/// A book is a file from anywhere, so nothing in it runs or reaches the network.
 @MainActor
 struct BookScriptTests {
-    @Test func aBooksOwnScriptsNeverRun() async throws {
+    /// Runs `body` on a book whose first page is `page`, open in a window, once Disce's own script has laid it out.
+    private func opened(_ page: String, _ body: (ReaderModel) async throws -> Void) async throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let library = Library(root: dir)
-        let page = """
-            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>ran nothing</title></head>
-            <body><p id="p" onclick="document.title = 'ran a handler'">Words of the book.</p>
-            <script>document.title = 'ran a script'</script></body></html>
-            """
-        let record = BookRecord(id: "scripted", title: "Scripted", author: "", kind: .epub, file: "scripted.epub", added: .now)
-        try book([("OEBPS/xhtml/intro.xhtml", page)]).write(to: library.fileURL(record))
+        let record = BookRecord(id: "hostile", title: "Hostile", author: "", kind: .epub, file: "hostile.epub", added: .now)
+        try book([("OEBPS/xhtml/intro.xhtml", page), ("OEBPS/xhtml/dot.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\"/>")])
+            .write(to: library.fileURL(record))
         let model = try ReaderModel(record: record, library: library)
         let window = NSWindow(contentRect: CGRect(x: 40, y: 40, width: 700, height: 500), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: BookWebView(model: model))
         window.orderFrontRegardless()
         defer { model.close(); window.close() }
-
-        // Disce's own script still runs, and has laid the page out.
         for _ in 0..<100 where model.pageEnd == 0 { try await Task.sleep(for: .milliseconds(50)) }
         #expect(model.pageEnd > 0)
-        let title = try await model.web?.evaluateJavaScript("document.getElementById('p').click(); document.title") as? String
-        #expect(title == "ran nothing")
+        try await body(model)
+    }
+
+    @Test func aBooksOwnScriptsNeverRun() async throws {
+        try await opened("""
+            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>ran nothing</title></head>
+            <body><p id="p" onclick="document.title = 'ran a handler'">Words of the book.</p>
+            <script>document.title = 'ran a script'</script></body></html>
+            """) { model in
+            let title = try await model.web?.evaluateJavaScript("document.getElementById('p').click(); document.title") as? String
+            #expect(title == "ran nothing")
+        }
+    }
+
+    /// Hears of each address the page is refused, from WebKit itself: offline, a load that was let out fails as well.
+    private final class Refusals: NSObject, WKNavigationDelegate {
+        var paths: Set<String> = []
+        @objc(_webView:contentRuleListWithIdentifier:performedAction:forURL:)
+        func refused(_ web: WKWebView, _ list: String, _ action: NSObject, _ url: URL) {
+            if url.host() == "disce.invalid", action.value(forKey: "blockedLoad") as? Bool == true { paths.insert(url.lastPathComponent) }
+        }
+    }
+
+    /// A picture kept on a server would tell it when the page is read. The book's own pictures still show.
+    @Test func aBooksPageNeverReachesTheNetwork() async throws {
+        try await opened("""
+            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Words</title></head>
+            <body><p>Words of the book.</p><img id="own" src="dot.svg"/></body></html>
+            """) { model in
+            let web = try #require(model.web), refusals = Refusals()
+            web.navigationDelegate = refusals
+            _ = try await web.evaluateJavaScript("""
+                const add = (tag, at, rel) => {
+                    const el = document.createElement(tag); if (rel) el.rel = rel;
+                    el[at] = 'https://disce.invalid/' + (rel || tag); (rel ? document.head : document.body).append(el);
+                };
+                add('img', 'src'); add('iframe', 'src'); add('link', 'href', 'stylesheet');
+                setTimeout(() => location = 'https://disce.invalid/redirect', 200); 1
+                """)
+            for _ in 0..<40 where refusals.paths.count < 4 { try await Task.sleep(for: .milliseconds(50)) }
+            #expect(refusals.paths == ["img", "iframe", "stylesheet", "redirect"])
+            #expect(try await web.evaluateJavaScript("document.getElementById('own').naturalWidth") as? Int == 9)
+        }
     }
 }
 
