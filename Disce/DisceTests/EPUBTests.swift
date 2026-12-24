@@ -371,6 +371,19 @@ struct EPUBTests {
                  ("OEBPS/nav.xhtml", nav), ("OEBPS/all.xhtml", all)]).write(to: library.fileURL(r))
         let title = try await MainActor.run { try ReaderModel(record: r, library: library).chapterTitle(at: Position(spine: 0, offset: start)) }
         #expect(title == "Lecture I")
+
+        // Its sidebar row keeps to its paragraph: the words before the first sentence are the chapter's heading,
+        // which has no full stop to stop at.
+        let text = b.plainText(0).text as String
+        var candle = Highlight(spine: 0, start: start + 2, end: start + 8, text: "candle", meaning: .key, created: .distantPast)
+        candle.prefix = String(text.utf16.prefix(start + 2))
+        candle.suffix = String(text.utf16.dropFirst(start + 8))
+        let paragraph = try await MainActor.run { try ReaderModel(record: r, library: library).paragraph(of: candle) }
+        #expect(paragraph?.before == 2)
+        let (lead, trail) = MarkRow.sentence(around: candle, paragraph: paragraph)
+        #expect(lead == "A ")
+        #expect(trail == " burns.")
+        #expect(MarkRow.sentence(around: candle).lead.contains("Lecture"))
     }
 
     @Test func `a proceedings paper takes the page numbers printed on it, even when its PDF labels every page empty`() {

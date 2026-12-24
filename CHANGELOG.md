@@ -58,6 +58,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A highlight's row in the sidebar keeps to its paragraph. One in a section's first sentence began with the section's
+  heading run into it, as "1.1.1Expressions One easy way".
 - A book in Scroll reopens on the first line of the page you left, when that was the top of a chapter. SICP reopened
   on the line below.
 - Contents marks the section you're reading when a file opens on it, as each of SICP's does. It marked the section

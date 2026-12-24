@@ -76,7 +76,8 @@ struct SidebarView: View {
                             Section {
                                 ForEach(model.marks) { h in
                                     MarkRow(mark: h, lost: model.lost.contains(h.id), page: model.page(of: h),
-                                            serif: model.settings.serif, rule: h.id != model.marks.first?.id)
+                                            serif: model.settings.serif, rule: h.id != model.marks.first?.id,
+                                            paragraph: model.paragraph(of: h))
                                         // A highlight inside another is listed under it, set in.
                                         .padding(.leading, model.nested.contains(h.id) ? 16 : 0)
                                         .background(QuietSelection())
@@ -379,6 +380,8 @@ struct MarkRow: View {
     let serif: Bool
     /// A hairline above it, between it and the passage before, as Books' list has.
     let rule: Bool
+    /// How far its paragraph reaches before and after it, when the book says.
+    var paragraph: (before: Int, after: Int)? = nil
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -393,7 +396,7 @@ struct MarkRow: View {
     }
 
     private func details(_ ink: UInt32) -> some View {
-        let (lead, trail) = Self.sentence(around: mark)
+        let (lead, trail) = Self.sentence(around: mark, paragraph: paragraph)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 // The whole sentence, as Books lists it, with only the highlighted words in ink. Ten lines hold any
@@ -421,19 +424,28 @@ struct MarkRow: View {
 extension MarkRow {
     /// The rest of the sentence a highlight sits in, as far as the words saved around it reach: what comes before
     /// it since its sentence began, and what follows to its end. An ellipsis stands for the part that wasn't saved.
-    static func sentence(around mark: Highlight) -> (lead: String, trail: String) {
+    /// The sentence stays in its paragraph, `paragraph` long on each side when the book says: a heading has no full
+    /// stop, and the words before a chapter's first sentence ran on into its heading (\u{201C}1.1.1Expressions One\u{201D}).
+    static func sentence(around mark: Highlight, paragraph: (before: Int, after: Int)? = nil) -> (lead: String, trail: String) {
         // A figure highlighted itself has no sentence.
         if mark.wordless { return ("", "") }
-        let before = (mark.prefix ?? "").replacing(/\s+/, with: " ")
-        let after = (mark.suffix ?? "").replacing(/\s+/, with: " ")
+        var before = mark.prefix ?? "", after = mark.suffix ?? ""
+        let starts = paragraph.map { $0.before <= before.utf16.count } ?? false
+        let ends = paragraph.map { $0.after <= after.utf16.count } ?? false
+        if starts, let n = paragraph?.before { before = String(before.utf16.suffix(n)) ?? before }
+        if ends, let n = paragraph?.after { after = String(after.utf16.prefix(n)) ?? after }
+        before = before.replacing(/\s+/, with: " ")
+        after = after.replacing(/\s+/, with: " ")
         let end = /[.!?\u{2026}]["\u{201D}\u{2019})\]]*\s/
         var lead = ""
         if let m = before.matches(of: end).last { lead = String(before[m.range.upperBound...]) }
+        else if starts { lead = before }
         else if let space = before.firstIndex(of: " ") { lead = "\u{2026}" + String(before[space...]) }
         // Words that end their own sentence need nothing after them.
         if mark.text.contains(/[.!?\u{2026}]["\u{201D}\u{2019})\]]*$/) { return (lead.replacing(/^ +/, with: ""), "") }
         var trail = ""
         if let m = after.firstMatch(of: end) { trail = String(after[..<m.range.upperBound]) }
+        else if ends { trail = after }
         else if let space = after.lastIndex(of: " "), space > after.startIndex { trail = String(after[..<space]) + " \u{2026}" }
         return (lead.replacing(/^ +/, with: ""), trail.replacing(/\ +$/, with: ""))
     }

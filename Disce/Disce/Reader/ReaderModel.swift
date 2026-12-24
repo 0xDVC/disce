@@ -1171,6 +1171,18 @@ final class ReaderModel {
 
     /// The page a highlight is on, as the list shows it: a PDF page's own label, or the printed page a book's words
     /// were on, as the page's foot shows them.
+    /// Where each block of a file starts, by file, as the sidebar reads them for every highlight.
+    @ObservationIgnored private var blockStarts: [Int: [Int]] = [:]
+
+    /// How far a highlight's paragraph reaches before and after its words, so its sidebar row stays in it.
+    func paragraph(of h: Highlight) -> (before: Int, after: Int)? {
+        guard let epub, epub.spine.indices.contains(h.spine), !h.wordless else { return nil }
+        if blockStarts[h.spine] == nil { blockStarts[h.spine] = epub.plainText(h.spine).blocks }
+        guard let blocks = blockStarts[h.spine], let start = blocks.last(where: { $0 <= h.start }) else { return nil }
+        let next = blocks.first { $0 >= h.end && $0 > start } ?? Int.max
+        return (h.start - start, next == Int.max ? Int.max : next - h.end)
+    }
+
     func page(of h: Highlight) -> String? {
         guard pdf != nil else { return h.page }
         return pageLabels.indices.contains(h.spine) ? pageLabels[h.spine] : nil
