@@ -187,11 +187,11 @@ struct ReaderScriptTests {
         #expect(found[0] == 0, "\(found[0]) lengths left the heading apart from its words")
     }
 
-    /// A table like SICP's list of figures: too wide for its column, it's drawn smaller to fit rather than cut off
-    /// at the page's edge with an empty page after it; and taller than what's left of a page, it flows on over the
-    /// page with its heading and first row together.
+    /// A table like SICP's list of figures, a row of figure numbers: too wide for its column, it's drawn smaller to fit
+    /// rather than cut off at the page's edge with an empty page after it; and taller than what's left of a page, it
+    /// flows on over the page with its heading and first row together.
     @Test func aTableFitsItsColumnAndKeepsItsHeading() async throws {
-        let row = "<tr>" + String(repeating: "<td><a style='white-space:nowrap; margin:0 1ex'>Figure 3.15</a></td>", count: 8) + "</tr>"
+        let row = "<tr>" + String(repeating: "<td><a style='white-space:nowrap; margin:0 1ex'>3.15</a></td>", count: 10) + "</tr>"
         let html = "<html><body><p id='before'></p><h5>Chapter 3</h5><table>\(String(repeating: row, count: 40))</table></body></html>"
         let page = await Page(html, size: CGSize(width: 900, height: 700))
         defer { page.close() }

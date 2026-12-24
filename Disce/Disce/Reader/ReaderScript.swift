@@ -226,8 +226,12 @@ function fitTables() {
     const p = t.parentElement, cs = getComputedStyle(p);
     const room = paged() && p === document.body ? col : p.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     // Its own width: a table flowing on over a column break has a box spanning both columns.
-    const w = t.offsetWidth;
-    if (room > 0 && w > room + 1) t.style.zoom = room / w;
+    // Small letters don't shrink in proportion, so one pass can leave it too wide still: measure again.
+    for (let zoom = 1, n = 0; n < 5; n++) {
+      const w = t.offsetWidth * zoom;
+      if (room <= 0 || w <= room + 1) break;
+      t.style.zoom = zoom *= room / w;
+    }
   }
 }
 function apply() {
