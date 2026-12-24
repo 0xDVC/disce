@@ -126,6 +126,10 @@ Unreleased to the version and date, and copy that section into the update's note
 - What you saved for later is offered when you read past a chapter, even when the next page opens in the following chapter's subsections, and names the chapter you finished.
 - Back (⌘[) over Practice or what you saved now takes you back to the page, instead of moving the hidden page underneath; Add Bookmark (⌘D) waits until the page is showing.
 
+### Security
+- A book can no longer run code of its own. A script inside an EPUB ran as its page opened and could reach the
+  internet; now only Disce's own code runs on the page. A book's interactive parts stay still.
+
 ## [0.4] - 2026-12-22
 
 ### Added

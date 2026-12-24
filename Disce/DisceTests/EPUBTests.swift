@@ -1,5 +1,6 @@
 import Foundation
 import PDFKit
+import SwiftUI
 import Testing
 @testable import Disce
 
@@ -57,6 +58,35 @@ private func book(_ extra: [(String, String)] = []) -> Data {
          ("OEBPS/nav.xhtml", nav), ("OEBPS/xhtml/intro.xhtml", "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><span id=\"pg_1\"/><p>Hi</p></body></html>"),
          ("OEBPS/xhtml/chapter1.xhtml", chapter1),
          ("OEBPS/xhtml/chapter2.xhtml", "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><h2 id=\"s1\">Stocks</h2></body></html>")] + extra)
+}
+
+/// A book is a file from anywhere, so nothing in it runs: its own scripts never reach the network or the reader.
+@MainActor
+struct BookScriptTests {
+    @Test func aBooksOwnScriptsNeverRun() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let library = Library(root: dir)
+        let page = """
+            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>ran nothing</title></head>
+            <body><p id="p" onclick="document.title = 'ran a handler'">Words of the book.</p>
+            <script>document.title = 'ran a script'</script></body></html>
+            """
+        let record = BookRecord(id: "scripted", title: "Scripted", author: "", kind: .epub, file: "scripted.epub", added: .now)
+        try book([("OEBPS/xhtml/intro.xhtml", page)]).write(to: library.fileURL(record))
+        let model = try ReaderModel(record: record, library: library)
+        let window = NSWindow(contentRect: CGRect(x: 40, y: 40, width: 700, height: 500), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: BookWebView(model: model))
+        window.orderFrontRegardless()
+        defer { model.close(); window.close() }
+
+        // Disce's own script still runs, and has laid the page out.
+        for _ in 0..<100 where model.pageEnd == 0 { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(model.pageEnd > 0)
+        let title = try await model.web?.evaluateJavaScript("document.getElementById('p').click(); document.title") as? String
+        #expect(title == "ran nothing")
+    }
 }
 
 struct EPUBTests {

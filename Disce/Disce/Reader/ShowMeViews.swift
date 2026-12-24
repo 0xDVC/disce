@@ -35,7 +35,9 @@ final class FigureStage: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
         super.init()
         config.userContentController.add(self, name: "showMe")
         web.navigationDelegate = self
+        #if DEBUG
         web.isInspectable = true
+        #endif
         web.underPageBackgroundColor = .clear
         // An empty page starts the view's process now, while he reads, instead of when he first opens a figure.
         web.loadHTMLString("", baseURL: nil)

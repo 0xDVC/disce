@@ -35,13 +35,18 @@ struct BookWebView: NSViewRepresentable {
 
     private func makeWeb(context: Context) -> BookWeb {
         let config = WKWebViewConfiguration()
+        // A book is a file from anywhere, and this view can reach the network and the reader's message handler: only
+        // Disce's own script runs in it, never one the book brings.
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
         if let scheme = model.scheme { config.setURLSchemeHandler(scheme, forURLScheme: "book") }
         let content = config.userContentController
         content.addUserScript(WKUserScript(source: readerScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         content.add(context.coordinator, name: "disce")
         let web = BookWeb(frame: .zero, configuration: config)
         web.model = model
+        #if DEBUG
         web.isInspectable = true
+        #endif
         web.navigationDelegate = context.coordinator
         web.underPageBackgroundColor = .clear
         web.setValue(false, forKey: "drawsBackground")
