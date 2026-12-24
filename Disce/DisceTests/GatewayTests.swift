@@ -746,6 +746,24 @@ struct GatewayTests {
         // Only the one sentence that states it: the next sentence, however close, is left to the book.
         #expect(c.passage == quote)
         #expect(c.card(book: "kurose").context == "3.7 TCP Congestion Control \u{00B7} page 264")
+        // His answer is read against the whole paragraph, which can give the reason the sentence only names; the card
+        // still shows the one sentence.
+        let paragraphText = "TCP\u{2019}s sender watches for loss. When a loss is detected, the sender halves its congestion window. "
+            + "It then grows the window again, one segment per round trip. Nothing else changes here."
+        #expect(c.card(book: "kurose").passage == paragraphText)
+        #expect(c.card(book: "kurose").answer == quote)
+
+        // An idea saved before it kept its paragraph gets it the next time its section comes round, without a request.
+        let file = ConceptWriter.file(folder, book: "kurose")
+        let old = ConceptWriter.load(folder, book: "kurose").mapValues { s in
+            ConceptWriter.Saved(concepts: s.concepts.map { var c = $0; c.around = nil; return c }, model: s.model, retention: s.retention)
+        }
+        try JSONEncoder().encode(old).write(to: file)
+        #expect(ConceptWriter.concepts(folder, book: "kurose").first?.card(book: "kurose").passage == quote)
+        let asked = await fake.sent.count
+        await writer.prepare(book: "kurose") { Chunk.cut(Self.section) }
+        #expect(await fake.sent.count == asked)
+        #expect(ConceptWriter.concepts(folder, book: "kurose").first?.card(book: "kurose").passage == paragraphText)
     }
 
     /// Pearl's ladder: a mechanism is first asked what happens when something changes (doing); why it happened

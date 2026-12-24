@@ -12,19 +12,23 @@ nonisolated struct Concept: Codable, Hashable, Sendable, Placed {
     let spine: Int
     /// Where the quote starts, counted the way the reader script counts.
     let offset: Int
-    /// The sentences around the quote: what's shown after he answers, and what his answer is read against.
+    /// The sentence holding the quote: what's shown after he answers.
     let passage: String
     let section: String
     let page: String?
     /// The idea is cause and effect: changing one thing in it changes another. Nil, for ideas saved without it, counts
     /// as true.
     var mechanism: Bool? = nil
+    /// The paragraph around `passage`, which his answer is read against: the reason an idea's sentence names often
+    /// comes in the sentences before it. Nil for ideas saved before it was kept, until their section is read again.
+    var around: String? = nil
 
     func card(book: String) -> Card {
         Card(id: "\(book)/concept:\(spine):\(offset)", book: book, source: .concept,
              context: placeName(section, page: page),
              cue: question, prompt: mechanism ?? true ? "What happens, and why" : "In your own words",
-             answer: passage, lead: nil, note: nil, spine: spine, offset: offset, concept: name, mechanism: mechanism ?? true)
+             answer: passage, lead: nil, note: nil, spine: spine, offset: offset, concept: name, mechanism: mechanism ?? true,
+             around: around)
     }
 }
 
@@ -78,8 +82,9 @@ actor ConceptWriter {
         defer { running.remove(book) }
         // Text another cut of the book already has concepts in (older PDF sections were cut at page breaks) isn't
         // written again, so no idea is asked about twice.
-        let saved = Self.load(folder, book: book), have = saved.values.flatMap(\.concepts)
-        let todo = chunks().filter { c in saved[c.key] == nil && !have.contains { c.holds($0) } }
+        let saved = Self.load(folder, book: book), have = saved.values.flatMap(\.concepts), given = chunks()
+        Self.fillParagraphs(saved, from: given, folder: folder, book: book)
+        let todo = given.filter { c in saved[c.key] == nil && !have.contains { c.holds($0) } }
         for chunk in todo {
             // Ideas already found earlier in the same section, so a long section isn't asked about the same idea twice.
             let known = Self.load(folder, book: book).filter { $0.value.concepts.first?.section == chunk.section }
@@ -91,6 +96,26 @@ actor ConceptWriter {
             JSONFile.save(saved, to: Self.file(folder, book: book))
         }
         return nil
+    }
+
+    /// Ideas saved before each kept its paragraph get it from the book's own text, for the sections in `chunks`: no
+    /// request, and the questions stay as they were.
+    private nonisolated static func fillParagraphs(_ saved: [String: Saved], from chunks: [Chunk], folder: URL, book: String) {
+        let passages = chunks.flatMap(\.passages)
+        var out = saved, changed = false
+        for (key, s) in saved where s.concepts.contains(where: { $0.around == nil }) {
+            out[key] = Saved(concepts: s.concepts.map { c in
+                guard c.around == nil,
+                      let p = passages.first(where: { $0.spine == c.spine && c.offset >= $0.start && c.offset < $0.start + ($0.text as NSString).length }),
+                      let r = Grounding.locate(c.quote, in: p.text) else { return c }
+                var c = c
+                c.around = Grounding.paragraph(around: r, in: p.text, words: Grounding.vocabulary(p.text))
+                changed = true
+                return c
+            }, model: s.model, retention: s.retention)
+        }
+        guard changed else { return }
+        try? JSONEncoder().encode(out).write(to: file(folder, book: book), options: .atomic)
     }
 
     private func write(_ chunk: Chunk, known: [String]) async throws -> [Concept] {
@@ -162,7 +187,8 @@ nonisolated extension Grounding {
                 guard !out.contains(where: { $0.spine == p.spine && $0.offset == offset }) else { break }
                 out.append(Concept(name: name, quote: mend((p.text as NSString).substring(with: r), words: words), question: question,
                                    spine: p.spine, offset: offset, passage: sentence(around: r, in: p.text, words: words),
-                                   section: chunk.section, page: p.page, mechanism: c.mechanism))
+                                   section: chunk.section, page: p.page, mechanism: c.mechanism,
+                                   around: paragraph(around: r, in: p.text, words: words)))
                 break
             }
         }

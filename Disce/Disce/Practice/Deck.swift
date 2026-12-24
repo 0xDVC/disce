@@ -33,9 +33,12 @@ nonisolated struct Card: Identifiable, Hashable, Sendable, Placed {
     var his = ""
     /// The book's words Ask rested its answers to him on, beyond the highlight's own.
     var also: [String] = []
+    /// For a concept card, the paragraph around `answer`, which holds the reason its sentence names.
+    var around: String? = nil
 
-    /// All of the book this card's answer is read against, and shown with.
-    var passage: String { ([answer] + also).joined(separator: "\n\n") }
+    /// All of the book this card's answer is read against: what the grader and the tutor see. Only `answer` and
+    /// `also` are shown.
+    var passage: String { ([around ?? answer] + also).joined(separator: "\n\n") }
 
     /// `context` in its two parts: \u{201C}Bathtubs 101\u{201D} and \u{201C}17\u{201D}.
     var section: String { context.components(separatedBy: " \u{00B7} page ").first ?? context }

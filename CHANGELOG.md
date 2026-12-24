@@ -55,6 +55,9 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- Practice no longer counts an answer that says what happens without why as having the idea. Its questions about an idea
+  now read your answer against the book's whole paragraph, not only the sentence it shows you, which often names the
+  idea without its reason. Ideas Disce found before this get their paragraph the next time you read their chapter.
 - When Practice's tutor names the idea in your answer and the book's words come up, the book's sentence shows once
   instead of twice.
 - A follow-up question in Ask now rises to the top of the card with its answer under it. Before, it stayed near the

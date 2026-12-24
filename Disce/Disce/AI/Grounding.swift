@@ -77,6 +77,20 @@ nonisolated extension Grounding {
         return NSRange(location: from[a], length: end - from[a])
     }
 
+    /// The paragraph holding `r`: what an answer to the card is read against. The sentence a card shows can name an
+    /// idea whose reason the sentences before it give (\u{201C}This preservation\u{2026} I call Natural Selection\u{201D}), and
+    /// read against that sentence alone, an answer without the reason looked whole. A paragraph longer than `most`
+    /// (a PDF page can be one) gives way to the whole sentences within `most` characters around `r`.
+    static func paragraph(around r: NSRange, in text: String, words: Set<String> = [], most: Int = 1500) -> String {
+        let s = text as NSString
+        guard s.length > most else { return mend(text, words: words) }
+        var start = max(0, min(r.location - (most - r.length) / 2, s.length - most))
+        var end = min(s.length, max(start + most, NSMaxRange(r)))
+        while start > 0, start < r.location, !Self.ends(s, start - 1) { start += 1 }
+        while end < s.length, end > NSMaxRange(r), !Self.ends(s, end - 1) { end -= 1 }
+        return mend(s.substring(with: NSRange(location: start, length: end - start)), words: words)
+    }
+
     /// The one sentence holding `r`: all of the book a card shows. A sentence too long to read at a glance gives
     /// way to the quote itself.
     static func sentence(around r: NSRange, in text: String, words: Set<String> = [], most: Int = 320) -> String {
