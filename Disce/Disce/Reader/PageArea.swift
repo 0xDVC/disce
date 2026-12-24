@@ -42,7 +42,8 @@ struct PageArea: View {
             // book passes beneath them and fades out into the paper.
             let bar = Self.bar
             ZStack(alignment: .topLeading) {
-                model.paper.ignoresSafeArea()
+                // It runs under the sidebar, whose glass takes its tint from it, so it changes with the window's fade.
+                model.paper.animation(ReaderModel.paperFade, value: model.paper).ignoresSafeArea()
                 Group {
                     if model.pdf != nil { PDFPageView(model: model, top: bar) } else { BookWebView(model: model) }
                 }

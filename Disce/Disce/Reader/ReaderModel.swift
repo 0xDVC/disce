@@ -59,20 +59,33 @@ final class ReaderModel {
     }
     /// The Mac is in Dark Mode. The page follows it, unless the theme is Night, which is always dark.
     private(set) var systemDark = NSApp.effectiveAppearance.isDark {
+        willSet { if newValue != systemDark { crossfade() } }
         didSet { if systemDark != oldValue { call("settings", settingsJSON); drawPDFMarks() } }
     }
     @ObservationIgnored private var appearanceWatch: NSKeyValueObservation?
+    /* ─────────────────────────────────────────────────────────
+     * A NEW THEME OR LAYOUT, OR THE MAC TURNING DARK
+     *
+     *    0ms   the click: the new look is laid out under a picture of the old one
+     *   80ms   the window fades to it; the paper under the sidebar's glass changes along
+     *  480ms   done
+     * ───────────────────────────────────────────────────────── */
+    /// The wait gives PDFKit time to draw the new page, which it does in pieces, in the background: a fade begun at
+    /// once showed the page hold its old colours, then drop to the new ones a third of the way in.
+    static let fade = (wait: 0.08, length: 0.4)
+    /// The paper under the sidebar's glass: the glass is drawn live by the system, outside the window's fade, and
+    /// takes its tint from what's beneath. Cut over, the sidebar went half dark on the click, before the page moved.
+    static let paperFade = Animation.easeInOut(duration: fade.length).delay(fade.wait)
+
     /// A new theme or layout fades in over the whole window at once, as in Books. Cut over, the window and the
     /// margins changed first and a PDF's pages a moment later: a sepia page stood in a black window, then a white one.
-    /// The old picture stays a moment while the new one is drawn, since PDFKit draws a page in pieces over a few
-    /// frames, and a fade begun at once showed the pieces still in the old colours.
     private func crossfade() {
         guard let layer = (web ?? pdfView)?.window?.contentView?.layer else { return }
         let fade = CATransition()
         fade.type = .fade
-        fade.beginTime = CACurrentMediaTime() + 0.08
+        fade.beginTime = CACurrentMediaTime() + Self.fade.wait
         fade.fillMode = .backwards
-        fade.duration = 0.25
+        fade.duration = Self.fade.length
         fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         layer.add(fade, forKey: "settings")
     }

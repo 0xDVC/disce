@@ -58,8 +58,9 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
-- Changing theme or layout fades the whole window to the new look at once, as Books does. Before, the window and
-  margins changed first and a PDF's pages a moment later, so a sepia page could sit in a black window.
+- Changing theme or layout, or turning on the Mac's Dark Mode, fades the whole window to the new look in one motion,
+  sidebar included, as Books does. Before, the sidebar and margins changed first and a PDF's pages a moment later, so
+  a sepia page could sit in a black window.
 - Words highlighted over a formula, such as SICP's "n²", are saved on their line as "n^2", not a letter or digit
   a line, in the card, the sidebar, Ask and Practice.
 - The "Answer what you missed" offer steps aside while a highlight's card is open, and comes back when it closes. It
