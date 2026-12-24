@@ -189,6 +189,9 @@ struct ReaderScriptTests {
         // Opened again, a highlight with those words is found where it was, and again a little off its place.
         let words = try #require(page.words), start = try #require(page.start)
         let end = try #require(page.selEnd)
+        // Highlights joined into one take their words from the page the same way, on one line.
+        let joined = try await page.web.evaluateJavaScript("disce.words(\(start), \(end))") as? String
+        #expect(joined?.hasPrefix("A process requiring n^2 steps and one requiring 3n^2+17 both have Θ(n^2) growth.") == true)
         let again = await Page(html, size: CGSize(width: 900, height: 700))
         defer { again.close() }
         let quoted = words.replacingOccurrences(of: "\n", with: "\\n")

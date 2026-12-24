@@ -621,7 +621,7 @@ T.highlights = list => {
   for (const b of notes.querySelectorAll('.disce-note')) if (noteless.has(b.dataset.id)) b.classList.add('new');
 };
 /* The words between two offsets, as a selection of them would read. */
-T.words = (a, b) => { const r = rangeFor(a, b); return r ? r.toString().replace(/\s+/g, ' ').trim() : ''; };
+T.words = (a, b) => { const r = rangeFor(a, b); return r ? formulas(r.toString(), r).replace(/\s+/g, ' ').trim() : ''; };
 /* Search: the nth match of the pattern in this file's text, marked and brought on screen. */
 let finder = null;
 if (window.Highlight && CSS.highlights) { finder = new Highlight(); CSS.highlights.set('hl-find', finder); }
@@ -888,9 +888,10 @@ function formula(el) {
   }
 }
 /* The selected words, a paragraph a line, each formula written out on its line. The page reads a formula's pieces
-   in turn, so each formula whole in the selection is found by its pieces, in order, and put back as one. */
-function said(s, r) {
-  let text = s.toString();
+   in turn, so each formula whole in the words is found by its pieces, in order, and put back as one. */
+function said(s, r) { return formulas(s.toString(), r).trim().replace(/[ \t]*\n(?:[ \t]*\n)+/g, '\n'); }
+/* `text`, the words of range `r` as the page read them out, with each formula whole in it written out. */
+function formulas(text, r) {
   const maths = [...document.body.querySelectorAll('math')].filter(m => r.intersectsNode(m));
   let at = 0;
   for (const m of maths) {
@@ -909,7 +910,7 @@ function said(s, r) {
     const put = lead + formula(m) + tail;
     text = before + put + after; at = before.length + put.length;
   }
-  return text.trim().replace(/[ \t]*\n(?:[ \t]*\n)+/g, '\n');
+  return text;
 }
 /* The words last reported as selected. A right click can select a word by itself, which isn't his selection. */
 let picked = null;
