@@ -28,6 +28,8 @@ Unreleased to the version and date, and copy that section into the update's note
   every idea.
 
 ### Changed
+- Ask answers a plain question about twice as fast, as the model thinks less for it. Go Deeper keeps its longer
+  thinking, which its answers need.
 - Practice writes the next question while you answer this one, and opens on one that's ready when it can, so you seldom
   wait for “Thinking of a question…”. Close Practice before answering and the same question is there when you return.
 - Practice opens your highlights, and a book's boxed ideas, with a real question that aims at what you asked or noted

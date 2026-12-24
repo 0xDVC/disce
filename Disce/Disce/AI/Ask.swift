@@ -229,7 +229,10 @@ extension Gateway {
         for attempt in 0..<2 {
             let data: Data
             do {
-                data = try await fill(Self.askForm, tier: .live, system: Self.askRules, text: text, images: figure.map { [$0] } ?? [])
+                // A plain question is answered as well at medium effort, in under half the time. Going deeper isn't: it needs
+                // the thinking to find the level below.
+                data = try await fill(Self.askForm, tier: .live, system: Self.askRules, text: text, effort: depth == .question ? "medium" : nil,
+                                      images: figure.map { [$0] } ?? [])
             } catch {
                 // A key that's refused or out of credit fails every time, so it says so rather than \u{201C}just now\u{201D}.
                 if let why = Self.inSettings(error) { return AskTurn(depth: depth, question: question, failed: true, why: why) }

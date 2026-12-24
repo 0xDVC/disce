@@ -165,6 +165,22 @@ struct GatewayTests {
         #expect(await ask(Fake(org: "org-zdr", error: "overloaded")) == nil)
     }
 
+    /// A plain question thinks at medium effort, twice as fast and as good; going deeper keeps the model's default.
+    @Test func `Ask thinks less for a plain question than for going deeper`() async throws {
+        let here = Passage(spine: 7, start: 0, text: passage, chapter: "Congestion", chapterKey: 7, page: "263")
+        func effort(_ depth: Depth) async throws -> String? {
+            let f = Fake(org: "org-zdr", reply: ["check": false, "answer": "It cuts the window in half.",
+                                                 "quotes": ["the sender halves its congestion window"], "beyond": "", "show": ""])
+            _ = await Gateway(config: confirmed, transport: f).ask(depth, question: "Why halve it?", selected: "halves its congestion window",
+                                                                   around: [here], before: [])
+            let sent = try #require(await f.lastBody)
+            let body = try #require(try JSONSerialization.jsonObject(with: sent) as? [String: Any])
+            return (body["output_config"] as? [String: Any])?["effort"] as? String
+        }
+        #expect(try await effort(.question) == "medium")
+        #expect(try await effort(.deeper) == nil)
+    }
+
     /// A connection that drops is tried once more; one that won't come back is named as the network, not the book.
     @Test func `Ask tries a dropped connection again, and says so when it stays down`() async throws {
         let here = Passage(spine: 7, start: 0, text: passage, chapter: "Congestion", chapterKey: 7, page: "263")
