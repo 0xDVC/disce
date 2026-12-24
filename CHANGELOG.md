@@ -58,6 +58,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A chapter that starts on the right-hand page of a spread stays the place once you go to it: Contents marks it, and the
+  book reopens on it. Before, the facing page was saved, so switching to Single showed the end of the section before.
 - Changing theme or layout, or turning on the Mac's Dark Mode, fades the whole window to the new look in one motion,
   sidebar included, as Books does. Before, the sidebar and margins changed first and a PDF's pages a moment later, so
   a sepia page could sit in a black window.

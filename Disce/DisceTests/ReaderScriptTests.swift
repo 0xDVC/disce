@@ -9,6 +9,8 @@ struct ReaderScriptTests {
         let web: WKWebView
         let window: NSWindow
         private(set) var place: Int?
+        /// The place saved for next time.
+        private(set) var kept: Int?
         private(set) var entry: Int?
         /// The place the page first reported.
         private(set) var first: Int?
@@ -48,7 +50,7 @@ struct ReaderScriptTests {
             guard let body = m.body as? [String: Any] else { return }
             switch body["type"] as? String {
             case "ready": ready?.resume(); ready = nil
-            case "place": if first == nil { first = body["offset"] as? Int }; place = body["offset"] as? Int; entry = body["entry"] as? Int; end = body["end"] as? Int; page = body["page"] as? Int; pages = body["pages"] as? Int
+            case "place": if first == nil { first = body["offset"] as? Int }; place = body["offset"] as? Int; kept = body["kept"] as? Int; entry = body["entry"] as? Int; end = body["end"] as? Int; page = body["page"] as? Int; pages = body["pages"] as? Int
                 left = body["left"] as? Int
             case "select": selected = (body["rect"] as? [NSNumber])?.map(\.doubleValue); words = body["text"] as? String
                 start = body["start"] as? Int; selEnd = body["end"] as? Int; prefix = body["prefix"] as? String
@@ -342,6 +344,32 @@ struct ReaderScriptTests {
         try await Task.sleep(for: .milliseconds(300))
         #expect(page.page == 0)
         #expect(try #require(page.left) > 2)
+    }
+
+    /// A chapter gone to that starts on the right-hand page of a spread is the place, though the facing page comes
+    /// first: Contents marks it, and the book reopens on it in Single, not on the end of the section before.
+    @Test func aChapterOnASpreadsRightPageIsThePlace() async throws {
+        let body = "<h1 id='a'>List</h1>" + (0..<14).map { "<p>Heading to Chapter \($0)</p>" }.joined()
+            + "<h1 id='b'>Chapter I.</h1>" + Self.body
+        let html = "<html><body>\(body)</body></html>"
+        let anchors = "[[1, 'id', 'a', true], [2, 'id', 'b', true]]"
+        let page = await Page(html, size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: \(anchors), highlights: [], target: {kind: 'id', value: 'b'}})")
+        try await Task.sleep(for: .milliseconds(300))
+        let right = try await page.web.evaluateJavaScript("document.getElementById('b').getBoundingClientRect().left > innerWidth / 2") as? Bool
+        try #require(right == true && page.page == 0)
+        #expect(page.entry == 2)
+        let kept = try #require(page.kept)
+
+        let single = await Page(html, size: CGSize(width: 900, height: 700))
+        defer { single.close() }
+        await single.js("disce.start({settings: \(Self.settings.replacingOccurrences(of: "two", with: "single")), anchors: \(anchors), highlights: [], target: {kind: 'offset', value: \(kept)}})")
+        try await Task.sleep(for: .milliseconds(300))
+        let seen = try await single.web.evaluateJavaScript("""
+            (() => { const r = document.getElementById('b').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })()
+            """) as? Bool
+        #expect(seen == true)
     }
 
     /// A section whose place in the file is an empty anchor before its heading, on a line of its own, opens on the

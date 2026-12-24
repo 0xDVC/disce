@@ -656,7 +656,7 @@ final class ReaderModel {
         moved()
         offerAgain()
         if let e = endAt, e != Position(spine: spine, offset: offset) { endAt = nil }
-        library.setPosition(record.id, Position(spine: spine, offset: offset), progress: progress)
+        library.setPosition(record.id, Position(spine: spine, offset: m["kept"] as? Int ?? offset), progress: progress)
         revealPending()
     }
 
