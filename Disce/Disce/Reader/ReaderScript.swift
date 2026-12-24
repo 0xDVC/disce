@@ -602,6 +602,8 @@ T.start = o => {
   /* The browser hyphenates only words whose language it knows. Many books name it in their package and not on
      their pages, and without it justified lines open wide gaps between words. */
   if (o.lang && !root.lang && !root.getAttribute('xml:lang') && !document.body?.lang) root.lang = o.lang;
+  // The book's last file has no chapter after it: its end is said at the page's foot instead.
+  if (o.last) next.remove();
   drawings(); S = o.settings; apply();
   anchorOffs = o.anchors.map(a => [a[0], a[1] === 'start' ? 0 : resolve({kind: a[1], value: a[2]}), a[3]]);
   breaks = [...document.querySelectorAll('[role~="doc-pagebreak"],[id^="pg_"]')]

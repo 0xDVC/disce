@@ -60,6 +60,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- In Scroll, the book's last chapter no longer ends with a Next Chapter button that the end of the book notice covered.
+  Scrolling down to its last words shows that notice.
 - A highlight over an equation in a PDF covers all of it as one even block. A fraction's highlight was thinner than the
   selection and left its bottom part out, and in some papers shrank to a hairline.
 - Formulas in a web page saved as a PDF from Chrome are part of what you select, highlight, copy or ask about, and of

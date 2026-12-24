@@ -636,6 +636,7 @@ final class ReaderModel {
                                     "showMe": showMeJSON, "target": js(loadTarget)]
         if let loadEntry { start["entry"] = loadEntry }
         if let lang = epub?.language { start["lang"] = lang }
+        if spine == (epub?.spine.count ?? 0) - 1 { start["last"] = true }
         call("start", start)
         if let d = entering {
             entering = nil
@@ -685,7 +686,10 @@ final class ReaderModel {
         offerAgain()
         if let e = endAt, e != Position(spine: spine, offset: offset) { endAt = nil }
         library.setPosition(record.id, Position(spine: spine, offset: keptOffset), progress: progress)
-        if readOn, m["atEnd"] as? Bool == true, spine == (epub?.spine.count ?? 0) - 1 { Task { await finishIfRead() } }
+        if readOn, m["atEnd"] as? Bool == true, spine == (epub?.spine.count ?? 0) - 1 {
+            // Scroll has no page to turn past: its last words are the end.
+            if settings.layout == .scroll { reachedEnd() } else { Task { await finishIfRead() } }
+        }
         revealPending()
     }
 

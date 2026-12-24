@@ -315,6 +315,16 @@ struct ReaderScriptTests {
         #expect(page.place == 0)
     }
 
+    /// In Scroll a chapter ends with a Next Chapter button, but the book's last file has no chapter after it.
+    @Test(arguments: [false, true]) func onlyTheBooksLastFileHasNoNextChapter(last: Bool) async throws {
+        let scroll = Self.settings.replacingOccurrences(of: #""layout":"two""#, with: #""layout":"scroll""#)
+        let page = await Page("<html><body><p>The end.</p></body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(scroll), anchors: [], highlights: [], target: {kind: 'start'}, last: \(last)})")
+        let shown = try await page.web.evaluateJavaScript("document.querySelector('.disce-next')?.offsetParent != null") as? Bool
+        #expect(shown == !last)
+    }
+
     /// Reopening a book in Scroll lands on the place it saved, and that place is saved again: not the line above it,
     /// a line further back on every reopen. The place is mid-paragraph, where the line above is close.
     @Test func reopeningInScrollKeepsThePlace() async throws {
