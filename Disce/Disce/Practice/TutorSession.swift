@@ -113,9 +113,9 @@ import SwiftUI
 
     /// The tutor's offers beside its latest question: a familiar case, once, and the explanation, his at any question
     /// as the socratic-tutor skill's \u{201C}just tell me\u{201D} is. Being told earns nothing on his rung: only his cold
-    /// answer places the card.
+    /// answer places the card. None while his answer is being read: the tutor's next move comes from that.
     var offers: [Move] {
-        guard let last = turns.last, [.narrower, .simpler, .answer, .counter].contains(last.move), !shown else { return [] }
+        guard let last = turns.last, [.narrower, .simpler, .answer, .counter].contains(last.move), !shown, !reading else { return [] }
         return (turns.contains { $0.move == .simpler } ? [] : [.simpler]) + [.explain]
     }
 

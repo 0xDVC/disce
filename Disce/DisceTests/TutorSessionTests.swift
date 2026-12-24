@@ -92,6 +92,7 @@ private func label(_ showed: Showed, wrong: String = "", closer: Bool = false) -
 private func move(_ say: String, quote: String = "") -> String { filled(["say": say, "quote": quote]) }
 
 private let narrower = move("What happens to the stock once something has pushed it upward?")
+private let narrower2 = move("Now suppose somebody drains it instead: where does the level head next?")
 private let simpler = move("When your group chat suddenly gets very busy, what do people in it tend to do?")
 private let explanation = move("The loop pushes back against any change: push the stock up and it pulls it down again.",
                                quote: "If you push a stock too far up, a balancing loop will try to pull it back down")
@@ -105,6 +106,28 @@ private let pushback = move("Some stocks keep drifting further from their starti
 
 /// The tutor session through its own actions, against a scripted model: what he sees, and what leaves the Mac.
 @MainActor struct TutorSessionTests {
+    @Test func `an offer taken while his answer is being read waits, so the tutor makes one move, not two`() async {
+        let model = Model(labels: [label(.missing), label(.missing, closer: true)], moves: [.narrower: [narrower, narrower2], .explain: [explanation]],
+                          hold: true)
+        let s = session(model)
+        func answer(_ words: String, meanwhile: () async -> Void = {}) async {
+            let done = Task { await s.answer(words) }
+            while !s.reading { await Task.yield() }
+            await meanwhile()
+            while s.reading { await model.release(); await Task.yield() }
+            await done.value
+        }
+        await answer("it stays where it is")
+        #expect(s.offers.contains(.explain))
+        await answer("it goes back a bit") {
+            #expect(s.offers.isEmpty)
+            await s.take(.explain)
+        }
+        #expect(await model.asked == ["label", "narrower", "label", "narrower"])
+        #expect(s.turns.map(\.move) == [.narrower, .narrower])
+        #expect(s.offers.contains(.explain))
+    }
+
     @Test func `lost partway, the tutor steps back without reading his reply, and "I don't know" cold sends nothing`() async {
         let model = Model(labels: [label(.missing)], moves: [.narrower: [narrower], .simpler: [simpler]])
         let s = session(model)
