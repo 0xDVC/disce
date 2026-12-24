@@ -66,6 +66,8 @@ function sheet() {
   object.disce-lines{background:none!important;box-shadow:none;filter:invert(.88) hue-rotate(180deg)}` : ''}
   body a,body a *{color:inherit!important;text-decoration:none}
   body :is(sup,.en-ref,[role~="doc-noteref"]) a,body a[role~="doc-noteref"],body sup a *{color:${S.link}!important}
+  /* A drawing is a page of its own, which would keep a click on it to itself. */
+  object.disce-drawing{pointer-events:none}
   img,svg,video,object{max-width:100%!important;height:auto;max-height:${paged() ? 'calc(100vh - 2em)' : '80vh'}!important;object-fit:contain;break-inside:avoid}
   /* A heading stays on one page, and on the page its words start on: one holding a picture's caption above the
      chapter's number split, and its contents row opened on the end of the chapter before; one at a page's foot
@@ -388,7 +390,7 @@ function setHighlights(list) {
   for (const h of list) {
     // A figure highlighted itself is found by its picture; of several the same, the nearest to where it was.
     if (h.figure) {
-      const img = [...document.images].filter(i => pathOf(i) === h.figure).map(i => [Math.abs(textAfter(i) - h.start), i])
+      const img = [...document.images, ...embedded()].filter(i => pathOf(i) === h.figure).map(i => [Math.abs(textAfter(i) - h.start), i])
         .sort((a, b) => a[0] - b[0])[0]?.[1];
       if (!img) { gone.push(h.id); continue; }
       const r = document.createRange(); r.selectNode(img);
@@ -524,14 +526,24 @@ const box = (r, at) => {
 };
 
 /* Books embed drawings as objects, sized in the book's own units. Narrowed to a column, one keeps its shape. */
+const embedded = () => [...document.querySelectorAll('object.disce-drawing')];
 function drawings() {
   for (const o of document.querySelectorAll('object')) {
+    if (/^image\//.test(o.type) || /\.(svg|png|jpe?g|gif)$/i.test(pathOf(o))) o.classList.add('disce-drawing');
     const w = o.style.width || o.getAttribute('width') || '', h = o.style.height || o.getAttribute('height') || '';
     const unit = s => s.trim().replace(/^[\d.]+/, '');
     if (parseFloat(w) > 0 && parseFloat(h) > 0 && unit(w) === unit(h) && unit(w) !== '%') {
       o.style.width = /[a-z]/i.test(w) ? w : w + 'px'; o.style.aspectRatio = `${parseFloat(w)} / ${parseFloat(h)}`; o.style.height = 'auto';
     }
-    const look = () => { const d = o.contentDocument; o.classList.toggle('disce-lines', !!d && d.documentElement?.localName === 'svg' && !d.querySelector('image')); };
+    const look = () => {
+      const d = o.contentDocument; o.classList.toggle('disce-lines', !!d && d.documentElement?.localName === 'svg' && !d.querySelector('image'));
+      // WebKit hands a right click to the drawing even so, and opens its own menu there; the page takes it instead.
+      if (d && o.classList.contains('disce-drawing')) d.oncontextmenu = e => {
+        e.preventDefault();
+        const q = o.getBoundingClientRect();
+        o.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: q.left + e.clientX, clientY: q.top + e.clientY}));
+      };
+    };
     o.addEventListener('load', look); look();
   }
 }
@@ -552,6 +564,8 @@ T.start = o => {
   const relayout = () => keep(() => {});
   document.fonts && document.fonts.ready.then(relayout);
   for (const img of document.images) if (!img.complete) img.addEventListener('load', relayout, {once: true});
+  // A drawing the book gives no size takes its own once it loads.
+  for (const o of embedded()) if (!o.style.aspectRatio) o.addEventListener('load', relayout, {once: true});
 };
 T.settings = s => { S = s; reflow(80); };
 T.goTo = (t, entry) => { pin = entry ?? null; go(t); report(); };
@@ -761,28 +775,39 @@ function captionEl(img) {
 }
 function captionOf(img) {
   const c = captionEl(img);
-  return c ? c.textContent.replace(/\s+/g, ' ').trim() : (img.alt || '');
+  return c ? c.textContent.replace(/\s+/g, ' ').trim() : altOf(img);
 }
-const pathOf = img => { try { return decodeURIComponent(new URL(img.src).pathname).slice(1); } catch { return ''; } };
+/* An image names its file and describes itself in one way, a drawing embedded as an object in another. */
+const srcOf = img => img.src || img.data || '';
+const altOf = img => (img.alt ?? (img.getAttribute('aria-label') || img.title)).trim();
+const pathOf = img => { try { return decodeURIComponent(new URL(srcOf(img)).pathname).slice(1); } catch { return ''; } };
 /* What a highlight of a figure lies on: its caption's words or, with none, its own place among the words. */
 function figureWords(img) {
-  const c = captionEl(img), full = fullText(), rect = box(img), alt = img.alt.trim();
+  const c = captionEl(img), full = fullText(), rect = box(img), src = srcOf(img), alt = altOf(img);
   if (c && c.textContent.trim()) {
     const r = document.createRange(); r.selectNodeContents(c);
     let start = offsetOf(r.startContainer, r.startOffset), end = offsetOf(r.endContainer, r.endOffset);
     while (start < end && /\s/.test(full[start])) start++;
     while (end > start && /\s/.test(full[end - 1])) end--;
-    if (end > start) return {src: img.src, rect, alt, start, end, text: full.slice(start, end).replace(/\s+/g, ' '), page: labelAt(start),
+    if (end > start) return {src, rect, alt, start, end, text: full.slice(start, end).replace(/\s+/g, ' '), page: labelAt(start),
       prefix: full.slice(Math.max(0, start - CTX), start), suffix: full.slice(end, end + CTX)};
   }
   const start = textAfter(img);
-  return {src: img.src, rect, alt, start, end: start, page: labelAt(start)};
+  return {src, rect, alt, start, end: start, page: labelAt(start)};
 }
-const figureAt = el => { const img = el && el.closest && el.closest('img'); return img && !img.closest('a') ? img : null; };
+/* The picture under the pointer. A drawing lets the mouse through to what holds it, so it is found by where it is. */
+function pictureAt(e) {
+  const el = e.target;
+  return !el || !el.closest ? null : el.closest('img') || embedded().find(o => {
+    const q = el.contains(o) && o.getBoundingClientRect();
+    return q && e.clientX >= q.left && e.clientX <= q.right && e.clientY >= q.top && e.clientY <= q.bottom;
+  }) || null;
+}
+const figureAt = e => { const img = pictureAt(e); return img && !img.closest('a') ? img : null; };
 document.addEventListener('click', e => {
-  const img = figureAt(e.target); if (!img || !getSelection().isCollapsed) return;
+  const img = figureAt(e); if (!img || !getSelection().isCollapsed) return;
   e.preventDefault();
-  post({type: 'figure', caption: captionOf(img), ...figureWords(img)});
+  post({type: 'figure', caption: captionOf(img), lines: img.classList.contains('disce-lines'), ...figureWords(img)});
 }, true);
 
 /* Selection and taps on highlights go to Swift, which draws the capsule over the page. */
@@ -826,7 +851,7 @@ function sel(fromMouse) {
 document.addEventListener('contextmenu', e => {
   e.preventDefault();
   // A picture that is a link has a figure's menu too; only a click follows it.
-  const img = e.target.closest && e.target.closest('img');
+  const img = pictureAt(e);
   if (img) return post({type: 'figureContext', ...figureWords(img), x: e.clientX, y: e.clientY});
   // Words he selected inside a highlight come before the highlight around them.
   const own = getSelection().rangeCount && getSelection().getRangeAt(0);
@@ -849,7 +874,7 @@ let dx = 0, dy = 0;
 document.addEventListener('mousedown', e => { dx = e.clientX; dy = e.clientY; });
 document.addEventListener('mouseup', e => {
   still = window.scrollY;
-  if (e.button !== 0 || e.ctrlKey || noteLink(e.target) || (figureAt(e.target) && getSelection().isCollapsed)
+  if (e.button !== 0 || e.ctrlKey || noteLink(e.target) || (figureAt(e) && getSelection().isCollapsed)
       || (e.target.closest && e.target.closest('.disce-show, .disce-note'))) return;
   mx = e.clientX; my = e.clientY;
   const tap = e.detail === 1 && !e.shiftKey && Math.hypot(mx - dx, my - dy) < 4;

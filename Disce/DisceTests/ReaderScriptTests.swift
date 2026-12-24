@@ -278,12 +278,20 @@ struct ReaderScriptTests {
         ("<p><a href='#x'><img/></a></p><p>Figure 2. The cache</p>", "Figure 2. The cache"),
         ("<p><img/></p><p>Figure 2.1 shows the cache.</p>", nil),
         ("<p><img/></p><p>The next paragraph.</p>", nil),
+        ("<figure><object></object><figcaption>The cache</figcaption></figure>", "The cache"),
+        ("<p><object></object></p><p>The next paragraph.</p>", nil),
     ] as [(String, String?)]) func aRightClickOnAnyPictureFindsItsCaptionOrItsPlace(figure: String, caption: String?) async throws {
         let html = figure.replacingOccurrences(of: "<img/>", with: "<img src='\(Self.pixel)' width='200' height='100'/>")
+            .replacingOccurrences(of: "<object>", with: "<object data='\(Self.pixel)' type='image/gif' width='200' height='100'>")
         let page = await Page("<html><body><p>Before.</p>\(html)</body></html>", size: CGSize(width: 900, height: 700))
         defer { page.close() }
         await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'start'}})")
-        await page.js("document.images[0].dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}))")
+        // On what the mouse hits in the picture's middle. An object it hits keeps the click to itself.
+        await page.js("""
+            { const q = document.querySelector('img,object').getBoundingClientRect(), at = {clientX: q.left + q.width / 2, clientY: q.top + q.height / 2};
+              const hit = document.elementFromPoint(at.clientX, at.clientY);
+              if (hit.localName !== 'object') hit.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, ...at})) }
+            """)
         try await Task.sleep(for: .milliseconds(200))
         let found = try #require(page.figure), start = try #require(found["start"] as? Int), end = try #require(found["end"] as? Int)
         #expect(found["text"] as? String == caption)
@@ -291,11 +299,34 @@ struct ReaderScriptTests {
         #expect(start >= "Before.".count)
     }
 
-    /// A figure highlighted itself is framed when the book opens again, and one whose picture is gone is reported.
-    @Test func aHighlightedFigureIsFoundByItsPicture() async throws {
-        let page = await Page("<html><body><p>Before.</p><p><img width='200' height='100'/></p></body></html>", size: CGSize(width: 900, height: 700))
+    /// WebKit gives a right click on an embedded drawing to the drawing's own document, with a menu of its own. The
+    /// page takes it, at the same spot on the page.
+    @Test func aRightClickInsideAnEmbeddedDrawingIsThePages() async throws {
+        let page = await Page("<html><body><p>Before.</p><p><object type='image/svg+xml' width='200' height='100'></object></p></body></html>", size: CGSize(width: 900, height: 700))
         defer { page.close() }
-        await page.js("document.images[0].src = 'https://book.example/images/a%20b.png'")
+        _ = try await page.web.callAsyncJavaScript("""
+            const o = document.querySelector('object');
+            await new Promise(r => { o.onload = r; o.data = URL.createObjectURL(new Blob(["<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 1'/>"], {type: 'image/svg+xml'})); });
+            """, contentWorld: .page)
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        let spot = try #require(try await page.web.evaluateJavaScript("""
+            (() => { const o = document.querySelector('object'), q = o.getBoundingClientRect(), d = o.contentDocument;
+              const kept = d.documentElement.dispatchEvent(new d.defaultView.MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: 30, clientY: 20}));
+              return [kept ? 1 : 0, q.left + 30, q.top + 20]; })()
+            """) as? [Double])
+        try await Task.sleep(for: .milliseconds(200))
+        let found = try #require(page.figure), x = try #require(found["x"] as? Double), y = try #require(found["y"] as? Double)
+        #expect(spot[0] == 0, "WebKit's own menu would open")
+        // A mouse event's place is in whole points.
+        #expect(abs(x - spot[1]) <= 1 && abs(y - spot[2]) <= 1)
+    }
+
+    /// A figure highlighted itself is framed when the book opens again, and one whose picture is gone is reported.
+    @Test(arguments: [("img", "src"), ("object", "data")])
+    func aHighlightedFigureIsFoundByItsPicture(tag: String, source: String) async throws {
+        let page = await Page("<html><body><p>Before.</p><p><\(tag) style='display:inline-block; width:200px; height:100px'></\(tag)></p></body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("document.querySelector('\(tag)').\(source) = 'https://book.example/images/a%20b.png'")
         let mark = { (id: String, path: String) in "{id: '\(id)', start: 7, end: 7, color: 'key', text: 'Figure', prefix: '', suffix: '', note: false, figure: '\(path)'}" }
         await page.js("""
             disce.start({settings: \(Self.settings), anchors: [], target: {kind: 'start'},
@@ -303,7 +334,7 @@ struct ReaderScriptTests {
             """)
         try await Task.sleep(for: .milliseconds(300))
         let framed = try await page.web.evaluateJavaScript("""
-            (() => { const i = document.images[0].getBoundingClientRect(), b = [...document.querySelectorAll('.disce-frame')].map(x => x.getBoundingClientRect());
+            (() => { const i = document.querySelector('\(tag)').getBoundingClientRect(), b = [...document.querySelectorAll('.disce-frame')].map(x => x.getBoundingClientRect());
               return b.length === 1 && ['left', 'top', 'right', 'bottom'].every(k => Math.abs(b[0][k] - i[k]) < 1); })()
             """) as? Bool
         #expect(framed == true)

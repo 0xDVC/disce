@@ -22,6 +22,16 @@ struct FigureZoom: View {
         return CGRect(x: (size.width - fw) / 2, y: (size.height - fh - captionRoom) / 2, width: fw, height: fh)
     }
 
+    /// On a dark page a drawing keeps the look the page gives it (`ReaderScript`'s invert(.88) and light ground).
+    @ViewBuilder private var picture: some View {
+        let image = Image(nsImage: figure.image).resizable().interpolation(.high)
+        switch model.dark ? figure.drawing : nil {
+        case .lines: image.colorInvert().contrast(0.76).hueRotation(.degrees(180))
+        case .other: image.background(Color(white: 0.95).padding(-6))
+        case nil: image
+        }
+    }
+
     var body: some View {
         let open = model.figureOpen
         let r = open || reduceMotion ? target : figure.from
@@ -29,10 +39,10 @@ struct FigureZoom: View {
         ZStack(alignment: .topLeading) {
             Rectangle().fill(model.paper)
                 .opacity(open ? 1 : 0)
-            Image(nsImage: figure.image)
-                .resizable().interpolation(.high)
+            picture
                 .frame(width: r.width, height: r.height)
-                .shadow(color: .black.opacity(open ? 0.1 : 0), radius: 24, y: 10)
+                // A drawing has no edges to lift off the page, only ink, which a shadow would smudge.
+                .shadow(color: .black.opacity(open && figure.drawing == nil ? 0.1 : 0), radius: 24, y: 10)
                 .offset(x: r.minX, y: r.minY)
                 .opacity(reduceMotion && !open ? 0 : 1)
             if !figure.caption.isEmpty {

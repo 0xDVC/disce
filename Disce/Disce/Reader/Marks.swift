@@ -55,6 +55,10 @@ struct Figure: Identifiable, Equatable {
     /// Sharp at any size, as a PDF's drawing is; a picture, a book's own or a photo set into a PDF, blurs past twice
     /// its size.
     var scalable = false
+    /// A book's drawing, whose ink may have no ground of its own: `lines` when it is only lines and shapes. On a dark
+    /// page it is shown as the page shows it, the lines turned light or the rest on a light ground.
+    var drawing: Drawing?
+    enum Drawing { case lines, other }
     /// What a highlight of it lies on, for its right-click menu: its caption, or its own place when it has none.
     let words: PageSelection
     static func == (a: Figure, b: Figure) -> Bool { a.id == b.id }

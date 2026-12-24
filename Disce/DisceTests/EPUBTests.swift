@@ -460,4 +460,20 @@ struct EPUBTests {
         let (n, t) = EPUBBook.splitNumber(label)
         #expect(n == number && t == title)
     }
+
+    /// A drawing opened large, or shown to Ask, looks as it does on the page: styled by the book's own files, which
+    /// macOS's drawing of an SVG ignores. Here the book's style hides a square over the left half.
+    @Test @MainActor func `a drawing is drawn with the book's styles`() async throws {
+        let svg = """
+            <?xml version="1.0"?><?xml-stylesheet href="a.css" type="text/css"?>
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><rect class="draft" width="100" height="100"/><rect x="100" width="100" height="100"/></svg>
+            """
+        let b = try EPUBBook(data: book([("OEBPS/fig/a b.svg", svg), ("OEBPS/fig/a.css", ".draft{display:none}")]))
+        let image = try #require(await BookDrawing().draw("OEBPS/fig/a b.svg", scheme: BookSchemeHandler(book: b)))
+        #expect(image.size == CGSize(width: 200, height: 100) && image.isDrawing)
+        let pixels = try #require(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
+        let ink = { (x: Double) in pixels.colorAt(x: Int(Double(pixels.pixelsWide) * x), y: pixels.pixelsHigh / 2)?.alphaComponent }
+        #expect(try #require(ink(0.25)) < 0.1)
+        #expect(try #require(ink(0.75)) > 0.9)
+    }
 }

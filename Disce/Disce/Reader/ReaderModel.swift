@@ -103,6 +103,9 @@ final class ReaderModel {
     @ObservationIgnored private var noting: UUID?
     /// The note whose marker was clicked, shown in a card under the marker.
     var footnote: Footnote?
+    /// The figure on its way to opening large, and the book's drawings drawn so far, by their path in it.
+    @ObservationIgnored private var opening: Task<Void, Never>?
+    @ObservationIgnored private var drawings: [String: NSImage] = [:]
     /// The figure opened large, and whether it has finished growing out of the page.
     private(set) var figure: Figure?
     var figureOpen = false
@@ -661,8 +664,12 @@ final class ReaderModel {
     private func figureContext(_ m: [String: Any]) {
         guard let web, let epub, let src = m["src"] as? String, let url = URL(string: src) else { return }
         let path = url.bookPath
-        let menu = figureMenu(figureWords(m, path), image: epub.data(path).flatMap(NSImage.init(data:)))
-        popUp(menu, m, in: web)
+        let words = figureWords(m, path), at = spine
+        Task {
+            let image = await picture(path, in: epub)
+            guard spine == at else { return }
+            popUp(figureMenu(words, image: image), m, in: web)
+        }
     }
 
     private func selected(_ m: [String: Any]) {
@@ -700,14 +707,20 @@ final class ReaderModel {
 
     private func openFigure(_ m: [String: Any]) {
         guard let epub, let src = m["src"] as? String, let url = URL(string: src),
-              case let path = url.bookPath,
-              let data = epub.data(path), let image = NSImage(data: data) else { return }
+              case let path = url.bookPath else { return }
         selection = nil
         openMark = nil
         footnote = nil
-        figureOpen = false
-        figure = Figure(image: image, caption: m["caption"] as? String ?? "", from: rect(m["rect"]),
-                        words: figureWords(m, path))
+        let caption = m["caption"] as? String ?? "", from = rect(m["rect"]), words = figureWords(m, path)
+        let lines = m["lines"] as? Bool == true, place = (spine, page)
+        opening?.cancel()
+        opening = Task {
+            // The page may have turned, or another figure been clicked, while a drawing was being drawn.
+            guard let image = await picture(path, in: epub), !Task.isCancelled, place == (spine, page) else { return }
+            figureOpen = false
+            figure = Figure(image: image, caption: caption, from: from, scalable: lines,
+                            drawing: BookDrawing.isDrawing(path) ? (lines ? .lines : .other) : nil, words: words)
+        }
     }
 
     /// The page found saved words at a new offset (or filled in their context for the first time).
@@ -839,9 +852,12 @@ final class ReaderModel {
             guard showing?.id != drawn else { openMark = nil; return }
             return openShowMe(drawn)
         }
-        let picture = h.figure.flatMap { ref in figurePNG(h).map { FigureWriter.Picture(ref: ref, png: $0) } }
-        guard picture != nil || !h.wordless else { ShowMeStatus.shared.asked[record.id] = .failed(nil); return }
-        showMe(Self.spot(h), picture: picture, idea: idea)
+        guard let ref = h.figure else { return showMe(Self.spot(h), idea: idea) }
+        Task {
+            let picture = await figurePNG(h).map { FigureWriter.Picture(ref: ref, png: $0) }
+            guard picture != nil || !h.wordless else { ShowMeStatus.shared.asked[record.id] = .failed(nil); return }
+            showMe(Self.spot(h), picture: picture, idea: idea)
+        }
     }
 
     /// The figure already drawn for something Ask offered to show.
@@ -1021,8 +1037,8 @@ final class ReaderModel {
         let around = context(h)
         let outline = outline(at: h.spine)
         let index = searchIndex()
-        let figure = figurePNG(h)
         Task {
+            let figure = await figurePNG(h)
             // The rest of the book, found on this Mac: what he has read before the text around his passage, and where
             // a later chapter takes the question up.
             var earlier: [Passage] = [], ahead: Passage?
@@ -2226,11 +2242,24 @@ final class ReaderModel {
             menu.addItem(.separator())
             menu.addItem(MenuAction("Copy Image", symbol: "photo.on.rectangle") { [self] in
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.writeObjects([image])
+                // A drawing has no ground and no pixels of its own, so it is copied on white, large enough to read.
+                let flat = image.isDrawing ? Self.png(image).flatMap(NSImage.init(data:)) : nil
+                NSPasteboard.general.writeObjects([flat ?? image])
                 say(Said(text: "Copied"))
             })
         }
         return menu
+    }
+
+    /// A picture in the book. A drawing is drawn as the page draws it: macOS's own drawing of an SVG knows nothing of
+    /// the book's fonts, loses arrowheads and shows what the drawing hides.
+    private func picture(_ path: String, in epub: EPUBBook) async -> NSImage? {
+        if let drawn = drawings[path] { return drawn }
+        guard BookDrawing.isDrawing(path), let scheme, let drawn = await BookDrawing().draw(path, scheme: scheme) else {
+            return epub.data(path).flatMap(NSImage.init(data:))
+        }
+        drawings[path] = drawn
+        return drawn
     }
 
     /// The menu for the PDF figure under a point, or nil when there is no figure there.
@@ -2245,16 +2274,26 @@ final class ReaderModel {
 
     /// The picture a figure highlight stands for, as Ask sends it: a PNG no longer than 1,568 pixels a side, the
     /// most the models look at before shrinking it themselves.
-    func figurePNG(_ h: Highlight) -> Data? {
+    func figurePNG(_ h: Highlight) async -> Data? {
         guard let ref = h.figure else { return nil }
         var image: NSImage?
         if let epub, !ref.hasPrefix("pdf ") {
-            image = epub.data(ref).flatMap(NSImage.init(data:))
+            image = await picture(ref, in: epub)
         } else if let pdf, let page = pdf.page(at: h.spine) {
             guard let saved = Self.pdfArea(h) else { return nil }
             if let f = PDFFigures.find(on: page).first(where: { $0.area.intersects(saved) }) { image = pdfFigure(f, on: page)?.image }
         }
-        guard let image, let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        return image.flatMap(Self.png)
+    }
+
+    /// A picture on white, at its own size up to 1,568 pixels a side; a drawing, which has none, at that size.
+    private static func png(_ image: NSImage) -> Data? {
+        var area = CGRect(origin: .zero, size: image.size)
+        if image.isDrawing {
+            let k = 1568 / max(area.width, area.height, 1)
+            area.size = CGSize(width: area.width * k, height: area.height * k)
+        }
+        guard let cg = image.cgImage(forProposedRect: &area, context: nil, hints: nil) else { return nil }
         let k = min(1, 1568 / Double(max(cg.width, cg.height)))
         let w = max(1, Int(Double(cg.width) * k)), h = max(1, Int(Double(cg.height) * k))
         guard let ctx = CGContext.white(width: w, height: h) else { return nil }
