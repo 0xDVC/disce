@@ -71,8 +71,9 @@ struct CheckOffer: View {
     @Namespace private var glass
     @Environment(\.accessibilityReduceMotion) private var reduce
 
-    /// The offer the page has now: none while Highlight Removed holds the page's foot.
-    private var offer: Practice.Stretch? { model.removed == nil ? model.invite : nil }
+    /// The offer the page has now: none while Highlight Removed holds the page's foot, or while a highlight's card is
+    /// open, which can reach down over the foot: the pill sat on Ask's question field. It comes back when it closes.
+    private var offer: Practice.Stretch? { model.removed == nil && model.openMark == nil ? model.invite : nil }
 
     var body: some View {
         ZStack {
