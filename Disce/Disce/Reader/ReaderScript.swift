@@ -911,6 +911,11 @@ const next = document.createElementNS('http://www.w3.org/1999/xhtml', 'button');
 next.className = 'disce-next'; next.textContent = 'Next Chapter';
 next.addEventListener('click', () => post({type: 'edge', dir: 1}));
 document.body && document.body.appendChild(next);
-post({type: 'ready'});
+/* Laid out once the book's own stylesheets are in, so the first place it reports is the place: before them, SICP's
+   page began with a jump link its stylesheet hides, ahead of the section's anchor, and every reopen at a file's top
+   logged the section before as read to its end. A sheet that never answers holds the book back a second at most. */
+const loading = [...document.querySelectorAll('link[rel~="stylesheet"]')].filter(l => !l.sheet)
+  .map(l => new Promise(r => { l.addEventListener('load', r, {once: true}); l.addEventListener('error', r, {once: true}); }));
+Promise.race([Promise.all(loading), new Promise(r => setTimeout(r, 1000))]).then(() => post({type: 'ready'}));
 })();
 """#

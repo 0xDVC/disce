@@ -10,6 +10,8 @@ struct ReaderScriptTests {
         let window: NSWindow
         private(set) var place: Int?
         private(set) var entry: Int?
+        /// The place the page first reported.
+        private(set) var first: Int?
         private(set) var end: Int?
         private(set) var selected: [Double]?
         private(set) var words: String?
@@ -22,8 +24,10 @@ struct ReaderScriptTests {
         private(set) var lost: [String] = []
         private var ready: CheckedContinuation<Void, Never>?
 
-        init(_ html: String, size: CGSize) async {
+        /// `files`, if given, are served at slow:// a quarter of a second late, as a book's files can come.
+        init(_ html: String, size: CGSize, files: [String: String]? = nil) async {
             let config = WKWebViewConfiguration()
+            if let files { config.setURLSchemeHandler(Late(files), forURLScheme: "slow") }
             config.userContentController.addUserScript(WKUserScript(source: readerScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
             web = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: config)
             window = NSWindow(contentRect: CGRect(origin: CGPoint(x: 40, y: 40), size: size), styleMask: [.borderless],
@@ -35,7 +39,7 @@ struct ReaderScriptTests {
             window.orderFrontRegardless()
             await withCheckedContinuation { c in
                 ready = c
-                web.loadHTMLString(html, baseURL: nil)
+                web.loadHTMLString(html, baseURL: files == nil ? nil : URL(string: "slow://book/"))
             }
         }
 
@@ -43,7 +47,7 @@ struct ReaderScriptTests {
             guard let body = m.body as? [String: Any] else { return }
             switch body["type"] as? String {
             case "ready": ready?.resume(); ready = nil
-            case "place": place = body["offset"] as? Int; entry = body["entry"] as? Int; end = body["end"] as? Int; page = body["page"] as? Int; pages = body["pages"] as? Int
+            case "place": if first == nil { first = body["offset"] as? Int }; place = body["offset"] as? Int; entry = body["entry"] as? Int; end = body["end"] as? Int; page = body["page"] as? Int; pages = body["pages"] as? Int
                 left = body["left"] as? Int
             case "select": selected = (body["rect"] as? [NSNumber])?.map(\.doubleValue); words = body["text"] as? String
                 start = body["start"] as? Int; prefix = body["prefix"] as? String
@@ -199,6 +203,31 @@ struct ReaderScriptTests {
         await page.js("disce.start({settings: \(Self.settings), anchors: [[7, 'id', 'Figures', true]], highlights: [], target: {kind: 'start'}})")
         try await Task.sleep(for: .milliseconds(300))
         #expect(page.entry == 7)
+    }
+
+    final class Late: NSObject, WKURLSchemeHandler {
+        let files: [String: String]
+        init(_ files: [String: String]) { self.files = files }
+        func webView(_ web: WKWebView, start task: any WKURLSchemeTask) {
+            let body = Data((files[task.request.url?.lastPathComponent ?? ""] ?? "").utf8)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                task.didReceive(URLResponse(url: task.request.url!, mimeType: "text/css", expectedContentLength: body.count, textEncodingName: "utf-8"))
+                task.didReceive(body)
+                task.didFinish()
+            }
+        }
+        func webView(_ web: WKWebView, stop task: any WKURLSchemeTask) {}
+    }
+
+    /// The page is laid out once the book's own stylesheet is in: SICP's hides a jump link at each file's top, and
+    /// laid out before it the page's first place was the link, ahead of its section.
+    @Test func thePageWaitsForTheBooksStylesheet() async throws {
+        let page = await Page("<html><head><link rel='stylesheet' href='book.css'/></head><body><p class='jump'>Top</p><p>Words of the book.</p></body></html>",
+                              size: CGSize(width: 900, height: 700), files: ["book.css": ".jump{display:none}"])
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(page.first == 3)
     }
 
     /// A table like SICP's list of figures, a row of figure numbers: too wide for its column, it's drawn smaller to fit
