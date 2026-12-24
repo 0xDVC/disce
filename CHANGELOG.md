@@ -53,6 +53,9 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- In a PDF whose text runs words together, such as Llama 2's, Ask no longer turns down its own answer as not from the
+  book and says "Couldn't answer this from the book just now". Practice's questions and grades on such books pass the
+  same check.
 - A long name in a Show Me answer, such as a function's, breaks onto the next line instead of running off the pane.
 - When Ask can't reach Anthropic, it says so, such as "Disce couldn't reach the model's provider", where it said it
   couldn't answer from the book. A connection that drops or won't open is tried once more by itself before Ask gives up.

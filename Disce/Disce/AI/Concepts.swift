@@ -235,17 +235,18 @@ nonisolated extension Grounding {
         return (0...(w.count - run)).contains { q.contains(" " + w[$0..<$0 + run].joined(separator: " ") + " ") }
     }
 
-    /// Where `quote` is in `text`, word for word under the same normalising as `quoted`, in `text`'s UTF-16 units.
-    /// Spaces and hyphens don't count, since a PDF's text has its own: it breaks ligatures apart (\u{201C}fi rst\u{201D},
-    /// \u{201C}specifi c\u{201D}) and keeps the hyphen of a word broken at a line's end, which a model copying the sentence
+    /// Where `quote` is in `text`, word for word, in `text`'s UTF-16 units. Spaces and hyphens don't count, since a
+    /// PDF's text has its own: it breaks ligatures apart (\u{201C}fi rst\u{201D}, \u{201C}specifi c\u{201D}), runs words on
+    /// tight lines together, and keeps the hyphen of a word broken at a line's end, which a model copying the sentence
     /// writes as one word.
     static func locate(_ quote: String, in text: String) -> NSRange? {
         func letters(_ s: String) -> String {
             normalize(s.decomposedStringWithCompatibilityMapping).filter { !$0.isWhitespace && $0 != "-" && $0 != "\u{00AD}" }
         }
         let trimmed = normalize(quote).trimmingCharacters(in: CharacterSet(charactersIn: "\"'.,;: "))
-        guard trimmed.split(separator: " ").count >= fewestWords else { return nil }
         let q = letters(trimmed)
+        // A model copying a PDF's run-together line can send several words as one, so a long enough run counts too.
+        guard trimmed.split(separator: " ").count >= fewestWords || q.count >= 20 else { return nil }
         // The text's letters, remembering where each came from.
         var flat = ""
         var from: [Int] = []

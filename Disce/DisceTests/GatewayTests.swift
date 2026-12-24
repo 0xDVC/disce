@@ -445,6 +445,15 @@ struct GatewayTests {
         #expect(t.cites[0].page == "249")
         #expect(t.cites[0].offset > 140)
 
+        // A PDF's text can run words together on a tight line. The model writes them apart, or copies the run as it
+        // stands, and either way it's the book.
+        let merged = [Passage(spine: 0, start: 0, text: "Then we choose theright rewardscoreis for each answer.", chapter: "2", chapterKey: 2, page: "32")]
+        let apart = Fake(org: "org-zdr", reply: ["answer": "It picks the reward score that fits each answer.",
+                                                 "quotes": ["choose the right reward score is for each answer", "theright rewardscoreis"], "beyond": ""])
+        let m = try #require(await Gateway(config: confirmed, transport: apart).ask(.question, question: "How?",
+            selected: "x", around: merged, before: []))
+        #expect(m.cites.map(\.page) == ["32", "32"])
+
         let invented = Fake(org: "org-zdr", reply: ["answer": "It backs off because the network said so.",
                                                     "quotes": ["the network tells the sender to slow down"], "beyond": ""])
         #expect(await Gateway(config: confirmed, transport: invented).ask(.question, question: "Why?",

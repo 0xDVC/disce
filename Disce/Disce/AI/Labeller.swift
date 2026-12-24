@@ -54,10 +54,11 @@ nonisolated enum Grounding {
         return t.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
-    /// Whether `quote` really is in `passage`, word for word.
+    /// Whether `quote` really is in `passage`, word for word. Spaces don't count, as in `locate`: a PDF's text can run
+    /// words together (\u{201C}theright\u{201D}) that the model, copying the sentence, rightly writes apart.
     static func quoted(_ quote: String, in passage: String) -> Bool {
         let q = normalize(quote).trimmingCharacters(in: CharacterSet(charactersIn: "\"'.,;: "))
-        return q.split(separator: " ").count >= fewestWords && normalize(passage).contains(q)
+        return q.split(separator: " ").count >= fewestWords && normalize(passage).contains(q) || locate(quote, in: passage) != nil
     }
 
     /// The model's filled-in form, accepted only when it decodes into the fixed form and its quote is in the passage.
