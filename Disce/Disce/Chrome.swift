@@ -65,9 +65,9 @@ final class FullScreenView: NSView {
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
         guard let w = window else { return }
-        let tell = { [weak self, weak w] in MainActor.assumeIsolated { self?.action?(w?.styleMask.contains(.fullScreen) == true) } }
+        let tell: @MainActor () -> Void = { [weak self, weak w] in self?.action?(w?.styleMask.contains(.fullScreen) == true) }
         observers = [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification].map {
-            NotificationCenter.default.addObserver(forName: $0, object: w, queue: .main) { _ in tell() }
+            NotificationCenter.default.addObserver(forName: $0, object: w, queue: .main) { _ in MainActor.assumeIsolated { tell() } }
         }
         DispatchQueue.main.async { tell() }
     }

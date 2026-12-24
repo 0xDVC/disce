@@ -20,12 +20,12 @@ struct NoteCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 10) {
-                RoundedRectangle(cornerRadius: 1.5).fill(mark.meaning.color).frame(width: 3)
+                SideRule(mark.meaning.color)
                     .animation(.easeOut(duration: 0.16), value: mark.meaning)
                 Text(mark.text).font(.system(size: 14, design: model.settings.serif ? .serif : .default)).lineSpacing(1).lineLimit(4)
             }
             HStack(alignment: .top, spacing: 10) {
-                RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
+                SideRule(.quaternary)
                 // A note is his own words, so it shows whole as far as the room beside the passage allows, and
                 // scrolls past that.
                 TextField(mark.meaning.prompt, text: $note, axis: .vertical)
@@ -79,10 +79,7 @@ struct NoteCard: View {
             }
         }
         .padding(14)
-        // Heavily frosted, so the book's words never ghost through behind the note.
-        .background(model.paper.opacity(0.9), in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
-        .shadow(color: .black.opacity(0.12), radius: 20, y: 10)
+        .cardSurface(model.paper)
         .onAppear {
             note = mark.note
             // The cursor waits in the note, as in Books, so typing adds to it instead of reaching the page.

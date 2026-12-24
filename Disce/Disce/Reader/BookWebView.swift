@@ -11,22 +11,9 @@ struct BookWebView: NSViewRepresentable {
     /// (SwiftUI drawn over a WKWebView never gets the click; AppKit hit-tests the web view first.)
     func makeNSView(context: Context) -> NSView {
         let web = makeWeb(context: context)
-        let hits = HitFrames()
-        let layer = LayerHost(rootView: AnyView(PageLayer(model: model, hits: hits)))
-        layer.hits = hits
-        layer.model = model
+        let layer = LayerHost(rootView: PageLayer(model: model))
         web.floating = layer
-        // The layer lies over the page in the page's own coordinates. A PDF runs up under the title bar, and the
-        // title bar's safe area would push the layer's drawing down by its height while its hit areas stayed put.
-        layer.safeAreaRegions = []
-        let box = NSView()
-        for v in [web, layer] as [NSView] {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            box.addSubview(v)
-            NSLayoutConstraint.activate([v.leadingAnchor.constraint(equalTo: box.leadingAnchor), v.trailingAnchor.constraint(equalTo: box.trailingAnchor),
-                                         v.topAnchor.constraint(equalTo: box.topAnchor), v.bottomAnchor.constraint(equalTo: box.bottomAnchor)])
-        }
-        return box
+        return layer.over(web)
     }
 
     private func makeWeb(context: Context) -> BookWeb {
@@ -82,11 +69,7 @@ struct BookWebView: NSViewRepresentable {
 final class BookWeb: WKWebView {
     weak var model: ReaderModel?
     weak var floating: LayerHost?
-    private enum Axis { case none, across, down }
-    private var axis = Axis.none
-    private var moved = CGSize.zero
-    private var turned = false
-    private var samples: [(t: TimeInterval, dx: CGFloat)] = []
+    private var fingers = TrackpadSwipe()
 
     // A click on a card's plain parts, its padding or the gap above its buttons, is one SwiftUI has no use for, and
     // AppKit hands it on to the page beneath, which took it as a click away and closed the card. It belongs to the card.
@@ -96,48 +79,35 @@ final class BookWeb: WKWebView {
     override func mouseDragged(with e: NSEvent) { if !clicks.stray { super.mouseDragged(with: e) } }
     override func mouseUp(with e: NSEvent) { if !clicks.stray, !onLayer(e) { super.mouseUp(with: e) } }
     private var clicks = Clicks()
-    private func onLayer(_ e: NSEvent) -> Bool {
-        guard let floating, let box = floating.superview else { return false }
-        return floating.hitTest(box.convert(e.locationInWindow, from: nil)) != nil
-    }
+    private func onLayer(_ e: NSEvent) -> Bool { floating?.takes(e) == true }
 
     override func scrollWheel(with e: NSEvent) {
         guard let model, model.settings.layout != .scroll, e.hasPreciseScrollingDeltas,
               !(e.phase.isEmpty && e.momentumPhase.isEmpty) else { return super.scrollWheel(with: e) }
         // After the fingers lift, the spring owns the page; the trackpad's momentum events are not more swiping.
         guard e.momentumPhase.isEmpty else { return }
-        // Deltas that follow the fingers, whichever scroll direction the Mac is set to.
-        let sign: CGFloat = e.isDirectionInvertedFromDevice ? 1 : -1
-        let dx = e.scrollingDeltaX * sign, dy = e.scrollingDeltaY * sign
+        let delta = TrackpadSwipe.delta(e)
         if e.phase.contains(.began) {
-            axis = .none; moved = .zero; turned = false; samples = []
+            fingers = TrackpadSwipe()
             run("swipeBegin()")
         }
         if e.phase.contains(.changed) {
-            moved.width += dx; moved.height += dy
-            // Wait for 6 points of movement before deciding which way the fingers mean (hysteresis).
-            if axis == .none, max(abs(moved.width), abs(moved.height)) > 6 {
-                axis = abs(moved.width) >= abs(moved.height) ? .across : .down
-                if axis == .across { run("swipeMove(\(moved.width))") }
+            if fingers.move(delta) {
+                if fingers.axis == .across { run("swipeMove(\(fingers.moved.width))") }
                 return
             }
-            switch axis {
+            switch fingers.axis {
             case .across:
-                run("swipeMove(\(dx))")
-                samples.append((e.timestamp, dx))
-                samples.removeAll { e.timestamp - $0.t > 0.1 }
+                run("swipeMove(\(delta.width))")
+                fingers.sample(delta.width, at: e.timestamp)
             case .down:
-                if !turned, abs(moved.height) > 40 { turned = true; moved.height < 0 ? model.next() : model.previous() }
+                if let dir = fingers.turn() { dir > 0 ? model.next() : model.previous() }
             case .none: break
             }
         }
         if e.phase.contains(.ended) || e.phase.contains(.cancelled) {
-            var v: CGFloat = 0
-            if let first = samples.first, let last = samples.last, last.t > first.t {
-                v = samples.dropFirst().reduce(0) { $0 + $1.dx } / CGFloat(last.t - first.t)
-            }
-            run(axis == .across ? "swipeEnd(\(v))" : "swipeEnd(0)")
-            axis = .none
+            run(fingers.axis == .across ? "swipeEnd(\(fingers.velocity))" : "swipeEnd(0)")
+            fingers.rest()
         }
     }
 
@@ -150,7 +120,7 @@ final class BookWeb: WKWebView {
 
     /// Turning past a chapter's last page: a picture of the page stays put while the next chapter loads, so there's
     /// never a blank or half-laid-out page, then `slideAway` moves it off as the new page comes in.
-    func handOff(background: NSColor, then load: @escaping () -> Void) {
+    func handOff(background: NSColor, then load: @escaping @MainActor () -> Void) {
         cover?.removeFromSuperview()
         cover = nil
         takeSnapshot(with: nil) { [weak self] image, _ in

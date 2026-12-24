@@ -6,7 +6,7 @@ import SwiftUI
 struct PDFPageView: NSViewRepresentable {
     let model: ReaderModel
     /// The title bar's height: a scrolling PDF starts below it and passes under it.
-    var top: CGFloat = 0
+    let top: CGFloat
 
     final class Coordinator { var monitor: Any?; var wheel: Any?; var keys: Any?; var observers: [NSObjectProtocol] = [] }
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -60,19 +60,12 @@ struct PDFPageView: NSViewRepresentable {
             })
         }
         model.pdfPageChanged()
-        let hits = HitFrames()
-        let layer = LayerHost(rootView: AnyView(PageLayer(model: model, hits: hits)))
-        layer.hits = hits
-        layer.model = model
-        // The layer lies over the page in the page's own coordinates. A PDF runs up under the title bar, and the
-        // title bar's safe area would push the layer's drawing down by its height while its hit areas stayed put.
-        layer.safeAreaRegions = []
+        let layer = LayerHost(rootView: PageLayer(model: model))
         // PDFKit's own view swallows the mouse while it selects, so the reader learns the selection is final
         // from the window: once the button comes up over the page, after PDFKit has finished with it. A click on
         // the capsule or a card belongs to them, not to the page under them.
         context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak view, weak layer] event in
-            if let view, let layer, event.window === view.window,
-               layer.hitTest(view.superview?.convert(event.locationInWindow, from: nil) ?? .zero) == nil {
+            if let view, let layer, event.window === view.window, !layer.takes(event) {
                 let p = view.convert(event.locationInWindow, from: nil)
                 if view.bounds.contains(p) { DispatchQueue.main.async { model.pdfMouseUp(at: p) } }
             }
@@ -83,19 +76,11 @@ struct PDFPageView: NSViewRepresentable {
             guard let view, event.window === view.window, view.bounds.contains(view.convert(event.locationInWindow, from: nil)) else { return event }
             // Scrolling over a card floating on the page (Ask's conversation, a note, a figure) scrolls the card,
             // never the pages under it.
-            if let layer, layer.hitTest(view.superview?.convert(event.locationInWindow, from: nil) ?? .zero) != nil { return event }
+            if layer?.takes(event) == true { return event }
             return view.swipe(event) ? nil : event
         }
         context.coordinator.keys = pageKeys(model, in: view)
-
-        let box = NSView()
-        for v in [view, layer] as [NSView] {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            box.addSubview(v)
-            NSLayoutConstraint.activate([v.leadingAnchor.constraint(equalTo: box.leadingAnchor), v.trailingAnchor.constraint(equalTo: box.trailingAnchor),
-                                         v.topAnchor.constraint(equalTo: box.topAnchor), v.bottomAnchor.constraint(equalTo: box.bottomAnchor)])
-        }
-        return box
+        return layer.over(view)
     }
 
     func updateNSView(_ box: NSView, context: Context) {
@@ -178,11 +163,7 @@ final class PagedPDFView: PDFView {
         layoutDocumentView()
     }
 
-    private enum Axis { case none, across, down }
-    private var axis = Axis.none
-    private var moved = CGSize.zero
-    private var turned = false
-    private var samples: [(t: TimeInterval, dx: CGFloat)] = []
+    private var fingers = TrackpadSwipe()
 
     private var stage: NSView?
     private var strip: CALayer?
@@ -414,46 +395,39 @@ final class PagedPDFView: PDFView {
               scaleFactor <= scaleFactorForSizeToFit * 1.01 else { return false }
         // After the fingers lift, the spring owns the page; the trackpad's momentum is not more swiping.
         guard e.momentumPhase.isEmpty else { return true }
-        // Deltas that follow the fingers, whichever scroll direction the Mac is set to.
-        let sign: CGFloat = e.isDirectionInvertedFromDevice ? 1 : -1
-        let dx = e.scrollingDeltaX * sign, dy = e.scrollingDeltaY * sign
+        let delta = TrackpadSwipe.delta(e)
         if e.phase.contains(.began) {
-            axis = .none; moved = .zero; turned = false; samples = []
+            fingers = TrackpadSwipe()
             // Caught mid-spring: carry on from where the strip is, still measured from its spread.
             if stage != nil {
                 link?.invalidate(); link = nil
-                if turn != 0, link == nil, x == target { removeStage() }
+                if turn != 0, x == target { removeStage() }
             }
             raw = x
         }
         if e.phase.contains(.changed) {
-            moved.width += dx; moved.height += dy
-            // Wait for 6 points of movement before deciding which way the fingers mean (hysteresis).
-            if axis == .none, max(abs(moved.width), abs(moved.height)) > 6 {
-                axis = abs(moved.width) >= abs(moved.height) ? .across : .down
-                if axis == .across {
-                    if stage == nil, !buildStage() { axis = .none; return true }
-                    raw += moved.width
+            if fingers.move(delta) {
+                if fingers.axis == .across {
+                    if stage == nil, !buildStage() { fingers.rest(); return true }
+                    raw += fingers.moved.width
                     place(limit(raw))
                 }
                 return true
             }
-            switch axis {
+            switch fingers.axis {
             case .across:
-                raw += dx
+                raw += delta.width
                 place(limit(raw))
-                samples.append((e.timestamp, dx))
-                samples.removeAll { e.timestamp - $0.t > 0.1 }
+                fingers.sample(delta.width, at: e.timestamp)
             case .down:
                 // An up or down swipe turns one spread, as in an EPUB.
-                if !turned, abs(moved.height) > 40 { turned = true; moved.height < 0 ? goToNextPage(nil) : goToPreviousPage(nil) }
+                if let dir = fingers.turn() { dir > 0 ? goToNextPage(nil) : goToPreviousPage(nil) }
             case .none: break
             }
         }
         if e.phase.contains(.ended) || e.phase.contains(.cancelled) {
-            if axis == .across, stage != nil {
-                var v: CGFloat = 0
-                if let a = samples.first, let b = samples.last, b.t > a.t { v = samples.dropFirst().reduce(0) { $0 + $1.dx } / CGFloat(b.t - a.t) }
+            if fingers.axis == .across, stage != nil {
+                let v = fingers.velocity
                 // Where the fingers were heading (Apple's projection, rate 0.99), measured against a quarter page.
                 let w = bounds.width, aim = x + v * 0.1, count = document?.pageCount ?? 1
                 // An eighth of a page is enough, and so is a flick the way they were already moving, however short.
@@ -464,7 +438,7 @@ final class PagedPDFView: PDFView {
                 turn = dir
                 springTo(-CGFloat(dir) * w, velocity: v)
             }
-            axis = .none
+            fingers.rest()
         }
         return true
     }

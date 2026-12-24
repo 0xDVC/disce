@@ -153,18 +153,17 @@ struct RabbitHoleSpace: View {
                 .padding(.top, 24).id(t.id)
                 .transition(.opacity.combined(with: .offset(y: 6)))
             }
-            if !busy, !over || finding || last { field(h).padding(.top, 28).padding(.bottom, 12).id(Self.fieldID) }
+            if !busy, !over || finding || last { field.padding(.top, 28).padding(.bottom, 12).id(Self.fieldID) }
         }
     }
 
-    private func field(_ h: RabbitHole) -> some View {
-        let first = !h.turns.contains { !$0.answer.isEmpty }
-        return VStack(alignment: .leading, spacing: 10) {
+    private var field: some View {
+        VStack(alignment: .leading, spacing: 10) {
             if finding { Text("What did you find, in a line or two?").font(.system(size: 14, weight: .medium)) }
-            else if first { Text("Before looking, what\u{2019}s your guess?").font(.system(size: 14, weight: .medium)) }
+            else if !answered { Text("Before looking, what\u{2019}s your guess?").font(.system(size: 14, weight: .medium)) }
             HStack(alignment: .top, spacing: 12) {
-                RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
-                TextField(finding || first ? "In your own words" : "Ask one more thing", text: $text, axis: .vertical)
+                SideRule(.quaternary)
+                TextField(finding || !answered ? "In your own words" : "Ask one more thing", text: $text, axis: .vertical)
                     .textFieldStyle(.plain).font(.system(size: 15)).lineLimit(1...6)
                     .focused($typing)
                     .onSubmit(send)

@@ -152,34 +152,25 @@ struct SidebarView: View {
         .onChange(of: model.searchRequest) { findFocused = true }
     }
 
-    /// No highlights or bookmarks yet, as an empty Apple Music folder says it: no title, a faint highlighter, one
-    /// line on how to highlight, and ⌘D as a keycap for bookmarks.
     /// A PDF made without an outline: say so, rather than leave the sidebar blank, and point to search.
     private var noContents: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "list.bullet").font(.system(size: 24)).foregroundStyle(.tertiary)
-            Text("This book has no contents.").font(.callout).foregroundStyle(.secondary)
-            HStack(spacing: 5) {
-                Text("\u{2318}F").font(.caption.monospaced()).padding(.horizontal, 5).padding(.vertical, 1)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
-                Text("finds a page or a passage").font(.caption)
-            }
-            .foregroundStyle(.secondary)
-        }
-        .multilineTextAlignment(.center)
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .combine)
+        empty("list.bullet", "This book has no contents.", key: "\u{2318}F", does: "finds a page or a passage")
     }
 
+    /// No highlights or bookmarks yet: how to highlight, and ⌘D for bookmarks.
     private var noMarks: some View {
+        empty("highlighter", "Select words to highlight them.", key: "\u{2318}D", does: "bookmarks this page")
+    }
+
+    /// An empty list, as an empty Apple Music folder says it: no title, a faint symbol, one line, and a key as a keycap.
+    private func empty(_ symbol: String, _ line: String, key: String, does: String) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: "highlighter").font(.system(size: 24)).foregroundStyle(.tertiary)
-            Text("Select words to highlight them.").font(.callout).foregroundStyle(.secondary)
+            Image(systemName: symbol).font(.system(size: 24)).foregroundStyle(.tertiary)
+            Text(line).font(.callout).foregroundStyle(.secondary)
             HStack(spacing: 5) {
-                Text("\u{2318}D").font(.caption.monospaced()).padding(.horizontal, 5).padding(.vertical, 1)
+                Text(key).font(.caption.monospaced()).padding(.horizontal, 5).padding(.vertical, 1)
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
-                Text("bookmarks this page").font(.caption)
+                Text(does).font(.caption)
             }
             .foregroundStyle(.secondary)
         }
@@ -288,8 +279,6 @@ private struct PaneButton: View {
     }
 }
 
-/// A contents row, after Books: one size, depth shown by indent and weight. The chapter number shares its title's
-/// weight so they read as one phrase; wrapped lines hang under the title; the page sits on the first line.
 /// The search field at the top of a sidebar, a book's or Settings': a quiet filled capsule with no border, a magnifier
 /// before the words and, once there are some, a button to clear them.
 struct SidebarField<Field: View>: View {
@@ -314,6 +303,8 @@ struct SidebarField<Field: View>: View {
     }
 }
 
+/// A contents row, after Books: one size, depth shown by indent and weight. The chapter number shares its title's
+/// weight so they read as one phrase; wrapped lines hang under the title; the page sits on the first line.
 struct ContentsRow: View {
     let entry: ContentsEntry
     let indent: CGFloat
@@ -329,7 +320,7 @@ struct ContentsRow: View {
             }
             // As in Preview: one line per section, cut off at the end, the whole title on hover. Widening the
             // sidebar shows more. Line breaks and runs of spaces from the book's own contents become one space.
-            let title = entry.title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            let title = squash(entry.title)
             Text(title)
                 .foregroundStyle(entry.depth > 0 && !heading && !current ? AnyShapeStyle(.primary.opacity(0.8)) : AnyShapeStyle(.primary))
                 .lineLimit(1)
@@ -382,11 +373,11 @@ struct BookmarkRow: View {
 struct MarkRow: View {
     let mark: Highlight
     /// Its words can't be found in the book any more, so it isn't drawn; it stays listed, faded, with its note.
-    var lost = false
-    var page: String?
-    var serif = true
+    let lost: Bool
+    let page: String?
+    let serif: Bool
     /// A hairline above it, between it and the passage before, as Books' list has.
-    var rule = false
+    let rule: Bool
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {

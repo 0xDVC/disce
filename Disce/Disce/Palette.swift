@@ -63,6 +63,24 @@ nonisolated extension NSColor {
     }
 }
 
+/// The rule beside a passage, or beside the field that answers it.
+struct SideRule<Ink: ShapeStyle>: View {
+    let ink: Ink
+    init(_ ink: Ink) { self.ink = ink }
+
+    var body: some View { RoundedRectangle(cornerRadius: 1.5).fill(ink).frame(width: 3) }
+}
+
+extension View {
+    /// A card over the page, heavily frosted, so the book's words never ghost through behind what it says.
+    func cardSurface(_ paper: Color) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Corner.panel, style: .continuous)
+        return background(paper.opacity(0.9), in: shape)
+            .glassEffect(.regular, in: shape)
+            .shadow(color: .black.opacity(0.12), radius: 20, y: 10)
+    }
+}
+
 /// A row that darkens the moment it's pressed, as a Mac list row does.
 struct PressRow: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {

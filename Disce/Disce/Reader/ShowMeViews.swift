@@ -129,7 +129,7 @@ struct ShowMeMark: View {
             .frame(width: 30, height: 30)
             .contentShape(Circle())
         }
-        .buttonStyle(MarkPress())
+        .buttonStyle(Pressed(scale: 0.92))
         .disabled(mark.coming)
         .onHover { h in withAnimation(h ? .easeOut(duration: 0.12) : .easeOut(duration: 0.2)) { hover = h } }
         .help(mark.coming ? "Show Me is drawing this" : "Show Me: \(mark.title)")
@@ -139,14 +139,6 @@ struct ShowMeMark: View {
         .onChange(of: mark.coming, initial: true) {
             guard !reduce, !mark.coming else { return }
             withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 1.1).delay(0.26)) { ring = true }
-        }
-    }
-
-    private struct MarkPress: ButtonStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .scaleEffect(configuration.isPressed ? 0.92 : 1)
-                .animation(.spring(duration: 0.2, bounce: 0), value: configuration.isPressed)
         }
     }
 }

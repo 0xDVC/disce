@@ -34,7 +34,8 @@ struct FootnoteCard: View {
 /// What floats over the page: the selection capsule and a highlight's card, in the page's own coordinates.
 struct PageLayer: View {
     let model: ReaderModel
-    let hits: HitFrames
+    /// Where the controls are, for the AppKit view this is in.
+    let hits = HitFrames()
 
     var body: some View {
         GeometryReader { g in layer(g.size) }
@@ -53,7 +54,7 @@ struct PageLayer: View {
             // Kept barely there, as it shows on every selection. A new selection is a new capsule, not a slide; words
             // growing or shrinking under the arrow keys keep the one they have.
             SelectionCapsule(model: model, selection: s)
-                .hitFrame(hits, "capsule")
+                .hitFrame(hits, .capsule)
                 // The glass arrives as a material: growing out of the words, coming into focus as it does.
                 .transition(.asymmetric(
                     insertion: .scale(scale: 0.92, anchor: above ? .bottom : .top).combined(with: .opacity)
@@ -84,7 +85,7 @@ struct PageLayer: View {
             }
                 .frame(width: w)
                 .fixedSize(horizontal: false, vertical: true)
-                .hitFrame(hits, "card")
+                .hitFrame(hits, .card)
                 .id(h.id)
                 .offset(x: clamp(r.midX, w / 2, size.width - w / 2) - w / 2,
                         y: below ? r.maxY + 10 : fits ? -(size.height - r.minY + 10) : -10)
@@ -109,18 +110,17 @@ struct PageLayer: View {
         if !model.sliding {
             ForEach(model.showMarks) { m in
                 ShowMeMark(mark: m, paper: model.paper) { model.openShowMe(m.id) }
-                    .hitFrame(hits, "show \(m.id)")
+                    .hitFrame(hits, .showMe(m.id))
                     .position(m.at)
                     .transition(.scale(scale: 0.5).combined(with: .opacity).animation(.spring(duration: 0.32, bounce: 0.2)))
             }
         }
         if let f = model.figure {
             FigureZoom(model: model, figure: f, size: size)
-                .hitFrame(hits, "figure")
+                .hitFrame(hits, .figure)
                 .id(f.id)
         }
     }
-
 
     private func clamp(_ v: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat { max(lo, min(max(lo, hi), v)) }
 }
@@ -147,20 +147,41 @@ private struct NoteArrivalMark: View {
 
 /// Frames of the floating controls, so the layer above the web view takes clicks only on them.
 final class HitFrames {
-    var frames: [String: CGRect] = [:]
+    enum Control: Hashable { case capsule, card, figure, showMe(String) }
+    var frames: [Control: CGRect] = [:]
 }
 
 extension View {
-    func hitFrame(_ hits: HitFrames, _ key: String) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .named("layer")) } action: { hits.frames[key] = $0 }
-            .onDisappear { hits.frames[key] = nil }
+    func hitFrame(_ hits: HitFrames, _ control: HitFrames.Control) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .named("layer")) } action: { hits.frames[control] = $0 }
+            .onDisappear { hits.frames[control] = nil }
     }
 }
 
 /// Hosts the floating layer; clicks outside the capsule and card fall through to the page.
-final class LayerHost: NSHostingView<AnyView> {
-    var hits = HitFrames()
-    weak var model: ReaderModel?
+final class LayerHost: NSHostingView<PageLayer> {
+    private var frames: [HitFrames.Control: CGRect] { rootView.hits.frames }
+
+    /// The page with this layer over it, in one AppKit container that keeps the two the same size.
+    func over(_ page: NSView) -> NSView {
+        // The layer lies over the page in the page's own coordinates. A PDF runs up under the title bar, and the
+        // title bar's safe area would push the layer's drawing down by its height while its hit areas stayed put.
+        safeAreaRegions = []
+        let box = NSView()
+        for v in [page, self] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            box.addSubview(v)
+            NSLayoutConstraint.activate([v.leadingAnchor.constraint(equalTo: box.leadingAnchor), v.trailingAnchor.constraint(equalTo: box.trailingAnchor),
+                                         v.topAnchor.constraint(equalTo: box.topAnchor), v.bottomAnchor.constraint(equalTo: box.bottomAnchor)])
+        }
+        return box
+    }
+
+    /// Whether a click or a scroll is on one of the layer's controls, and so not the page's.
+    func takes(_ e: NSEvent) -> Bool {
+        guard let superview else { return false }
+        return hitTest(superview.convert(e.locationInWindow, from: nil)) != nil
+    }
 
     // A figure opened large has the menu it has on the page. SwiftUI let the click through to the page under it.
     override func rightMouseDown(with e: NSEvent) {
@@ -170,7 +191,7 @@ final class LayerHost: NSHostingView<AnyView> {
         if !e.modifierFlags.contains(.control) || !figureMenu(e) { super.mouseDown(with: e) }
     }
     private func figureMenu(_ e: NSEvent) -> Bool {
-        guard let menu = model?.openFigureMenu else { return false }
+        guard let menu = rootView.model.openFigureMenu else { return false }
         NSMenu.popUpContextMenu(menu, with: e, for: self)
         return true
     }
@@ -178,7 +199,7 @@ final class LayerHost: NSHostingView<AnyView> {
     override func hitTest(_ point: NSPoint) -> NSView? {
         var p = convert(point, from: superview)
         if !isFlipped { p.y = bounds.height - p.y }  // SwiftUI frames are measured from the top
-        guard hits.frames.values.contains(where: { $0.insetBy(dx: -2, dy: -2).contains(p) }) else { return nil }
+        guard frames.values.contains(where: { $0.insetBy(dx: -2, dy: -2).contains(p) }) else { return nil }
         return super.hitTest(point)
     }
 
@@ -187,6 +208,6 @@ final class LayerHost: NSHostingView<AnyView> {
     override func scrollWheel(with e: NSEvent) {
         var p = convert(e.locationInWindow, from: nil)
         if !isFlipped { p.y = bounds.height - p.y }
-        if hits.frames["card"]?.contains(p) != true { super.scrollWheel(with: e) }
+        if frames[.card]?.contains(p) != true { super.scrollWheel(with: e) }
     }
 }

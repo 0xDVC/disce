@@ -9,44 +9,95 @@ func pageKeys(_ model: ReaderModel, in view: NSView) -> Any? {
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view, weak model] e in
         guard let view, let model, let w = view.window, e.window === w, !model.covered,
               !(w.firstResponder is NSText) else { return e }
+        let key = Key(rawValue: e.keyCode)
+        let held = e.modifierFlags.intersection([.command, .option, .control, .shift])
         // ⇧ and an arrow change the words selected on a PDF page, with their capsule showing or closed by a scroll; the
         // page script does it for a book.
-        if e.modifierFlags.intersection([.command, .option, .control, .shift]) == .shift, (123...126).contains(e.keyCode),
-           model.pdf != nil {
+        if held == .shift, let key, [.left, .right, .down, .up].contains(key), model.pdf != nil {
             return model.pdfExtend(e.keyCode) ? nil : e
         }
-        guard e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return e }
+        guard held.isEmpty else { return e }
         // Esc puts away an open note, an open figure, then the Show Me pane.
-        if e.keyCode == 53, model.openMark != nil { model.openMark = nil; return nil }
-        if e.keyCode == 53, model.figure != nil { model.closeFigure(); return nil }
-        if e.keyCode == 53, model.showing != nil { model.closeShowMe(); return nil }
+        if key == .escape, model.openMark != nil { model.openMark = nil; return nil }
+        if key == .escape, model.figure != nil { model.closeFigure(); return nil }
+        if key == .escape, model.showing != nil { model.closeShowMe(); return nil }
         // In the Show Me pane, the arrow keys step through the figure.
-        var v = w.firstResponder as? NSView
-        while let x = v { if x is FigureWeb { return e }; v = x.superview }
+        let focus = w.firstResponder as? NSView
+        if let focus, sequence(first: focus, next: \.superview).contains(where: { $0 is FigureWeb }) { return e }
         let paged = model.settings.layout != .scroll
         // A list keeps ↑ and ↓ for moving through its rows.
-        let list = w.firstResponder is NSTableView
+        let list = focus is NSTableView
         // Scrolled, Space and Page Up/Down are the page's own; from the Contents list or a button they went nowhere,
         // so they take the page in front first.
-        if !paged, [49, 116, 121].contains(e.keyCode) {
-            var v = w.firstResponder as? NSView
-            while let x = v, x !== view { v = x.superview }
-            if v == nil { w.makeFirstResponder(view) }
+        if !paged, let key, [.space, .pageUp, .pageDown].contains(key) {
+            if focus?.isDescendant(of: view) != true { w.makeFirstResponder(view) }
             return e
         }
-        let dir: Int? = switch e.keyCode {
-        case 124: 1
-        case 123: -1
-        case 49, 121: paged ? 1 : nil
-        case 116: paged ? -1 : nil
-        case 125: paged && !list ? 1 : nil
-        case 126: paged && !list ? -1 : nil
-        default: nil
+        let dir: Int? = switch key {
+        case .right: 1
+        case .left: -1
+        case .space, .pageDown: paged ? 1 : nil
+        case .pageUp: paged ? -1 : nil
+        case .down: paged && !list ? 1 : nil
+        case .up: paged && !list ? -1 : nil
+        case .escape, nil: nil
         }
         guard let dir else { return e }
         dir > 0 ? model.next() : model.previous()
         return nil
     }
+}
+
+/// The key codes the page keys answer to.
+private enum Key: UInt16 {
+    case space = 49, escape = 53, pageUp = 116, pageDown = 121, left = 123, right = 124, down = 125, up = 126
+}
+
+/// A trackpad swipe's fingers, read the same way over a book's page and a PDF's: which way they mean, how far they've
+/// gone and how fast. What the page does about it is the page's own.
+struct TrackpadSwipe {
+    enum Axis { case none, across, down }
+    private(set) var axis = Axis.none
+    private(set) var moved = CGSize.zero
+    private var turned = false
+    private var samples: [(t: TimeInterval, dx: CGFloat)] = []
+
+    /// How far an event moves the page: deltas that follow the fingers, whichever scroll direction the Mac is set to.
+    static func delta(_ e: NSEvent) -> CGSize {
+        let sign: CGFloat = e.isDirectionInvertedFromDevice ? 1 : -1
+        return CGSize(width: e.scrollingDeltaX * sign, height: e.scrollingDeltaY * sign)
+    }
+
+    /// Adds a movement, and says whether it's the one that settles which way the fingers mean. That waits for 6 points
+    /// (hysteresis).
+    mutating func move(_ d: CGSize) -> Bool {
+        moved.width += d.width; moved.height += d.height
+        guard axis == .none, max(abs(moved.width), abs(moved.height)) > 6 else { return false }
+        axis = abs(moved.width) >= abs(moved.height) ? .across : .down
+        return true
+    }
+
+    /// Notes a movement across, for the speed: only the last tenth of a second counts.
+    mutating func sample(_ dx: CGFloat, at time: TimeInterval) {
+        samples.append((time, dx))
+        samples.removeAll { time - $0.t > 0.1 }
+    }
+
+    /// The page an up or down swipe turns to, 1 on or -1 back, given once a swipe.
+    mutating func turn() -> Int? {
+        guard !turned, abs(moved.height) > 40 else { return nil }
+        turned = true
+        return moved.height < 0 ? 1 : -1
+    }
+
+    /// The fingers' speed across, in points a second.
+    var velocity: CGFloat {
+        guard let first = samples.first, let last = samples.last, last.t > first.t else { return 0 }
+        return samples.dropFirst().reduce(0) { $0 + $1.dx } / CGFloat(last.t - first.t)
+    }
+
+    /// Which way they mean is open again: the fingers lifted, or the page couldn't follow them.
+    mutating func rest() { axis = .none }
 }
 
 /// The clicks a page has had, to tell its own double-click from one whose first click went to another window: a cover

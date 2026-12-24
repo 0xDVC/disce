@@ -80,7 +80,7 @@ extension Bookmark {
     /// between the blocks, but it opens on a capital.) And after the chapter's heading, when the page opens on it:
     /// the row said the chapter's name twice.
     var opening: String? {
-        guard var q = quote?.split(whereSeparator: \.isWhitespace).joined(separator: " "), !q.isEmpty else { return nil }
+        guard var q = quote.map(squash), !q.isEmpty else { return nil }
         if prefix?.last?.isLetter == true, q.first?.isLowercase == true, let space = q.firstIndex(of: " ") {
             q = String(q[q.index(after: space)...])
         }

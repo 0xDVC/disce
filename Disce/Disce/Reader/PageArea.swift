@@ -20,7 +20,7 @@ struct PageArea: View {
     @Bindable var model: ReaderModel
     /// In full screen the toolbar slides down over the page only when the pointer reaches the top, so a scrolling
     /// page needs no band of paper kept clear for it.
-    var fullScreen = false
+    let fullScreen: Bool
     /// The title bar's height: the page, and the Show Me pane beside it, run up under it.
     nonisolated static let bar: CGFloat = 52
     /// Why Show Me just stopped on this book, said for a few seconds each time it tries and is refused.
@@ -114,8 +114,7 @@ struct PageArea: View {
                     Text("Saved for the end of this section").font(.system(size: 13, weight: .medium))
                         .padding(.horizontal, 14).frame(height: 34)
                         .glassEffect(.regular, in: .capsule)
-                        .position(x: geo.size.width / 2, y: geo.size.height - 40)
-                        .transition(.opacity.combined(with: .offset(y: 8)))
+                        .atFoot(of: geo.size)
                 }
                 // A section is done, and he saved things on the way: offered here, opened only when he takes it.
                 if model.offersHoles, !savedLater, asked == nil, stopped == nil, model.endAt == nil, model.removed == nil, model.said == nil {
@@ -134,8 +133,7 @@ struct PageArea: View {
                         }
                         .buttonStyle(Pressed()).help("Next Section").accessibilityLabel("Next Section")
                     }
-                    .position(x: geo.size.width / 2, y: geo.size.height - 40)
-                    .transition(.opacity.combined(with: .offset(y: 8)))
+                    .atFoot(of: geo.size)
                 }
                 if model.removed != nil {
                     HStack(spacing: 10) {
@@ -144,8 +142,7 @@ struct PageArea: View {
                     }
                     .padding(.horizontal, 16).frame(height: 36)
                     .glassEffect(.regular, in: .capsule)
-                    .position(x: geo.size.width / 2, y: geo.size.height - 40)
-                    .transition(.opacity.combined(with: .offset(y: 8)))
+                    .atFoot(of: geo.size)
                 }
                 if let s = model.said, model.removed == nil, model.invite == nil {
                     // What the new highlight told the tutor, or that a copy was made, in the same place as Highlight
@@ -156,16 +153,14 @@ struct PageArea: View {
                     }
                     .padding(.horizontal, 14).frame(height: 34)
                     .glassEffect(.regular, in: .capsule)
-                    .position(x: geo.size.width / 2, y: geo.size.height - 40)
-                    .transition(.opacity.combined(with: .offset(y: 8)))
+                    .atFoot(of: geo.size)
                 }
                 if let a = asked, model.said == nil, model.removed == nil, model.invite == nil, model.endAt == nil {
                     askedNotice(a)
                         .padding(.horizontal, 14).padding(.vertical, 7)
                         .glassEffect(.regular, in: .capsule)
                         .frame(maxWidth: min(520, geo.size.width - 32))
-                        .position(x: geo.size.width / 2, y: geo.size.height - 40)
-                        .transition(.opacity.combined(with: .offset(y: 8)))
+                        .atFoot(of: geo.size)
                 }
                 if let s = stopped, asked == nil, model.said == nil, model.removed == nil, model.invite == nil, model.endAt == nil {
                     HStack(spacing: 8) {
@@ -177,8 +172,7 @@ struct PageArea: View {
                     }
                     .padding(.horizontal, 14).frame(height: 30)
                     .glassEffect(.regular, in: .capsule)
-                    .position(x: geo.size.width / 2, y: geo.size.height - 40)
-                    .transition(.opacity.combined(with: .offset(y: 8)))
+                    .atFoot(of: geo.size)
                 }
             }
             // The page falls back as practice frosts over it. Inside the reader, not around it: around it, the
@@ -263,8 +257,13 @@ struct PageArea: View {
         }
         .font(.system(size: 13, weight: .medium))
     }
+}
 
-    private func clamp(_ v: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat { max(lo, min(max(lo, hi), v)) }
+private extension View {
+    /// On the line the notices at the page's foot stand on, rising into it as it comes.
+    func atFoot(of page: CGSize) -> some View {
+        position(x: page.width / 2, y: page.height - 40).transition(.opacity.combined(with: .offset(y: 8)))
+    }
 }
 
 /// A margin beside the page that turns it when clicked. While the pointer moves over the page it shows its arrow, as
@@ -329,8 +328,7 @@ private struct PageFoot: View {
     /// A printed page number, given the book's length while the pointer moves, as in "12 of 240". It changes at once:
     /// centred, a fade from "12" to "12 of 240" would lay the two over each other.
     private func number(_ label: String) -> some View {
-        let total = detail && Int(label) != nil ? model.printedPages : nil
-        return Text(total.map { "\(label) of \($0)" } ?? label).contentTransition(.identity).transaction { $0.animation = nil }
+        Text(detail ? model.numbered(label) : label).contentTransition(.identity).transaction { $0.animation = nil }
     }
 }
 
@@ -340,7 +338,6 @@ private struct BackButton: View {
     @State private var over = false
 
     var body: some View {
-        let name = model.backLabel.map { "Back to Page \($0)" } ?? "Back"
         Button { model.goBack() } label: {
             HStack(spacing: 5) {
                 Image(systemName: "arrow.uturn.backward.circle.fill").font(.system(size: 14))
@@ -352,8 +349,8 @@ private struct BackButton: View {
         .buttonStyle(Pressed())
         .fixedSize()
         .onHover { over = $0 }
-        .help(name)
-        .accessibilityLabel(name)
+        .help(model.backName)
+        .accessibilityLabel(model.backName)
     }
 }
 
@@ -432,8 +429,7 @@ private struct PageSlider: View {
     }
 
     private func label(_ stop: PageJump) -> String {
-        guard !stop.label.isEmpty else { return model.chapter(of: stop) ?? "" }
-        return Int(stop.label) != nil ? model.printedPages.map { "\(stop.label) of \($0)" } ?? stop.label : stop.label
+        stop.label.isEmpty ? model.chapter(of: stop) ?? "" : model.numbered(stop.label)
     }
 }
 

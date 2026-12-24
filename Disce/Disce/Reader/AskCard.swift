@@ -8,59 +8,56 @@ struct AskCard: View {
     let model: ReaderModel
     let mark: Highlight
     /// The height there is beside the words: the exchange scrolls inside what's left after the passage and composer.
-    var room: CGFloat = 480
+    let room: CGFloat
     @State private var text = ""
     @State private var wider: Set<UUID> = []
     @FocusState private var typing: Bool
 
     private var turns: [AskTurn] { model.talks[mark.id] ?? [] }
     private var busy: Bool { model.thinking == mark.id }
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Corner.panel, style: .continuous) }
 
     /// The passage stays pinned at the top and the composer at the bottom, as a conversation in Messages does; the
     /// exchange scrolls between them and softens under each edge instead of being cut off by a line.
     var body: some View {
         VStack(spacing: 0) {
-        passage
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if turns.isEmpty { starters }
-                    ForEach(turns) { t in
-                        turn(t, last: t.id == turns.last?.id).padding(.top, t.id == turns.first?.id ? 2 : 18).id(t.id)
-                            .transition(.opacity.combined(with: .offset(y: 6)))
+            passage
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if turns.isEmpty { starters }
+                        ForEach(turns) { t in
+                            turn(t, last: t.id == turns.last?.id).padding(.top, t.id == turns.first?.id ? 2 : 18).id(t.id)
+                                .transition(.opacity.combined(with: .offset(y: 6)))
+                        }
+                    }
+                    // Clear of the fade at the foot, or the last line sits half faded.
+                    .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollIndicators(.automatic)
+                // The words soften as they pass under the passage and the field, instead of stopping at a line.
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 10)
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 10)
                     }
                 }
-                // Clear of the fade at the foot, or the last line sits half faded.
-                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollIndicators(.automatic)
-            // The words soften as they pass under the passage and the field, instead of stopping at a line.
-            .mask {
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 10)
-                    Color.black
-                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 10)
+                .frame(maxHeight: max(110, min(400, room - 130)))
+                .fixedSize(horizontal: false, vertical: true)
+                // Back to an earlier conversation, it opens at the last question, where he left off.
+                .onAppear { if let last = turns.last?.id { proxy.scrollTo(last, anchor: .top) } }
+                .onChange(of: turns) {
+                    // Each new question settles at the top, with its answer arriving under it.
+                    // After this layout pass, so the scroll knows how tall the exchange has become.
+                    let last = turns.last?.id
+                    DispatchQueue.main.async { withAnimation(.spring(duration: 0.4, bounce: 0)) { proxy.scrollTo(last, anchor: .top) } }
                 }
             }
-            .frame(maxHeight: max(110, min(400, room - 130)))
-            .fixedSize(horizontal: false, vertical: true)
-            // Back to an earlier conversation, it opens at the last question, where he left off.
-            .onAppear { if let last = turns.last?.id { proxy.scrollTo(last, anchor: .top) } }
-            .onChange(of: turns) {
-                // Each new question settles at the top, with its answer arriving under it.
-                // After this layout pass, so the scroll knows how tall the exchange has become.
-                let last = turns.last?.id
-                DispatchQueue.main.async { withAnimation(.spring(duration: 0.4, bounce: 0)) { proxy.scrollTo(last, anchor: .top) } }
-            }
+            composer
         }
-        composer
-        }
-        .background(model.paper.opacity(0.9), in: shape)
-        .glassEffect(.regular, in: shape)
-        .shadow(color: .black.opacity(0.12), radius: 20, y: 10)
+        .cardSurface(model.paper)
         .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.3), value: turns)
         .onAppear { Task { try? await Task.sleep(for: .milliseconds(120)); typing = true } }
         .onExitCommand { model.openMark = nil }
@@ -68,7 +65,7 @@ struct AskCard: View {
 
     private var passage: some View {
         HStack(alignment: .top, spacing: 10) {
-            RoundedRectangle(cornerRadius: 1.5).fill(mark.meaning.color).frame(width: 3)
+            SideRule(mark.meaning.color)
             Text(mark.text).font(.system(size: 14, design: model.settings.serif ? .serif : .default)).foregroundStyle(.secondary)
                 .lineLimit(2)
         }
@@ -132,8 +129,8 @@ struct AskCard: View {
                     ForEach(t.cites.filter { c in t.cites.first { $0.page == c.page && $0.chapter == c.chapter } == c }, id: \.self) { c in
                         Button { model.go(c) } label: {
                             // Words from an earlier chapter say which: that's where he read them.
-                            let where_ = [c.chapter, c.page.map { "Page \($0)" }].compactMap { $0 }.joined(separator: " \u{00B7} ")
-                            Text(where_.isEmpty ? "In the Book" : where_)
+                            let place = [c.chapter, c.page.map { "Page \($0)" }].compactMap { $0 }.joined(separator: " \u{00B7} ")
+                            Text(place.isEmpty ? "In the Book" : place)
                                 .font(.system(size: 11, weight: .medium)).lineLimit(1).truncationMode(.middle)
                         }
                         .buttonStyle(.coralLink).help(c.quote)

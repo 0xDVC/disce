@@ -29,7 +29,7 @@ final class ReaderModel {
     private(set) var lastPageLabel: String?
     private(set) var pagesLeftInSection: Int?
     /// A book's last printed page number, for "12 of 240".
-    let printedPages: String?
+    private let printedPages: String?
     /// The places the slider along a book's foot stops at, in reading order: each printed page, or each of its files
     /// when it prints none.
     let stops: [PageJump]
@@ -44,6 +44,8 @@ final class ReaderModel {
     @ObservationIgnored private var placePrefix: String?
     private(set) var back: Position?
     private(set) var backLabel: String?
+    /// The way back, named by the page it returns to.
+    var backName: String { backLabel.map { "Back to Page \($0)" } ?? "Back" }
 
     var settings = ReaderSettings.saved {
         didSet {
@@ -230,12 +232,16 @@ final class ReaderModel {
             }
         }
         appearanceWatch = NSApp.observe(\.effectiveAppearance) { [weak self] app, _ in
-            let dark = app.effectiveAppearance.isDark
-            MainActor.assumeIsolated { self?.systemDark = dark }
+            MainActor.assumeIsolated { self?.systemDark = app.effectiveAppearance.isDark }
         }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.close() }
         }
+    }
+
+    /// A printed page given the book's length, as in "12 of 240". A page in Roman numerals comes before the count.
+    func numbered(_ label: String) -> String {
+        Int(label) != nil ? printedPages.map { "\(label) of \($0)" } ?? label : label
     }
 
     /// The contents row an entry is on.
@@ -629,7 +635,7 @@ final class ReaderModel {
             call("settle")
             return
         }
-        let next = { [self] in if dir > 0 { load(spine + 1, .start) } else { load(spine - 1, .end) } }
+        let next: @MainActor () -> Void = { [self] in if dir > 0 { load(spine + 1, .start) } else { load(spine - 1, .end) } }
         // In the paged layouts the next chapter slides in as any page turn does.
         if settings.layout != .scroll, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let web = web as? BookWeb {
             entering = dir
@@ -641,7 +647,7 @@ final class ReaderModel {
                 c.duration = 0.08
                 web.animator().alphaValue = 0
             } completionHandler: { [weak self] in
-                next()
+                MainActor.assumeIsolated { next() }
                 // Should the chapter never say it's ready, the page doesn't stay blank.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     if web.alphaValue < 1 { self?.fadingIn = false; web.alphaValue = 1 }
@@ -1361,7 +1367,7 @@ final class ReaderModel {
     private func spotlight(_ sel: PDFSelection, in view: PDFView) {
         spotTask?.cancel()
         spotTask = Task { @MainActor [weak view] in
-            func wash(_ a: Double) {
+            @MainActor func wash(_ a: Double) {
                 sel.color = NSColor(srgbRed: 1, green: 204 / 255, blue: 0, alpha: a)
                 view?.highlightedSelections = a > 0 ? [sel] : nil
             }
@@ -2280,7 +2286,15 @@ final class ReaderModel {
 
     /// How far a PDF is zoomed past fitting the window: 1 fits it, the Aa size buttons step it up and back.
     private(set) var pdfZoom: Double = 1
-    static let pdfZooms: [Double] = [1, 1.25, 1.5, 2, 2.5, 3, 4]
+    private static let pdfZooms: [Double] = [1, 1.25, 1.5, 2, 2.5, 3, 4]
+
+    /// One size bigger (`d` 1) or smaller (-1), from the View menu or the Aa popover: a book's type, or a PDF's pages.
+    func resize(_ d: Int) { if pdf != nil { zoomPDF(d) } else { settings.step(d) } }
+
+    func canResize(_ d: Int) -> Bool {
+        if pdf != nil { return d > 0 ? pdfZoom < Self.pdfZooms.last! - 0.01 : pdfZoom > 1.01 }
+        return d > 0 ? settings.size < ReaderSettings.sizes.last! : settings.size > ReaderSettings.sizes.first!
+    }
 
     /// A PDF's type can't be resized, so the Aa size buttons zoom its pages instead.
     func zoomPDF(_ d: Int) {

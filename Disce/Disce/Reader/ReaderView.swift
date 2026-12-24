@@ -2,7 +2,7 @@ import SwiftUI
 
 /// One book's window: the Contents sidebar (system Liquid Glass, inset, holding the window controls) and the page.
 struct ReaderView: View {
-    @Bindable var model: ReaderModel
+    let model: ReaderModel
     @State private var showType = false
     @State private var pane: SidebarPane = .contents
     @State private var columns: NavigationSplitViewVisibility = .all
@@ -100,7 +100,7 @@ struct ReaderView: View {
                             Text("A").font(.system(size: 11, weight: .semibold)) + Text("A").font(.system(size: 16, weight: .semibold))
                         }
                         .help("Page and Type")
-                        .popover(isPresented: $showType, arrowEdge: .bottom) { TypePopover(settings: $model.settings, systemDark: model.systemDark, pdf: model.pdf != nil ? model : nil) }
+                        .popover(isPresented: $showType, arrowEdge: .bottom) { TypePopover(model: model) }
                     } }
                 }
         }
@@ -144,12 +144,11 @@ extension ReaderView {
             Button(columns == .detailOnly ? "Show Sidebar" : "Hide Sidebar") { toggleSidebar() }
             Divider()
             // Two checked groups with no headings over them: the choices name themselves.
-            ForEach([SidebarPane.contents, .marks], id: \.self) { p in
-                Toggle(p == .contents ? "Contents" : "Highlights & Bookmarks",
-                       isOn: Binding(get: { pane == p }, set: { if $0 { pane = p; columns = .all } }))
+            ForEach(SidebarPane.allCases, id: \.self) { p in
+                Toggle(p.rawValue, isOn: Binding(get: { pane == p }, set: { if $0 { pane = p; columns = .all } }))
             }
             Divider()
-            ForEach([ReaderSettings.Layout.one, .two, .scroll], id: \.self) { l in
+            ForEach(ReaderSettings.Layout.allCases, id: \.self) { l in
                 Toggle(l.label, isOn: Binding(get: { model.settings.layout == l }, set: { if $0 { model.settings.layout = l } }))
             }
         } label: {

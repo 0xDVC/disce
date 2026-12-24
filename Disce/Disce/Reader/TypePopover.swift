@@ -4,11 +4,10 @@ import SwiftUI
 /// No labels or dividers; each group shows its own choice (a ring, a check, a filled segment).
 /// Every change applies at once and keeps the reader's place.
 struct TypePopover: View {
-    @Binding var settings: ReaderSettings
-    /// The Mac is in Dark Mode, so the swatches show Paper and Sepia's dark pages, as the page would.
-    let systemDark: Bool
-    /// The open book when it's a PDF: its type is printed, so size zooms its pages and the fonts are off.
-    var pdf: ReaderModel? = nil
+    let model: ReaderModel
+    /// In a PDF the type is printed, so size zooms its pages and the fonts are off.
+    private var pdf: Bool { model.pdf != nil }
+    private var settings: ReaderSettings { model.settings }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -18,9 +17,9 @@ struct TypePopover: View {
                 fontRow("New York", serif: true)
                 fontRow("San Francisco", serif: false)
             }
-            .disabled(pdf != nil)
-            .opacity(pdf != nil ? 0.4 : 1)
-            .help(pdf != nil ? "A PDF keeps the fonts it was printed in" : "")
+            .disabled(pdf)
+            .opacity(pdf ? 0.4 : 1)
+            .help(pdf ? "A PDF keeps the fonts it was printed in" : "")
             layout
         }
         .padding(14)
@@ -31,29 +30,29 @@ struct TypePopover: View {
     /// Smaller · larger, as one capsule; the tap target is the whole half.
     private var size: some View {
         HStack(spacing: 0) {
-            stepper(-1, size: 13, disabled: pdf.map { $0.pdfZoom <= 1.01 } ?? (settings.size <= ReaderSettings.sizes.first!))
+            stepper(-1, size: 13)
             Rectangle().fill(.separator).frame(width: 1, height: 18)
-            stepper(1, size: 19, disabled: pdf.map { $0.pdfZoom >= ReaderModel.pdfZooms.last! - 0.01 } ?? (settings.size >= ReaderSettings.sizes.last!))
+            stepper(1, size: 19)
         }
         .frame(height: 36)
         .background(.fill.tertiary, in: Capsule())
     }
 
-    private func stepper(_ d: Int, size: CGFloat, disabled: Bool) -> some View {
-        Button { if let pdf { pdf.zoomPDF(d) } else { settings.step(d) } } label: {
+    private func stepper(_ d: Int, size: CGFloat) -> some View {
+        Button { model.resize(d) } label: {
             Text("A").font(.system(size: size, weight: .regular, design: settings.serif ? .serif : .default))
                 .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).disabled(disabled)
-        .help(pdf != nil ? (d < 0 ? "Zoom Out (\u{2318}\u{2212})" : "Zoom In (\u{2318}+)") : (d < 0 ? "Smaller (\u{2318}\u{2212})" : "Bigger (\u{2318}+)"))
+        .buttonStyle(.plain).disabled(!model.canResize(d))
+        .help(pdf ? (d < 0 ? "Zoom Out (\u{2318}\u{2212})" : "Zoom In (\u{2318}+)") : (d < 0 ? "Smaller (\u{2318}\u{2212})" : "Bigger (\u{2318}+)"))
     }
 
     /// Layout as one capsule matching the size control, named in words: symbols for these three didn't read.
     /// The chosen segment is a raised pill, not an accent fill. The View menu has the same choice (⌘1–⌘3).
     private var layout: some View {
         HStack(spacing: 2) {
-            ForEach([ReaderSettings.Layout.one, .two, .scroll], id: \.self) { l in
-                Button { settings.layout = l } label: {
+            ForEach(ReaderSettings.Layout.allCases, id: \.self) { l in
+                Button { model.settings.layout = l } label: {
                     Text(l.short).font(.system(size: 12, weight: settings.layout == l ? .semibold : .regular))
                         .lineLimit(1).minimumScaleFactor(0.85)
                         .foregroundStyle(settings.layout == l ? .primary : .secondary)
@@ -84,14 +83,14 @@ struct TypePopover: View {
             ForEach(ReaderSettings.Theme.allCases, id: \.self) { theme in
                 let tile = RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
                 let design: Font.Design = settings.serif ? .serif : .default
-                Button { settings.theme = theme } label: {
+                Button { model.settings.theme = theme } label: {
                     VStack(spacing: 1) {
                         Text("Aa").font(.system(size: 24, design: design))
                         Text(theme.rawValue.capitalized).font(.system(size: 11.5, design: design))
                     }
-                    .foregroundStyle(theme.ink(dark: systemDark))
+                    .foregroundStyle(theme.ink(dark: model.systemDark))
                     .frame(maxWidth: .infinity).frame(height: 62)
-                    .background(theme.background(dark: systemDark), in: tile)
+                    .background(theme.background(dark: model.systemDark), in: tile)
                     .overlay(tile.strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
                     .overlay(tile.strokeBorder(Color.coral, lineWidth: 2).opacity(settings.theme == theme ? 1 : 0))
                     .contentShape(tile)
@@ -106,9 +105,8 @@ struct TypePopover: View {
 
     /// Fonts are named in their own face, so the choice shows what it does; a check marks the one in use.
     private func fontRow(_ name: String, serif: Bool) -> some View {
-        FontRow(name: name, serif: serif, chosen: settings.serif == serif) { settings.serif = serif }
+        FontRow(name: name, serif: serif, chosen: settings.serif == serif) { model.settings.serif = serif }
     }
-
 }
 
 private struct FontRow: View {

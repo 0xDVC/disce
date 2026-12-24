@@ -43,18 +43,9 @@ struct LayoutCommands: View {
         Divider()
     }
 
-    private func size(_ d: Int) {
-        guard let model else { return }
-        if model.pdf != nil { model.zoomPDF(d) } else { model.settings.step(d) }
-    }
+    private func size(_ d: Int) { model?.resize(d) }
 
-    private func can(_ d: Int) -> Bool {
-        guard let model else { return false }
-        if model.pdf != nil {
-            return d > 0 ? model.pdfZoom < ReaderModel.pdfZooms.last! - 0.01 : model.pdfZoom > 1.01
-        }
-        return d > 0 ? model.settings.size < ReaderSettings.sizes.last! : model.settings.size > ReaderSettings.sizes.first!
-    }
+    private func can(_ d: Int) -> Bool { model?.canResize(d) == true }
 }
 
 /// Edit menu: Highlight, a submenu naming each meaning, as Books' names each colour; ⌃⌘H sits on the meaning last
@@ -118,7 +109,7 @@ struct BookmarkCommand: View {
     @FocusedValue(\.reader) private var model
 
     var body: some View {
-        Button(model?.backLabel.map { "Back to Page \($0)" } ?? "Back") { model?.goBack() }
+        Button(model?.backName ?? "Back") { model?.goBack() }
             .keyboardShortcut("[").disabled(model?.back == nil)
         Button(model?.currentBookmark != nil ? "Remove Bookmark" : "Add Bookmark") { model?.toggleBookmark() }
             // Practice or what he saved covers the page, as the toolbar's ribbon knows: there's no page to mark.

@@ -4,7 +4,7 @@ import SwiftUI
 /// Page & Type: shared by every book, remembered between launches.
 nonisolated struct ReaderSettings: Codable, Equatable {
     enum Layout: String, Codable, CaseIterable {
-        case scroll, one, two
+        case one, two, scroll
         var label: String { switch self { case .scroll: "Scroll"; case .one: "Single Page"; case .two: "Two Pages" } }
         /// The name inside the Aa capsule, where space is tight.
         var short: String { switch self { case .scroll: "Scroll"; case .one: "Single"; case .two: "Two Pages" } }

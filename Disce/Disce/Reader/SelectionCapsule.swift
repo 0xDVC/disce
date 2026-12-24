@@ -65,7 +65,7 @@ struct MoreMenu: View {
     let model: ReaderModel
     let text: String
     let rect: CGRect
-    let showMe: (() -> Void)?
+    let showMe: () -> Void
     let later: (() -> Void)?
     let remove: (() -> Void)?
     var height: CGFloat = 40
@@ -74,11 +74,9 @@ struct MoreMenu: View {
 
     var body: some View {
         Menu {
-            if let showMe {
-                Button("Show Me", systemImage: "play.circle", action: showMe)
-                if let later { Button("Save for Later", systemImage: "clock", action: later) }
-                Divider()
-            }
+            Button("Show Me", systemImage: "play.circle", action: showMe)
+            if let later { Button("Save for Later", systemImage: "clock", action: later) }
+            Divider()
             Button("Look Up \u{201C}\(text.prefix(24))\(text.count > 24 ? "\u{2026}" : "")\u{201D}", systemImage: "character.book.closed") {
                 model.lookUp(text, at: rect)
             }
