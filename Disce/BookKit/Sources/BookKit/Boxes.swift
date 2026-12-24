@@ -17,7 +17,7 @@ extension EPUBBook {
                     case .text(let t):
                         count += t.utf16.count
                     case .node(let c):
-                        if c.name == "style" || c.name == "script" { continue }
+                        if c.name == "style" || c.name == "script" || c.name == "object" { continue }
                         let id = c.attr("id") ?? ""
                         if (c.attr("role") ?? "").contains("doc-pagebreak") || id.hasPrefix("pg_") {
                             page = c.attr("aria-label") ?? c.attr("title") ?? String(id.dropFirst(3))

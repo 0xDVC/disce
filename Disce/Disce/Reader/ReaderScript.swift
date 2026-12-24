@@ -120,7 +120,7 @@ function sheet() {
 
 function texts() {
   const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT,
-    {acceptNode: n => n.parentElement && n.parentElement.closest('.disce-next,style,script') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT});
+    {acceptNode: n => n.parentElement && n.parentElement.closest('.disce-next,style,script,object') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT});
   const a = []; let n; while ((n = w.nextNode())) a.push(n); return a;
 }
 function nodeAt(o) {

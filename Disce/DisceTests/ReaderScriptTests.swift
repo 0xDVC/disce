@@ -12,6 +12,8 @@ struct ReaderScriptTests {
         private(set) var end: Int?
         private(set) var selected: [Double]?
         private(set) var words: String?
+        private(set) var start: Int?
+        private(set) var prefix: String?
         private(set) var page: Int?
         private(set) var pages: Int?
         private(set) var left: Int?
@@ -43,6 +45,7 @@ struct ReaderScriptTests {
             case "place": place = body["offset"] as? Int; end = body["end"] as? Int; page = body["page"] as? Int; pages = body["pages"] as? Int
                 left = body["left"] as? Int
             case "select": selected = (body["rect"] as? [NSNumber])?.map(\.doubleValue); words = body["text"] as? String
+                start = body["start"] as? Int; prefix = body["prefix"] as? String
             case "figureContext": figure = body
             case "anchors": lost += body["lost"] as? [String] ?? []
             default: break
@@ -319,6 +322,24 @@ struct ReaderScriptTests {
         #expect(spot[0] == 0, "WebKit's own menu would open")
         // A mouse event's place is in whole points.
         #expect(abs(x - spot[1]) <= 1 && abs(y - spot[2]) <= 1)
+    }
+
+    /// An embedded drawing's fallback text, SICP's \u{201C}SVG\u{201D}, is never on the page, so it isn't counted: words after
+    /// the drawing sit where the book's index puts them, and a highlight's sidebar row doesn't start with it.
+    @Test func anEmbeddedDrawingsFallbackTextIsNotTheBooks() async throws {
+        let page = await Page("<html><body><p>Before.</p><object type='image/svg+xml' width='200' height='100'>SVG</object><p>Figure 1: A half-adder.</p></body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        try await Task.sleep(for: .milliseconds(300))
+        await page.js("""
+            (() => { const r = document.createRange(), t = document.querySelectorAll('p')[1].firstChild; r.setStart(t, 0); r.setEnd(t, 8);
+              getSelection().removeAllRanges(); getSelection().addRange(r);
+              document.dispatchEvent(new KeyboardEvent('keyup', {shiftKey: true})) })()
+            """)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(page.words == "Figure 1")
+        #expect(page.start == 7)
+        #expect(page.prefix?.contains("SVG") == false)
     }
 
     /// A figure highlighted itself is framed when the book opens again, and one whose picture is gone is reported.

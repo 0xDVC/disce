@@ -21,7 +21,7 @@ public struct Passage: Sendable {
     }
 }
 
-/// A spine file's text exactly as the reader script sees it (body text nodes, no style or script),
+/// A spine file's text exactly as the reader script sees it (body text nodes, no style, script or an object's fallback text),
 /// with where each block (paragraph, heading, list item) starts and the print-page markers.
 public struct BookText {
     public let text: NSString
@@ -56,7 +56,8 @@ extension EPUBBook {
                     text += t
                     count += t.utf16.count
                 case .node(let c):
-                    if c.name == "style" || c.name == "script" { continue }
+                    // An <object>'s own text is what shows only when the drawing can't, such as SICP's \u{201C}SVG\u{201D}.
+                    if c.name == "style" || c.name == "script" || c.name == "object" { continue }
                     if Self.blockNames.contains(c.name) { blocks.append(count) }
                     let id = c.attr("id") ?? ""
                     if !id.isEmpty, ids[id] == nil { ids[id] = count }

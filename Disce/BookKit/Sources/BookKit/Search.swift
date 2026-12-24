@@ -63,7 +63,7 @@ extension EPUBBook {
 /// while you type, and a word that isn't in the book is searched as the nearest word that is.
 public actor SearchIndex {
     /// Bump when passages, tokenizing or the tables change; older saved indexes are then rebuilt on open.
-    static let format: Int32 = 4
+    static let format: Int32 = 5
 
     private let db: OpaquePointer?
     private let passages: [Passage]
