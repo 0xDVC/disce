@@ -148,9 +148,7 @@ final class ReaderModel {
     private(set) var showing: ShowMe?
     /// On a PDF, where each figure on the pages in view has its mark: in the page's own margin, level with the
     /// sentence where its mechanism starts. (An EPUB page draws its marks in its text.)
-    private(set) var showMarks: [ShowMark] = []
-    /// A swipe is sliding pictures of the pages: marks on the page stay out of the way until it lands.
-    var sliding = false
+    @ObservationIgnored private var showMarks: [ShowMark] = []
     /// The last removed highlight, offered back for five seconds.
     private(set) var removed: Highlight?
 
@@ -505,15 +503,16 @@ final class ReaderModel {
                     showLines[s.id] = pg.selectionForLine(at: CGPoint(x: b.midX, y: b.midY)) ?? last
                 }
                 guard let line = showLines[s.id] else { continue }
-                let r = pdfRect(line), edge = pdfRect(pg.bounds(for: pdfView.displayBox), on: pg)
+                let r = line.bounds(for: pg), edge = pg.bounds(for: pdfView.displayBox)
                 let x = r.minX > edge.midX ? (r.maxX + edge.maxX) / 2 : (edge.minX + r.minX) / 2
                 // Two figures for the same words sit one under the other, not on top of each other.
                 var at = CGPoint(x: x, y: r.midY)
-                while out.contains(where: { abs($0.at.x - at.x) < 20 && abs($0.at.y - at.y) < 20 }) { at.y += 22 }
-                out.append(ShowMark(id: s.id, title: s.title, at: at, coming: s.coming))
+                while out.contains(where: { $0.page == i && abs($0.at.x - at.x) < 16 && abs($0.at.y - at.y) < 16 }) { at.y -= 18 }
+                out.append(ShowMark(id: s.id, title: s.title, page: i, at: at, coming: s.coming))
             }
         }
-        if out != showMarks { showMarks = out }
+        showMarks = out
+        (pdfView as? PagedPDFView)?.showMarks(out, paper: paper) { [weak self] in self?.openShowMe($0) }
     }
 
     /// The figure shrinks back into its place on the page, then goes.
@@ -2046,7 +2045,8 @@ final class ReaderModel {
         guard pdf != nil else { return }
         // PDFKit repaints a page for an annotation it shows, and it shows none of these: without this, a new
         // highlight stayed invisible, and a removed one stayed drawn, until the page happened to be drawn again.
-        defer { (pdfView as? PagedPDFView)?.repaint() }
+        // The marks' play glyphs are cut out in the paper's colour, which a new theme changes.
+        defer { (pdfView as? PagedPDFView)?.repaint(); placeShowMarks() }
         for a in pdfMarks.values.joined() { a.page?.removeAnnotation(a) }
         pdfMarks = [:]
         var moved = false

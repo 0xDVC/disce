@@ -107,15 +107,6 @@ struct PageLayer: View {
         if let a = model.noteArrival {
             NoteArrivalMark(arrival: a).id(a.id)
         }
-        // Show Me marks in a PDF page's margin, out of the way while a swipe slides pictures of the pages.
-        if !model.sliding {
-            ForEach(model.showMarks) { m in
-                ShowMeMark(mark: m, paper: model.paper) { model.openShowMe(m.id) }
-                    .hitFrame(hits, .showMe(m.id))
-                    .position(m.at)
-                    .transition(.scale(scale: 0.5).combined(with: .opacity).animation(.spring(duration: 0.32, bounce: 0.2)))
-            }
-        }
         if let f = model.figure {
             FigureZoom(model: model, figure: f, size: size)
                 .hitFrame(hits, .figure)
@@ -148,7 +139,7 @@ private struct NoteArrivalMark: View {
 
 /// Frames of the floating controls, so the layer above the web view takes clicks only on them.
 final class HitFrames {
-    enum Control: Hashable { case capsule, card, figure, showMe(String) }
+    enum Control: Hashable { case capsule, card, figure }
     var frames: [Control: CGRect] = [:]
 }
 

@@ -65,7 +65,7 @@ struct PDFPageView: NSViewRepresentable {
         // from the window: once the button comes up over the page, after PDFKit has finished with it. A click on
         // the capsule or a card belongs to them, not to the page under them.
         context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak view, weak layer] event in
-            if let view, let layer, event.window === view.window, !layer.takes(event) {
+            if let view, let layer, event.window === view.window, !layer.takes(event), !view.onShowMark(event) {
                 let p = view.convert(event.locationInWindow, from: nil)
                 if view.bounds.contains(p) { DispatchQueue.main.async { model.pdfMouseUp(at: p) } }
             }
@@ -133,6 +133,37 @@ final class PagedPDFView: PDFView {
     override func mouseDragged(with e: NSEvent) { if !clicks.stray { super.mouseDragged(with: e) } }
     override func mouseUp(with e: NSEvent) { if !clicks.stray { super.mouseUp(with: e) } }
     private var clicks = Clicks()
+
+    /// The Show Me marks, in the pages' own scrolling view, so a mark moves with its page in the same frame: laid over
+    /// the view, they were placed again after each step of a scroll, and trailed the page by a line or more.
+    private var marks: [String: (view: NSHostingView<ShowMeMark>, mark: ShowMark)] = [:]
+    private var markPaper: Color?
+
+    func showMarks(_ list: [ShowMark], paper: Color, open: @escaping (String) -> Void) {
+        guard let doc = documentView, let pdf = document else { return }
+        for (id, m) in marks where !list.contains(where: { $0.id == id }) { m.view.removeFromSuperview(); marks[id] = nil }
+        let recolour = paper != markPaper
+        markPaper = paper
+        for m in list {
+            guard let pg = pdf.page(at: m.page) else { continue }
+            let mark = ShowMeMark(mark: m, paper: paper) { open(m.id) }
+            let view = marks[m.id]?.view ?? NSHostingView(rootView: mark)
+            view.sizingOptions = []
+            if recolour || marks[m.id].map({ $0.mark != m }) == true { view.rootView = mark }
+            if view.superview !== doc { doc.addSubview(view) }
+            let at = doc.convert(convert(m.at, from: pg), from: self)
+            view.frame = CGRect(x: at.x - 15, y: at.y - 15, width: 30, height: 30)
+            marks[m.id] = (view, m)
+        }
+    }
+
+    /// A click on a Show Me mark is the mark's, not the page's.
+    func onShowMark(_ e: NSEvent) -> Bool {
+        marks.values.contains { m in
+            guard let doc = m.view.superview else { return false }
+            return m.view.frame.contains(doc.convert(e.locationInWindow, from: nil))
+        }
+    }
 
     /// The theme's colours on the pages: each page draws itself in its document's (`ThemedDocument`), so a change
     /// redraws them. The strip's pictures were drawn in the old colours, so they go too, and the next turn would
@@ -282,7 +313,6 @@ final class PagedPDFView: PDFView {
         }
         addSubview(view)
         content?.alphaValue = 0
-        model?.sliding = true
         stage = view
         strip = container
         x = 0
@@ -301,7 +331,6 @@ final class PagedPDFView: PDFView {
         stage?.removeFromSuperview()
         stage = nil
         strip = nil
-        model?.sliding = false
         content?.alphaValue = 1
         x = 0
         turn = 0

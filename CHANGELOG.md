@@ -58,6 +58,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A Show Me mark beside a PDF's text moves with the page as it scrolls. Before, it trailed a line or more behind and
+  caught up when the page stopped.
 - A bookmark made on a spread whose right-hand page starts the chapter you went to marks that chapter, with its first
   words in the sidebar. Before, it marked the facing page and showed the words of the section before.
 - A chapter that starts on the right-hand page of a spread stays the place once you go to it: Contents marks it, and the

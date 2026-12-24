@@ -187,10 +187,11 @@ nonisolated struct PageSelection: Equatable {
 
 struct MarkRef: Identifiable, Hashable { let id: UUID }
 
-/// A Show Me figure's mark on a PDF page, at its centre in the page layer's coordinates.
+/// A Show Me figure's mark on a PDF page: its centre, in the page's own coordinates.
 struct ShowMark: Identifiable, Equatable {
     let id: String
     let title: String
+    let page: Int
     let at: CGPoint
     /// Its figure is still being made: greyed, and nothing opens.
     var coming = false
