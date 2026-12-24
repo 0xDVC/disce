@@ -160,8 +160,10 @@ function wordsAt(el) {
 function rectOf(n, a, b) { const r = document.createRange(); r.setStart(n, a); r.setEnd(n, b); const l = r.getClientRects(); return l.length ? l[l.length - 1] : null; }
 // Mid-slide the page is measured where the slide is taking it (sx off its place), so a turn can say where it lands.
 // Scrolled, a line is behind once its middle is under the bar: going to a place puts its line 72 points down, and the
-// line above, whose foot still shows below the bar, was taken for the place and each reopening went a line back.
-const before = r => paged() ? r.right - sx <= 1 : r.top + r.height / 2 <= 64;
+// line above, whose foot still shows below the bar, was taken for the place and each reopening went a line back. At
+// the top of the file nothing is behind: a first line drawn under the bar before the page settles was taken as read,
+// and SICP reopened a line on, past its first.
+const before = r => paged() ? r.right - sx <= 1 : scrollY > 0 && r.top + r.height / 2 <= 64;
 
 /* The first character on screen: the reader's place. */
 function firstVisible() {

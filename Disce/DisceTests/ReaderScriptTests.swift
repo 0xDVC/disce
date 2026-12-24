@@ -229,6 +229,18 @@ struct ReaderScriptTests {
         #expect(found[1] == 0, "\(found[1]) lengths left the heading apart from the table")
     }
 
+    /// At the top of a file in Scroll nothing has been read yet, even when the first line is drawn under the bar, as
+    /// SICP's is before its page settles: the place is the first line, not the one below it.
+    @Test func theTopOfAFileInScrollIsItsFirstLine() async throws {
+        let scroll = Self.settings.replacingOccurrences(of: #""layout":"two""#, with: #""layout":"scroll""#)
+        let page = await Page("<html><body><p style='margin-top:-60px'>Next: Term Index</p><h2>List of Figures</h2><p>Chapter 1</p></body></html>",
+                              size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(scroll), anchors: [], highlights: [], target: {kind: 'offset', value: 0}})")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(page.place == 0)
+    }
+
     /// Reopening a book in Scroll lands on the place it saved, and that place is saved again: not the line above it,
     /// a line further back on every reopen. The place is mid-paragraph, where the line above is close.
     @Test func reopeningInScrollKeepsThePlace() async throws {
