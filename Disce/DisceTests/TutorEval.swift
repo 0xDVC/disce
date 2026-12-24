@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+@testable import BookKit
 @testable import Disce
 
 /// The model eval: real calls to the quick model chosen in Settings for the tutor and grader (Sonnet unless OpenRouter

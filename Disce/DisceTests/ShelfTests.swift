@@ -2,6 +2,7 @@ import AppKit
 import CoreText
 import PDFKit
 import Testing
+@testable import BookKit
 @testable import Disce
 
 /// What the library makes of a file it's given.

@@ -3,7 +3,7 @@ import Compression
 
 /// Reads the entries of a ZIP file held in memory. EPUBs are ZIP files that use only
 /// "stored" and "deflate" entries, so that is all this supports (no ZIP64, no encryption).
-nonisolated struct ZipArchive: Sendable {
+struct ZipArchive: Sendable {
     struct Entry: Sendable {
         let method: UInt16
         let flags: UInt16

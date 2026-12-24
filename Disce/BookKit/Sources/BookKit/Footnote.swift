@@ -1,21 +1,21 @@
 import Foundation
 
 /// A note a link in the text points at, shown in place instead of jumping to the notes.
-nonisolated struct Footnote: Hashable, Sendable {
+public struct Footnote: Hashable, Sendable {
     /// The marker as printed in the text: "2", "*".
-    let marker: String
-    let text: String
+    public let marker: String
+    public let text: String
     /// The notes file's place in the reading order; nil when the book keeps its notes outside it.
-    let spine: Int?
-    let id: String
+    public let spine: Int?
+    public let id: String
 }
 
-nonisolated extension EPUBBook {
+extension EPUBBook {
     private static let noteBlocks: Set<String> = ["p", "li", "aside", "div", "dd", "section", "blockquote", "td"]
 
     /// The note at `path#id`, if that spot is one: marked as a footnote or endnote, or a short paragraph that links
     /// back to `source`, the file the link was in. Many books mark nothing and rely on that back link.
-    func footnote(_ path: String, _ id: String, from source: String, marker: String) -> Footnote? {
+    public func footnote(_ path: String, _ id: String, from source: String, marker: String) -> Footnote? {
         guard let data = data(path), let doc = XNode.parse(data) else { return nil }
         var chain: [XNode]?
         func walk(_ n: XNode, _ up: [XNode]) {

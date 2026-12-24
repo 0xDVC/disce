@@ -1,7 +1,7 @@
 import Foundation
 
 /// Where a contents entry, link or saved place points inside one spine file (EPUB) or page (PDF).
-nonisolated enum Target: Hashable, Sendable, Codable {
+public enum Target: Hashable, Sendable, Codable {
     case start
     case end
     case id(String)
@@ -14,45 +14,45 @@ nonisolated enum Target: Hashable, Sendable, Codable {
 }
 
 /// One row of the Contents sidebar: the book's own table of contents, plus sections found under chapters.
-nonisolated struct ContentsEntry: Identifiable, Hashable, Sendable {
-    let id: Int
-    let depth: Int
+public struct ContentsEntry: Identifiable, Hashable, Sendable {
+    public let id: Int
+    public let depth: Int
     /// "1" for "One: The Basics", so the sidebar can set the number in its own column.
-    let number: String?
-    let title: String
-    let spine: Int
-    let target: Target
-    var page: String?
-    var hasChildren = false
+    public let number: String?
+    public let title: String
+    public let spine: Int
+    public let target: Target
+    public var page: String?
+    public var hasChildren = false
     /// True for sections found from headings rather than listed by the book.
-    var detected = false
+    public var detected = false
 }
 
-nonisolated struct PageMarker: Hashable, Sendable {
-    let id: String
-    let label: String
+public struct PageMarker: Hashable, Sendable {
+    public let id: String
+    public let label: String
 }
 
 /// An unpacked EPUB: metadata, reading order, contents and print-page markers, with its files kept in memory.
-nonisolated struct EPUBBook: Sendable {
-    enum Failure: Error, Equatable {
+public struct EPUBBook: Sendable {
+    public enum Failure: Error, Equatable {
         case locked
         case notEPUB(String)
     }
 
-    let archive: ZipArchive
-    let title: String
-    let author: String
+    private let archive: ZipArchive
+    public let title: String
+    public let author: String
     /// The book's language, such as "en-US", when its package names one.
-    let language: String?
+    public let language: String?
     /// Paths of the files in reading order.
-    let spine: [String]
-    let contents: [ContentsEntry]
-    let coverPath: String?
+    public let spine: [String]
+    public let contents: [ContentsEntry]
+    public let coverPath: String?
     /// Print-page markers per spine file, in file order (from the EPUB page list).
-    let pageMarkers: [[PageMarker]]
+    public let pageMarkers: [[PageMarker]]
 
-    init(data: Data) throws {
+    public init(data: Data) throws {
         let zip: ZipArchive
         do { zip = try ZipArchive(data: data) } catch { throw Failure.notEPUB("not a ZIP file") }
         archive = zip
@@ -195,7 +195,10 @@ nonisolated struct EPUBBook: Sendable {
         contents = entries
     }
 
-    func data(_ path: String) -> Data? { try? archive.data(path) }
+    /// One of its files, by its path in the book.
+    public func data(_ path: String) -> Data? { try? archive.data(path) }
+    /// How many bytes one of its files holds, without unpacking it.
+    public func size(_ path: String) -> Int { archive.entries[path]?.size ?? 0 }
 
     // MARK: - Helpers
 

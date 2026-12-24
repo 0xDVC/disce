@@ -1,3 +1,4 @@
+import BookKit
 import Foundation
 import Observation
 import PDFKit
@@ -480,7 +481,7 @@ final class Practice {
             case .pdf:
                 guard let doc = PDFDocument(data: data) else { continue }
                 let labels = printedPageLabels(doc)
-                let contents = ReaderModel.outline(of: doc, labels: labels)
+                let contents = pdfContents(doc, labels: labels)
                 out += Deck.cards(book: r.id, boxes: [], highlights: highlights, talks: talks) { h in
                     let page = labels.indices.contains(h.spine) ? labels[h.spine] ?? String(h.spine + 1) : String(h.spine + 1)
                     let chapter = contents.last { $0.spine <= h.spine }?.title ?? r.title

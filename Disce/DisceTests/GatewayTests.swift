@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+@testable import BookKit
 @testable import Disce
 
 /// Stands in for the network: answers the account check with `org`, and a message with `reply` as what the model

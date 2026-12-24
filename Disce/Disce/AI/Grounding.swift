@@ -1,3 +1,4 @@
+import BookKit
 import Foundation
 
 /// The checks every model reply passes before Disce believes it. No model judges another model.

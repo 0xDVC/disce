@@ -52,6 +52,8 @@ open Disce.xcodeproj
 
 Run the `Disce` scheme. To run the tests, use `xcodebuild -scheme Disce test`.
 
+Reading and searching EPUBs and PDFs is a Swift package of its own, [`Disce/BookKit`](Disce/BookKit). It knows nothing of the rest of the app, and builds alone with `swift build`.
+
 `scripts/release.sh <version> <build number>` makes a DMG, without an API key in it. It notarises the DMG when `DEVELOPER_ID` is set.
 
 ## License

@@ -1,18 +1,10 @@
 import AppKit
+import BookKit
 import CryptoKit
 import Foundation
 import Observation
 import PDFKit
 import SwiftUI
-
-/// Where the reader is in a book: a spine file and a character offset in it (EPUB), or a page index (PDF, offset 0).
-nonisolated struct Position: Codable, Hashable, Comparable, Sendable {
-    var spine: Int
-    var offset: Int
-
-    /// Reading order.
-    static func < (a: Position, b: Position) -> Bool { (a.spine, a.offset) < (b.spine, b.offset) }
-}
 
 /// Something that sits at one place in a book: a card, a bookmark, a figure.
 nonisolated protocol Placed {

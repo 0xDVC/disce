@@ -1,3 +1,4 @@
+import BookKit
 import Foundation
 
 /// How far Ask goes, and he chooses: a simple case, a hint, the whole explanation, or an answer to his own question.

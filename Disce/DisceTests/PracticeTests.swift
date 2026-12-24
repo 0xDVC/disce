@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+@testable import BookKit
 @testable import Disce
 
 private let day = 86_400.0

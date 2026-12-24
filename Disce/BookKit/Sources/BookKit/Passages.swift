@@ -1,37 +1,46 @@
 import Foundation
 
 /// A paragraph of a book, the unit the index finds and ranks.
-nonisolated struct Passage: Sendable {
-    let spine: Int
+public struct Passage: Sendable {
+    public let spine: Int
     /// Where it starts in its file's text, in UTF-16 units.
-    let start: Int
-    let text: String
-    let chapter: String
+    public let start: Int
+    public let text: String
+    public let chapter: String
     /// Passages with the same key are grouped under one chapter heading.
-    let chapterKey: Int
-    let page: String?
+    public let chapterKey: Int
+    public let page: String?
+
+    public init(spine: Int, start: Int, text: String, chapter: String, chapterKey: Int, page: String?) {
+        self.spine = spine
+        self.start = start
+        self.text = text
+        self.chapter = chapter
+        self.chapterKey = chapterKey
+        self.page = page
+    }
 }
 
 /// A spine file's text exactly as the reader script sees it (body text nodes, no style or script),
 /// with where each block (paragraph, heading, list item) starts and the print-page markers.
-nonisolated struct BookText {
-    let text: NSString
-    let blocks: [Int]
-    let pages: [PageAt]
+public struct BookText {
+    public let text: NSString
+    public let blocks: [Int]
+    public let pages: [PageAt]
     /// Where each element with an id starts in `text`.
-    var ids: [String: Int] = [:]
+    public var ids: [String: Int] = [:]
 
-    struct PageAt {
-        let offset: Int
-        let label: String
+    public struct PageAt {
+        public let offset: Int
+        public let label: String
     }
 }
 
-nonisolated extension EPUBBook {
+extension EPUBBook {
     private static let blockNames: Set<String> = ["p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote",
                                                   "dt", "dd", "td", "th", "pre", "figcaption", "section", "aside"]
 
-    func plainText(_ s: Int) -> BookText {
+    public func plainText(_ s: Int) -> BookText {
         guard let data = data(spine[s]), let doc = XNode.parse(data), let body = doc.first("body") else {
             return BookText(text: "", blocks: [], pages: [])
         }
@@ -64,7 +73,7 @@ nonisolated extension EPUBBook {
 
     /// Every non-empty block of the book (or of the spine files in `files`), in reading order, under the chapter it
     /// belongs to.
-    func passages(_ files: Range<Int>? = nil) -> [Passage] {
+    public func passages(_ files: Range<Int>? = nil) -> [Passage] {
         var out: [Passage] = []
         var lastPage: String?
         for s in files?.clamped(to: spine.indices) ?? spine.indices {
@@ -87,7 +96,7 @@ nonisolated extension EPUBBook {
     /// a file with none belongs to the one before. A book that keeps several chapters in one file (Project
     /// Gutenberg's do) points its contents at their places in it, so a chapter as high in the contents as the file's
     /// first starts where its id is. A section deeper than that stays in its chapter.
-    func chapters(_ s: Int, _ t: BookText) -> (Int) -> ContentsEntry? {
+    public func chapters(_ s: Int, _ t: BookText) -> (Int) -> ContentsEntry? {
         let opening = contents.first { !$0.detected && $0.spine == s }
         let starts = contents.compactMap { e -> (at: Int, entry: ContentsEntry)? in
             guard !e.detected, e.spine == s, let opening, e.depth <= opening.depth, case .id(let id) = e.target,

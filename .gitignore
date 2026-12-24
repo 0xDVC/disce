@@ -8,3 +8,4 @@ DerivedData/
 Secrets.xcconfig
 macbook/
 Disce/Disce/Info.plist
+.build/

@@ -2,41 +2,47 @@ import Foundation
 import SQLite3
 
 /// One passage a search found: where its first matched word is, and how to show it in the sidebar.
-nonisolated struct SearchHit: Identifiable, Hashable, Sendable {
-    let id: Int
+public struct SearchHit: Identifiable, Hashable, Sendable {
+    public let id: Int
     /// Spine file (EPUB) or page index (PDF).
-    let spine: Int
+    public let spine: Int
     /// The first matched words in the file's text, in UTF-16 units.
-    let range: NSRange
-    let match: String
+    public let range: NSRange
+    public let match: String
     /// Which match of `match` in the file this is, counted the way the page script counts.
-    let occurrence: Int
-    let chapter: String
-    let snippet: [Run]
-    let page: String?
+    public let occurrence: Int
+    public let chapter: String
+    public let snippet: [Run]
+    public let page: String?
 
-    struct Run: Hashable, Sendable {
-        let text: String
-        let bold: Bool
+    public struct Run: Hashable, Sendable {
+        public let text: String
+        public let bold: Bool
     }
 }
 
-nonisolated struct SearchResults: Sendable {
-    var hits: [SearchHit] = []
+public struct SearchResults: Sendable {
+    public var hits: [SearchHit] = []
     /// The words searched instead, when what was typed isn't in the book.
-    var correction: String?
+    public var correction: String?
 }
 
 /// Typing a print page number offers to go straight there.
-nonisolated struct PageJump: Hashable, Sendable {
-    let label: String
-    let spine: Int
-    let target: Target
+public struct PageJump: Hashable, Sendable {
+    public let label: String
+    public let spine: Int
+    public let target: Target
+
+    public init(label: String, spine: Int, target: Target) {
+        self.label = label
+        self.spine = spine
+        self.target = target
+    }
 }
 
-nonisolated extension EPUBBook {
+extension EPUBBook {
     /// A print page number typed into search ("24", "xi").
-    func pageJump(_ query: String) -> PageJump? {
+    public func pageJump(_ query: String) -> PageJump? {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty, q.count <= 6 else { return nil }
         for (s, list) in pageMarkers.enumerated() {
@@ -46,7 +52,7 @@ nonisolated extension EPUBBook {
     }
 
     /// Words in order, any run of white space between them; the same pattern runs in the page script.
-    static func searchPattern(_ query: String) -> String? {
+    public static func searchPattern(_ query: String) -> String? {
         let words = query.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }
         return words.isEmpty ? nil : words.joined(separator: "\\s+")
     }
@@ -55,9 +61,9 @@ nonisolated extension EPUBBook {
 /// SQLite full-text search (FTS5) over one book's passages, saved next to the book.
 /// Words match in any form ("stocks" finds "stock"), accents are ignored, the last word matches as a prefix
 /// while you type, and a word that isn't in the book is searched as the nearest word that is.
-actor SearchIndex {
+public actor SearchIndex {
     /// Bump when passages, tokenizing or the tables change; older saved indexes are then rebuilt on open.
-    nonisolated static let format: Int32 = 4
+    static let format: Int32 = 4
 
     private let db: OpaquePointer?
     private let passages: [Passage]
@@ -68,7 +74,7 @@ actor SearchIndex {
 
     /// Opens the index saved at `url`, building and saving it first when it's missing or from an older format.
     /// With no `url` (tests), the index lives in memory.
-    init(at url: URL?, _ passages: sending () -> [Passage]) {
+    public init(at url: URL?, _ passages: sending () -> [Passage]) {
         var db = url.flatMap { Self.open($0.path) }
         if db == nil {
             if let url { Self.save(to: url, passages); db = Self.open(url.path) }
@@ -98,7 +104,7 @@ actor SearchIndex {
     isolated deinit { sqlite3_close(db) }
 
     /// Builds and saves a book's index unless a current one is already there. The file appears whole or not at all.
-    nonisolated static func save(to url: URL, _ passages: () -> [Passage]) {
+    public static func save(to url: URL, _ passages: () -> [Passage]) {
         if let db = open(url.path) { sqlite3_close(db); return }
         let tmp = url.deletingLastPathComponent().appending(path: ".\(UUID().uuidString).tmp")
         guard let db = write(passages(), to: tmp.path) else { try? FileManager.default.removeItem(at: tmp); return }
@@ -110,7 +116,7 @@ actor SearchIndex {
         try? FileManager.default.removeItem(at: tmp)
     }
 
-    private nonisolated static func open(_ path: String) -> OpaquePointer? {
+    private static func open(_ path: String) -> OpaquePointer? {
         var db: OpaquePointer?
         guard FileManager.default.fileExists(atPath: path),
               sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { sqlite3_close(db); return nil }
@@ -123,7 +129,7 @@ actor SearchIndex {
     }
 
     /// The passages and their words, with an FTS5 index that reads its text from the passage table rather than keeping a copy.
-    private nonisolated static func write(_ passages: [Passage], to path: String) -> OpaquePointer? {
+    private static func write(_ passages: [Passage], to path: String) -> OpaquePointer? {
         var db: OpaquePointer?
         guard sqlite3_open(path, &db) == SQLITE_OK else { sqlite3_close(db); return nil }
         let schema = """
@@ -165,7 +171,7 @@ actor SearchIndex {
         return db
     }
 
-    func search(_ query: String, limit: Int = 200) -> SearchResults {
+    public func search(_ query: String, limit: Int = 200) -> SearchResults {
         let terms = Self.terms(query)
         guard !terms.isEmpty else { return SearchResults() }
         let prefix = !(query.last?.isWhitespace ?? true)
@@ -218,7 +224,7 @@ actor SearchIndex {
     // MARK: Ask's reading of the rest of the book
 
     /// The longest stretch of one passage Ask is given from elsewhere in the book: about a page.
-    nonisolated static let excerptLength = 1_600
+    static let excerptLength = 1_600
 
     /// What else in the book bears on a question about a passage, for Ask. `earlier`: up to five passages before
     /// `from`, which he has read, that best match the question's rarest words (BM25), together at most `most`
@@ -227,7 +233,7 @@ actor SearchIndex {
     ///
     /// Words alone, not Apple's on-device sentence embedding: on a 238-page textbook the words found the passage a
     /// question leaned on every time, and adding meaning only let glossaries and exercises in.
-    func related(to question: String, from: Position, to: Position, chapterKey: Int, most: Int)
+    public func related(to question: String, from: Position, to: Position, chapterKey: Int, most: Int)
         -> (earlier: [Passage], ahead: Passage?) {
         // The question's rarest words in this book say what it's about; "the" and "why" say nothing.
         let key = Set(Self.terms(question).filter { $0.count >= 3 && !Self.common.contains($0) && words[$0] != nil })
@@ -266,7 +272,7 @@ actor SearchIndex {
 
     /// A long passage (a PDF page) cut to about a page around the first of `terms` in it, rarest first, at word
     /// boundaries. Its start moves with it, so quotes from it are still found at their place in the book.
-    nonisolated static func excerpt(_ p: Passage, around terms: [String]) -> Passage {
+    static func excerpt(_ p: Passage, around terms: [String]) -> Passage {
         let text = p.text as NSString
         guard text.length > excerptLength else { return p }
         let hit = terms.lazy.map { text.range(of: $0, options: .caseInsensitive).location }.first { $0 != NSNotFound } ?? 0
@@ -283,7 +289,7 @@ actor SearchIndex {
 
     /// Whether a passage is the book teaching, worth giving Ask: not the cover, title page or anything else before
     /// the first chapter, not a preface's thanks, not the contents, index or references, and not a stray running head.
-    nonisolated static func teaches(_ p: Passage) -> Bool {
+    static func teaches(_ p: Passage) -> Bool {
         let t = p.chapter.lowercased().trimmingCharacters(in: .whitespaces)
         let front = ["preface", "foreword", "acknowledg", "contributor", "about the author", "copyright", "dedication",
                      "praise for", "title page", "cover"].contains { t.hasPrefix($0) }
@@ -291,7 +297,7 @@ actor SearchIndex {
     }
 
     /// Words a question is made of but isn't about.
-    private nonisolated static let common: Set<String> = [
+    private static let common: Set<String> = [
         "the", "and", "for", "that", "this", "with", "what", "why", "how", "does", "did", "are", "was", "were", "from",
         "have", "has", "had", "its", "not", "but", "can", "you", "your", "about", "into", "than", "then", "when",
         "which", "who", "where", "there", "their", "they", "them", "been", "being", "also", "more", "most", "some",
@@ -342,22 +348,22 @@ actor SearchIndex {
         return places[key]?.firstIndex { $0 >= offset } ?? 0
     }
 
-    private nonisolated static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     /// Pages that list the book rather than teach it: contents, index, references, notes.
-    nonisolated static func isApparatus(_ chapter: String) -> Bool {
+    public static func isApparatus(_ chapter: String) -> Bool {
         let t = chapter.lowercased().trimmingCharacters(in: .whitespaces)
         return ["contents", "table of contents", "brief contents"].contains(t)
             || ["index", "references", "bibliography", "notes", "endnotes", "glossary", "works cited"].contains { t.hasPrefix($0) }
     }
 
     /// Lowercased words, split the way the index's tokenizer splits them.
-    nonisolated static func terms(_ s: String) -> [String] {
+    static func terms(_ s: String) -> [String] {
         s.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
     }
 
     /// The text without highlight()'s \u{1}…\u{2} markers, and where they were, in UTF-16 units.
-    nonisolated static func unmark(_ s: String) -> (String, [NSRange]) {
+    static func unmark(_ s: String) -> (String, [NSRange]) {
         var out = String.UnicodeScalarView()
         var n = 0, open = 0
         var ranges: [NSRange] = []
@@ -372,7 +378,7 @@ actor SearchIndex {
     }
 
     /// The first match with some words either side, cut at word boundaries, every matched word in bold.
-    nonisolated static func snippet(_ text: NSString, _ marks: [NSRange]) -> [SearchHit.Run] {
+    static func snippet(_ text: NSString, _ marks: [NSRange]) -> [SearchHit.Run] {
         let r = marks[0]
         var start = max(0, r.location - 30), end = min(text.length, NSMaxRange(r) + 140)
         if start > 0 {
@@ -407,7 +413,7 @@ actor SearchIndex {
     }
 
     /// Edit distance where swapping two neighbouring letters counts as one edit.
-    nonisolated static func distance(_ a: String, _ b: String) -> Int {
+    static func distance(_ a: String, _ b: String) -> Int {
         let a = Array(a), b = Array(b)
         if a.isEmpty || b.isEmpty { return max(a.count, b.count) }
         var d = (0...a.count).map { i in (0...b.count).map { j in i == 0 ? j : j == 0 ? i : 0 } }

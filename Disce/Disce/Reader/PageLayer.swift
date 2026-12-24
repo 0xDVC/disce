@@ -1,3 +1,4 @@
+import BookKit
 import SwiftUI
 
 /// A note opened in place: its words in the book's type, the marker in link blue, and a quiet way to the notes.

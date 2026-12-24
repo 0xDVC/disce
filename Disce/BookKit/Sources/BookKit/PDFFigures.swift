@@ -3,10 +3,10 @@ import PDFKit
 
 /// A figure on a PDF page: the area it covers and its caption's (null when it has none), in the page's own
 /// coordinates, and the caption as the PDF has it.
-nonisolated struct PDFFigure: Equatable {
-    let area: CGRect
-    let captionArea: CGRect
-    let caption: String
+public struct PDFFigure: Equatable {
+    public let area: CGRect
+    public let captionArea: CGRect
+    public let caption: String
 }
 
 /// Finds a page's figures from their captions, as PDFFigures 2.0 does (Clark and Divvala, 2016). A PDF draws a
@@ -17,7 +17,7 @@ nonisolated struct PDFFigure: Equatable {
 /// and embedded pictures count alike and no drawing commands need reading. Tables are words, readable where they
 /// are, so their captions only mark where a figure can't reach. A drawing with no caption is found from what is
 /// drawn alone (as PyMuPDF's cluster_drawings finds one): strokes and pictures close together, with the words on them.
-nonisolated enum PDFFigures {
+public enum PDFFigures {
     /// The start of a caption, and the figure's name in it: "Figure 1.2", "Fig. 3a", "Table 4", not "Figure 1.19(b)";
     /// or "Table . Truth table…", where the book's font left the number out of the text.
     /// Regex isn't Sendable, but this one is never changed after it is made, so any thread may read it.
@@ -29,7 +29,7 @@ nonisolated enum PDFFigures {
         var r: CGRect
     }
 
-    static func find(on page: PDFPage) -> [PDFFigure] {
+    public static func find(on page: PDFPage) -> [PDFFigure] {
         let box = page.bounds(for: .cropBox)
         guard page.rotation == 0, box.width > 72, box.height > 72, box.width * box.height < 4_000_000,
               let ref = page.pageRef, let all = page.selection(for: box) else { return [] }
@@ -306,7 +306,7 @@ nonisolated enum PDFFigures {
     /// Where the page's pictures are printed, in its own coordinates: the photos and screenshots set into it, which
     /// blur drawn much past that size, unlike its lines and words. Read from the page's drawing, where each picture
     /// fills the square from 0 to 1 as placed by then, inside the forms that hold it too.
-    static func pictures(on page: PDFPage) -> [CGRect] {
+    public static func pictures(on page: PDFPage) -> [CGRect] {
         guard let ref = page.pageRef else { return [] }
         let scan = PictureScan()
         let content = CGPDFContentStreamCreateWithPage(ref)
@@ -324,13 +324,13 @@ nonisolated enum PDFFigures {
     }
 }
 
-private nonisolated extension Sequence<CGRect> {
+private extension Sequence<CGRect> {
     /// The smallest area holding them all: null when there are none.
     var united: CGRect { reduce(.null) { $0.union($1) } }
 }
 
 /// A walk through a page's drawing for its pictures (`PDFFigures.pictures`), following how each is placed.
-private nonisolated final class PictureScan {
+private final class PictureScan {
     var ctm = CGAffineTransform.identity
     var saved: [CGAffineTransform] = []
     var found: [CGRect] = []

@@ -3,6 +3,7 @@ import Foundation
 import PDFKit
 import Testing
 import WebKit
+@testable import BookKit
 @testable import Disce
 
 /// The Show Me eval: Disce's own figure writer on sections of real books and papers, with Opus judging each section's

@@ -1,4 +1,5 @@
 import AppKit
+import BookKit
 import SwiftUI
 
 /// The four meanings a highlight can carry. Practice uses them later: key ideas become recall prompts,

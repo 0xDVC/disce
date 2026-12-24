@@ -2,6 +2,7 @@ import Foundation
 import PDFKit
 import SwiftUI
 import Testing
+@testable import BookKit
 @testable import Disce
 
 /// Builds an uncompressed ZIP (method 0), which is all an EPUB needs for a test.

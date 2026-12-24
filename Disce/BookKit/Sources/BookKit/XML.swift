@@ -2,7 +2,7 @@ import Foundation
 
 /// A small read-only XML tree, enough for EPUB's container, package, nav and NCX files.
 /// Element names are local names (namespaces are processed); attribute lookup ignores prefixes.
-nonisolated final class XNode {
+final class XNode {
     enum Part { case text(String), node(XNode) }
 
     let name: String
@@ -63,7 +63,7 @@ nonisolated final class XNode {
         ("ldquo", 8220), ("rdquo", 8221), ("hellip", 8230), ("copy", 169), ("eacute", 233), ("shy", 173),
     ]
 
-    nonisolated private final class Builder: NSObject, XMLParserDelegate {
+    private final class Builder: NSObject, XMLParserDelegate {
         var root: XNode?
         var stack: [XNode] = []
 

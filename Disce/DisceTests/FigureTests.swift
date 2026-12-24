@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+@testable import BookKit
 @testable import Disce
 
 /// The check is all that stands between a figure the model wrote and the reader: it has to pass the hand-made figures

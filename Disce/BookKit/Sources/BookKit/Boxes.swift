@@ -1,9 +1,9 @@
 import Foundation
 
-nonisolated extension EPUBBook {
+extension EPUBBook {
     /// The author's boxed principles (paragraphs styled \u{201C}Box\u{201D}), each at the offset where the reader script counts
     /// its paragraph starting, under the section heading above it and the print page it sits on.
-    func boxes() -> [BoxedIdea] {
+    public func boxes() -> [BoxedIdea] {
         var out: [BoxedIdea] = []
         for s in spine.indices {
             guard let data = data(spine[s]), let doc = XNode.parse(data), let body = doc.first("body") else { continue }
@@ -57,4 +57,14 @@ nonisolated extension EPUBBook {
         let lead = squash(b.text).trimmingCharacters(in: CharacterSet(charactersIn: ".:"))
         return !lead.isEmpty && words.hasPrefix(lead) && lead.count < words.count - 2 ? lead : nil
     }
+}
+
+/// A boxed principle in a book's text, at its offset as the reader script counts it.
+public struct BoxedIdea: Equatable, Sendable {
+    public let spine: Int
+    public let offset: Int
+    public let text: String
+    public let lead: String?
+    public let section: String
+    public let page: String?
 }

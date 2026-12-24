@@ -6,9 +6,9 @@ import PDFKit
 /// and is left a sentence long. Without the heading on the page, the section starts at the page's top.
 /// Running heads (\u{201C}3.7 \u{2022} TCP CONGESTION CONTROL 263\u{201D}) are left out: a first line whose letters repeat atop
 /// three or more pages is the book's furniture, not its text. A passage still starts at its offset in the page's text.
-nonisolated func pdfPassages(_ pdf: PDFDocument, title: String, pages range: Range<Int>? = nil) -> [Passage] {
+public func pdfPassages(_ pdf: PDFDocument, title: String, pages range: Range<Int>? = nil) -> [Passage] {
     let labels = printedPageLabels(pdf)
-    let contents = ReaderModel.outline(of: pdf, labels: labels)
+    let contents = pdfContents(pdf, labels: labels)
     let indices = range?.clamped(to: 0..<pdf.pageCount) ?? 0..<pdf.pageCount
     let pages = indices.map { pdf.page(at: $0)?.string ?? "" }
     func firstLine(_ s: String) -> Substring { s.prefix { $0 != "\n" && $0 != "\r" } }
@@ -38,11 +38,30 @@ nonisolated func pdfPassages(_ pdf: PDFDocument, title: String, pages range: Ran
     }
 }
 
+/// A PDF's own outline as a contents list, each row with the page number `labels` gives its page.
+public func pdfContents(_ doc: PDFDocument, labels: [String?]) -> [ContentsEntry] {
+    var out: [ContentsEntry] = []
+    func walk(_ o: PDFOutline, _ depth: Int) {
+        for i in 0..<o.numberOfChildren {
+            guard let c = o.child(at: i) else { continue }
+            if let page = c.destination?.page {
+                let (number, title) = EPUBBook.splitNumber(c.label ?? "")
+                out.append(ContentsEntry(id: out.count, depth: depth, number: number, title: title,
+                                         spine: doc.index(for: page), target: .start, page: labels[doc.index(for: page)]))
+            }
+            walk(c, depth + 1)
+        }
+    }
+    if let root = doc.outlineRoot { walk(root, 0) }
+    for i in out.indices where i + 1 < out.count { out[i].hasChildren = out[i + 1].depth > out[i].depth }
+    return out
+}
+
 /// Where a section's heading starts in its page's text: the last run of up to three whole lines whose letters and
 /// digits are one of its titles (\u{201C}1 Introduction\u{201D}, \u{201C}Introduction\u{201D}), so a running head that also carries a page
 /// number (\u{201C}1.4.2 End-to-End Metrics 37\u{201D}) never counts. Broken ligatures (\u{201C}fi rst\u{201D}) and a title wrapped over two
 /// lines still match. Nil when it isn't there.
-nonisolated func headingOffset(_ titles: [String], in text: String, after skip: Int = 0) -> Int? {
+func headingOffset(_ titles: [String], in text: String, after skip: Int = 0) -> Int? {
     func bare(_ s: String) -> String { String(s.decomposedStringWithCompatibilityMapping.lowercased().filter { $0.isLetter || $0.isNumber }) }
     let wants = Set(titles.map(bare).filter { !$0.isEmpty })
     guard !wants.isEmpty else { return nil }
@@ -73,10 +92,10 @@ nonisolated func headingOffset(_ titles: [String], in text: String, after skip: 
 /// One that doesn't (its pages are just 1, 2, 3\u{2026}) gets them from the numbers in its running heads and feet,
 /// so \u{201C}p. 396\u{201D} matches the paper book. Pages before page 1, such as the cover, get none. A paper from a
 /// conference's proceedings starts past page 1 (Firecracker starts on 419), so its numbers run ahead of its pages.
-nonisolated func printedPageLabels(_ pdf: PDFDocument) -> [String?] {
+public func printedPageLabels(_ pdf: PDFDocument) -> [String?] {
     let n = pdf.pageCount
     // Some PDFs label every page with an empty string, which numbers nothing.
-    let own = (0..<n).map { pdf.page(at: $0)?.label?.nonEmpty }
+    let own = (0..<n).map { pdf.page(at: $0)?.label.flatMap { $0.isEmpty ? nil : $0 } }
     guard own.indices.allSatisfy({ own[$0] == nil || own[$0] == String($0 + 1) }) else { return own }
     // Reading 40 pages spread through the book is enough to see the offset, and costs a fraction of reading them all.
     var edges: [Int: String] = [:]
@@ -93,7 +112,7 @@ nonisolated func printedPageLabels(_ pdf: PDFDocument) -> [String?] {
 
 /// How many pages come before printed page 1, from the first and last lines of sampled pages (keyed by page index):
 /// a number at the start or end of either line is a page number when most pages agree on the same offset.
-nonisolated func printedPageOffset(_ edges: [Int: String]) -> Int? {
+func printedPageOffset(_ edges: [Int: String]) -> Int? {
     var votes: [Int: Int] = [:]
     for (i, text) in edges {
         var seen: Set<Int> = []

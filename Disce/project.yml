@@ -5,6 +5,8 @@ options:
     macOS: "26.0"
   createIntermediateGroups: true
 packages:
+  BookKit:
+    path: BookKit
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     from: 2.10.1
@@ -29,6 +31,7 @@ targets:
         type: folder
         buildPhase: resources
     dependencies:
+      - package: BookKit
       - package: Sparkle
     settings:
       base:
@@ -78,6 +81,9 @@ targets:
       - path: DisceTests
     dependencies:
       - target: Disce
+      # Already in the app the tests run inside.
+      - package: BookKit
+        link: false
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

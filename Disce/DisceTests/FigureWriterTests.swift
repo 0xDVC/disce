@@ -1,6 +1,7 @@
 import Foundation
 import Synchronization
 import Testing
+@testable import BookKit
 @testable import Disce
 
 /// Stands in for the network: passes the account check, then answers each message with the next of `replies`. It tells

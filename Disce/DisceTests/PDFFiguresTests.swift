@@ -1,6 +1,7 @@
 import CoreText
 import PDFKit
 import Testing
+@testable import BookKit
 @testable import Disce
 
 /// A 400 by 600 point PDF page drawn by `draw`, which is handed the page and a way to set words in a box.

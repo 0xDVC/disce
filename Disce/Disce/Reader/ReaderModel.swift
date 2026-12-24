@@ -1,4 +1,5 @@
 import AppKit
+import BookKit
 import Observation
 import PDFKit
 import SwiftUI
@@ -173,7 +174,7 @@ final class ReaderModel {
             pageLabels = printedPageLabels(doc)
             printedPages = nil
             stops = []
-            contents = Self.outline(of: doc, labels: pageLabels)
+            contents = pdfContents(doc, labels: pageLabels)
         }
         indents = Self.indents(contents)
         if let p = record.position {
@@ -499,7 +500,7 @@ final class ReaderModel {
     }
 
     @ObservationIgnored private lazy var spineWeights: [Double]? = epub.map { b in
-        b.spine.map { Double(b.archive.entries[$0]?.size ?? 0) }
+        b.spine.map { Double(b.size($0)) }
     }
 
     /// PDFKit turned the page, or a slide is about to land on `index`, which PDFKit hears of only once it stops.
@@ -2416,24 +2417,6 @@ final class ReaderModel {
     private func rect(_ v: Any?) -> CGRect {
         guard let a = v as? [Double], a.count == 4 else { return .zero }
         return CGRect(x: a[0], y: a[1], width: a[2], height: a[3])
-    }
-
-    nonisolated static func outline(of doc: PDFDocument, labels: [String?]) -> [ContentsEntry] {
-        var out: [ContentsEntry] = []
-        func walk(_ o: PDFOutline, _ depth: Int) {
-            for i in 0..<o.numberOfChildren {
-                guard let c = o.child(at: i) else { continue }
-                if let page = c.destination?.page {
-                    let (number, title) = EPUBBook.splitNumber(c.label ?? "")
-                    out.append(ContentsEntry(id: out.count, depth: depth, number: number, title: title,
-                                             spine: doc.index(for: page), target: .start, page: labels[doc.index(for: page)]))
-                }
-                walk(c, depth + 1)
-            }
-        }
-        if let root = doc.outlineRoot { walk(root, 0) }
-        for i in out.indices where i + 1 < out.count { out[i].hasChildren = out[i + 1].depth > out[i].depth }
-        return out
     }
 
     /// Children of a numbered chapter line up with its title; children of another row step in 14pt;

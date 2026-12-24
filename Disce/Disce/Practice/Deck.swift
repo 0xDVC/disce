@@ -1,3 +1,4 @@
+import BookKit
 import Foundation
 
 /// One thing to practise: a question about an idea, and the book's own words to check against after.
@@ -47,16 +48,6 @@ nonisolated struct Card: Identifiable, Hashable, Sendable, Placed {
 /// Where something is in a book, in words: \u{201C}Bathtubs 101 \u{00B7} page 17\u{201D}.
 nonisolated func placeName(_ section: String, page: String?) -> String {
     section + (page.map { " \u{00B7} page \($0)" } ?? "")
-}
-
-/// A boxed principle in a book's text, at its offset as the reader script counts it.
-nonisolated struct BoxedIdea: Equatable, Sendable {
-    let spine: Int
-    let offset: Int
-    let text: String
-    let lead: String?
-    let section: String
-    let page: String?
 }
 
 nonisolated enum Deck {
