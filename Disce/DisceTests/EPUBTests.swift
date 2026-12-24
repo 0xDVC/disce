@@ -322,7 +322,7 @@ struct EPUBTests {
         #expect(printedPageOffset([0: "Cover", 1: "12 Title\nx"]) == nil)
     }
 
-    @Test func `chapters that share one file each hold their own passages, and a section inside a chapter stays in it`() throws {
+    @Test func `chapters that share one file each hold their own passages, and a section inside a chapter stays in it`() async throws {
         // As Project Gutenberg builds a book: every chapter in one file, the contents pointing at their places in it.
         let opf = """
             <package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
@@ -365,6 +365,12 @@ struct EPUBTests {
         let r = BookRecord(id: "c", title: "Candle", author: "", kind: .epub, file: "candle.epub", added: .now)
         let card = Practice.cards([(r, file)], marks: dir, concepts: dir).first { $0.id == h.id.uuidString }
         #expect(card?.context == "Lecture I")
+        // And the end of Practice lists it under that chapter's row, not the file's last chapter's.
+        let library = Library(root: dir)
+        try zip([("mimetype", "application/epub+zip"), ("META-INF/container.xml", container), ("OEBPS/package.opf", opf),
+                 ("OEBPS/nav.xhtml", nav), ("OEBPS/all.xhtml", all)]).write(to: library.fileURL(r))
+        let title = try await MainActor.run { try ReaderModel(record: r, library: library).chapterTitle(at: Position(spine: 0, offset: start)) }
+        #expect(title == "Lecture I")
     }
 
     @Test func `a proceedings paper takes the page numbers printed on it, even when its PDF labels every page empty`() {

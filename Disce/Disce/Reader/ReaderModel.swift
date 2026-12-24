@@ -1849,8 +1849,18 @@ final class ReaderModel {
     var receded = false
 
     /// The numbered chapter a place falls in, for grouping its ideas.
+    /// Which chapter each place in a file belongs to, by file: worked out once, as the end of Practice names each
+    /// chapter's row for every card.
+    @ObservationIgnored private var chapterOf: [Int: (Int) -> ContentsEntry?] = [:]
+
+    /// The chapter a place is in, as its practice card names it. A book can keep several chapters in one file (SICP
+    /// keeps all of 1.1 in one), and the file's last one named every idea in it.
     func chapterTitle(at p: Position) -> String {
-        contents.last { $0.number != nil && !$0.detected && $0.spine <= p.spine }?.title
+        if let epub, epub.spine.indices.contains(p.spine) {
+            if chapterOf[p.spine] == nil { chapterOf[p.spine] = epub.chapters(p.spine, epub.plainText(p.spine)) }
+            if let e = chapterOf[p.spine]?(p.offset) { return e.title }
+        }
+        return contents.last { $0.number != nil && !$0.detected && $0.spine <= p.spine }?.title
             ?? contents.last { !$0.detected && $0.spine <= p.spine }?.title ?? record.title
     }
 
