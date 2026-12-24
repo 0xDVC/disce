@@ -37,6 +37,16 @@ private actor Fake: Transport {
     var lastBody: Data? { sent.last?.httpBody }
 }
 
+/// A model that takes two seconds over each message, as the careful one writing a section does.
+private actor Slow: Transport {
+    let then: Fake
+    init(_ then: Fake) { self.then = then }
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        if request.url?.path != "/v1/models" { try await Task.sleep(for: .seconds(2)) }
+        return try await then.send(request)
+    }
+}
+
 private func json(_ d: Data) throws -> [String: Any] { try #require(JSONSerialization.jsonObject(with: d) as? [String: Any]) }
 
 /// A connection that fails with these errors, in turn, before it reaches `then`.
@@ -833,5 +843,22 @@ struct GatewayTests {
         await refused.prepare(book: "c") { Chunk.cut(Self.section) }
         #expect(ConceptWriter.load(folder, book: "c").isEmpty)
         #expect(await none.sent.isEmpty)
+    }
+
+    /// A chapter he asks to go over whose questions are all written opens at once, while the next chapters are still
+    /// being written ahead of his reading: it waited for that run to finish.
+    @Test func `a written chapter doesn't wait for the run writing ahead`() async {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let writer = ConceptWriter(gateway: Gateway(config: confirmed, transport: Slow(Fake(org: "org-zdr", reply: ["concepts": []]))),
+                                   folder: folder)
+        let written = Chunk.cut(Self.section)
+        let ahead = Chunk.cut(Self.section.map { Passage(spine: 7, start: $0.start, text: $0.text, chapter: "4.1 Ahead", chapterKey: 12, page: nil) })
+        await writer.prepare(book: "b") { written }
+        let run = Task { await writer.prepare(book: "b") { ahead } }
+        try? await Task.sleep(for: .milliseconds(300))
+        let start = ContinuousClock.now
+        await writer.prepare(book: "b", waiting: true) { written }
+        #expect(ContinuousClock.now - start < .seconds(1))
+        await run.value
     }
 }

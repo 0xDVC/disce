@@ -76,15 +76,24 @@ actor ConceptWriter {
     /// Returns the error it stopped at, when a request failed. `waiting` when he is waiting for these: a run already going for
     /// the book finishes first, where otherwise it stands in for this one.
     @discardableResult func prepare(book: String, waiting: Bool = false, chunks: @Sendable () -> [Chunk]) async -> (any Error)? {
-        while waiting, running.contains(book), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+        let given = chunks()
+        // Text another cut of the book already has concepts in (older PDF sections were cut at page breaks) isn't
+        // written again, so no idea is asked about twice.
+        func todo(_ saved: [String: Saved]) -> [Chunk] {
+            let have = saved.values.flatMap(\.concepts)
+            return given.filter { c in saved[c.key] == nil && !have.contains { c.holds($0) } }
+        }
+        // He waits only for what isn't written yet: a chapter he asked to go over, all written, spun until the run
+        // writing the next chapters ahead of his reading had finished, minutes of it.
+        while waiting, running.contains(book), !todo(Self.load(folder, book: book)).isEmpty, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(200))
+        }
         guard !running.contains(book) else { return nil }
         running.insert(book)
         defer { running.remove(book) }
-        // Text another cut of the book already has concepts in (older PDF sections were cut at page breaks) isn't
-        // written again, so no idea is asked about twice.
-        let saved = Self.load(folder, book: book), have = saved.values.flatMap(\.concepts), given = chunks()
+        let saved = Self.load(folder, book: book)
         Self.fillParagraphs(saved, from: given, folder: folder, book: book)
-        let todo = given.filter { c in saved[c.key] == nil && !have.contains { c.holds($0) } }
+        let todo = todo(saved)
         for chunk in todo {
             // Ideas already found earlier in the same section, so a long section isn't asked about the same idea twice.
             let known = Self.load(folder, book: book).filter { $0.value.concepts.first?.section == chunk.section }
