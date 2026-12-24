@@ -28,3 +28,22 @@ jobs:
         run: |
           xcodegen generate
           xcodebuild test -scheme Disce -destination 'platform=macOS'
+
+  updates:
+    name: Tester server
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: updates/go.mod
+          # It has no dependencies, so there's nothing to cache.
+          cache: false
+      - name: Test
+        working-directory: updates
+        run: |
+          go vet ./...
+          go test ./...
