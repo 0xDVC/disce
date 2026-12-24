@@ -37,3 +37,36 @@ enum Corner {
 extension ButtonStyle where Self == CoralLink {
     static var coralLink: CoralLink { CoralLink() }
 }
+
+/// Answers the press as it happens: the control gives a little under the pointer and comes back as it lifts. A wide
+/// control gives less, so its ends don't travel further than a small one's.
+struct Pressed: ButtonStyle {
+    var scale: CGFloat = 0.9
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(.primary)
+            .scaleEffect(configuration.isPressed ? scale : 1)
+            .animation(.spring(duration: 0.2, bounce: 0), value: configuration.isPressed)
+    }
+}
+
+nonisolated extension Color {
+    init(hex: UInt32) {
+        self.init(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+    }
+}
+
+nonisolated extension NSColor {
+    convenience init(hex: UInt32, alpha: CGFloat = 1) {
+        self.init(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
+    }
+}
+
+/// A row that darkens the moment it's pressed, as a Mac list row does.
+struct PressRow: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(RoundedRectangle(cornerRadius: Corner.row, style: .continuous).fill(.primary.opacity(configuration.isPressed ? 0.06 : 0)))
+    }
+}

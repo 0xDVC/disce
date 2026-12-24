@@ -27,46 +27,6 @@ nonisolated struct Concept: Codable, Hashable, Sendable {
     }
 }
 
-/// A stretch of one section, small enough for one request: the unit concepts are written and saved by.
-nonisolated struct Chunk: Sendable {
-    /// \u{201C}spine:start\u{201D} of its first passage: the same text always has the same key.
-    let key: String
-    let section: String
-    let passages: [Passage]
-
-    var text: String { passages.map { squash($0.text) }.joined(separator: "\n\n") }
-
-    func holds(spine: Int, offset: Int) -> Bool {
-        passages.contains { $0.spine == spine && offset >= $0.start && offset < $0.start + ($0.text as NSString).length }
-    }
-
-    /// A chapter's passages cut into chunks: one per section, a long section split between paragraphs.
-    /// Lists that only point into the book (contents, index, notes) have no ideas to ask about.
-    static func cut(_ passages: [Passage], most: Int = 11_000) -> [Chunk] {
-        var out: [Chunk] = []
-        var run: [Passage] = []
-        var size = 0
-        func flush() {
-            // A heading alone, or a line or two, teaches nothing to ask about.
-            if let first = run.first, run.reduce(0, { $0 + $1.text.count }) >= 200 {
-                out.append(Chunk(key: "\(first.spine):\(first.start)", section: first.chapter, passages: run))
-            }
-            run = []
-            size = 0
-        }
-        for p in passages where !SearchIndex.isApparatus(p.chapter) {
-            let n = squash(p.text).count + 2
-            if let last = run.last, last.chapterKey != p.chapterKey || size + n > most { flush() }
-            // A single paragraph longer than a request (a PDF page can be) is cut to fit.
-            run.append(n > most ? Passage(spine: p.spine, start: p.start, text: String(p.text.prefix(most - 2)),
-                                          chapter: p.chapter, chapterKey: p.chapterKey, page: p.page) : p)
-            size += min(n, most)
-        }
-        flush()
-        return out
-    }
-}
-
 /// Writes concepts and cold questions ahead of Neil's reading with the careful model, once per chunk, and keeps them
 /// beside the book. A chunk is written once: what's saved is never asked for again, so a concept's card, and the
 /// answers logged against it, keep the same id for good.
@@ -233,82 +193,5 @@ nonisolated extension Grounding {
         let q = " " + words(question).joined(separator: " ") + " ", w = words(quote)
         guard w.count >= run else { return false }
         return (0...(w.count - run)).contains { q.contains(" " + w[$0..<$0 + run].joined(separator: " ") + " ") }
-    }
-
-    /// Where `quote` is in `text`, word for word, in `text`'s UTF-16 units. Spaces and hyphens don't count, since a
-    /// PDF's text has its own: it breaks ligatures apart (\u{201C}fi rst\u{201D}, \u{201C}specifi c\u{201D}), runs words on
-    /// tight lines together, and keeps the hyphen of a word broken at a line's end, which a model copying the sentence
-    /// writes as one word.
-    static func locate(_ quote: String, in text: String) -> NSRange? {
-        func letters(_ s: String) -> String {
-            normalize(s.decomposedStringWithCompatibilityMapping).filter { !$0.isWhitespace && $0 != "-" && $0 != "\u{00AD}" }
-        }
-        let trimmed = normalize(quote).trimmingCharacters(in: CharacterSet(charactersIn: "\"'.,;: "))
-        let q = letters(trimmed)
-        // A model copying a PDF's run-together line can send several words as one, so a long enough run counts too.
-        guard trimmed.split(separator: " ").count >= fewestWords || q.count >= 20 else { return nil }
-        // The text's letters, remembering where each came from.
-        var flat = ""
-        var from: [Int] = []
-        var at = 0
-        for ch in text {
-            for c in letters(String(ch)) { flat.append(c); from.append(at) }
-            at += ch.utf16.count
-        }
-        guard !q.isEmpty, let r = flat.range(of: q) else { return nil }
-        let a = flat.distance(from: flat.startIndex, to: r.lowerBound)
-        let b = flat.distance(from: flat.startIndex, to: r.upperBound) - 1
-        let end = from[b] + (text as NSString).rangeOfComposedCharacterSequence(at: from[b]).length
-        return NSRange(location: from[a], length: end - from[a])
-    }
-
-    /// The one sentence holding `r`: all of the book a card shows. A sentence too long to read at a glance gives
-    /// way to the quote itself.
-    static func sentence(around r: NSRange, in text: String, words: Set<String> = [], most: Int = 320) -> String {
-        let s = text as NSString
-        var start = r.location
-        while start > 0, r.location - start < most, !Self.ends(s, start - 1) { start -= 1 }
-        var end = r.location + r.length
-        while end < s.length, end - start < most, !Self.ends(s, end) { end += 1 }
-        // Cut short of its end, or by the limit going back, it isn't one sentence: the quote stands alone.
-        guard end >= s.length || Self.ends(s, end), start == 0 || Self.ends(s, start - 1) else { return mend(s.substring(with: r), words: words) }
-        // The previous sentence's closing bracket stays with it; this one's closing quote comes along.
-        while start < r.location, Self.closer(s, start) { start += 1 }
-        end = min(end + 1, s.length)
-        while end < s.length, Self.closer(s, end) { end += 1 }
-        return mend(s.substring(with: NSRange(location: start, length: end - start)), words: words)
-    }
-
-    private static func closer(_ s: NSString, _ i: Int) -> Bool {
-        Unicode.Scalar(s.character(at: i)).map { ")]\"'\u{201D}\u{2019}".unicodeScalars.contains($0) } ?? false
-    }
-
-    /// Text for showing: one line, with a PDF's line-end hyphens mended. The book's own words decide each one: the
-    /// halves join when the joined word is used elsewhere in it (\u{201C}traf- fic\u{201D} \u{2192} \u{201C}traffic\u{201D}),
-    /// and keep their hyphen when both stand alone in it and the joined word doesn't (\u{201C}multiplicative-
-    /// decrease\u{201D}). With nothing to go on, they join: most line-end hyphens only split a word.
-    static func mend(_ s: String, words: Set<String> = []) -> String {
-        squash(s).replacing(/(\p{L}+)- (\p{Ll}+)/) { m in
-            let a = String(m.1), b = String(m.2), joined = (a + b).lowercased()
-            let keep = !words.contains(joined) && words.contains(a.lowercased()) && words.contains(b.lowercased())
-            return keep ? "\(a)-\(b)" : a + b
-        }
-    }
-
-    /// The words a stretch of the book uses, lowercased, leaving out the halves of words broken across lines, so a
-    /// half like \u{201C}fic\u{201D} never counts as a word of its own.
-    static func vocabulary(_ text: String) -> Set<String> {
-        let whole = text.replacing(/\p{L}+-\s+\p{L}+/, with: " ")
-        return Set(whole.lowercased().split { !$0.isLetter }.map(String.init))
-    }
-
-    /// A sentence ends here: a full stop, question or exclamation mark followed by white space (or the end).
-    private static func ends(_ s: NSString, _ i: Int) -> Bool {
-        guard i >= 0, i < s.length, let u = Unicode.Scalar(s.character(at: i)), ".?!".unicodeScalars.contains(u) else { return false }
-        // A closing bracket or quote can follow the mark: \u{201C}activity.)\u{201D} still ends the sentence.
-        var j = i + 1
-        while j < s.length, closer(s, j) { j += 1 }
-        guard j < s.length else { return true }
-        return Unicode.Scalar(s.character(at: j)).map(CharacterSet.whitespacesAndNewlines.contains) ?? false
     }
 }

@@ -192,3 +192,9 @@ struct ShowMark: Identifiable, Equatable {
     /// Its figure is still being made: greyed, and nothing opens.
     var coming = false
 }
+
+/// Which words a capsule belongs to, by where they start, so a selection somewhere else brings a new capsule.
+struct PageSelectionKey: Hashable {
+    let spine: Int?, start: Int
+    init(_ s: PageSelection) { spine = s.spine; start = s.start }
+}

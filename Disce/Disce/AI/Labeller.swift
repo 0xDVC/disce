@@ -39,37 +39,6 @@ nonisolated enum Graded: Sendable, Equatable {
     case selfRate(String)
 }
 
-/// The checks every model reply passes before Disce believes it. No model judges another model.
-nonisolated enum Grounding {
-    /// A quote must be at least this many words, so a stray \u{201C}the\u{201D} can't pass as evidence.
-    static let fewestWords = 3
-
-    /// The book's typography and the model's differ (curly quotes, dashes, line breaks), not its words.
-    static func normalize(_ s: String) -> String {
-        var t = s.lowercased()
-        for (a, b) in [("\u{2018}", "'"), ("\u{2019}", "'"), ("\u{201C}", "\""), ("\u{201D}", "\""),
-                       ("\u{2013}", "-"), ("\u{2014}", "-"), ("\u{00AD}", ""), ("\u{00A0}", " ")] {
-            t = t.replacingOccurrences(of: a, with: b)
-        }
-        return t.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    }
-
-    /// Whether `quote` really is in `passage`, word for word. Spaces don't count, as in `locate`: a PDF's text can run
-    /// words together (\u{201C}theright\u{201D}) that the model, copying the sentence, rightly writes apart.
-    static func quoted(_ quote: String, in passage: String) -> Bool {
-        let q = normalize(quote).trimmingCharacters(in: CharacterSet(charactersIn: "\"'.,;: "))
-        return q.split(separator: " ").count >= fewestWords && normalize(passage).contains(q) || locate(quote, in: passage) != nil
-    }
-
-    /// The model's filled-in form, accepted only when it decodes into the fixed form and its quote is in the passage.
-    static func label(_ data: Data, passage: String) -> Verdict? {
-        guard var l = try? JSONDecoder().decode(Verdict.self, from: data), quoted(l.quote, in: passage) else { return nil }
-        // Only an answer short of the idea can hold a wrong one: \u{201C}idea\u{201D} means nothing contradicts the passage.
-        if l.showed != .missing || (l.wrong ?? "").trimmingCharacters(in: .whitespaces).isEmpty { l.wrong = nil }
-        return l
-    }
-}
-
 extension Gateway {
     nonisolated static let labelForm = Form(name: "label_answer", description: "Record what the learner's answer showed.",
                                             schema: Data("""
