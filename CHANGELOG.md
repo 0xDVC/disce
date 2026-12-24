@@ -58,6 +58,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A bookmark made on a spread whose right-hand page starts the chapter you went to marks that chapter, with its first
+  words in the sidebar. Before, it marked the facing page and showed the words of the section before.
 - A chapter that starts on the right-hand page of a spread stays the place once you go to it: Contents marks it, and the
   book reopens on it. Before, the facing page was saved, so switching to Single showed the end of the section before.
 - Changing theme or layout, or turning on the Mac's Dark Mode, fades the whole window to the new look in one motion,

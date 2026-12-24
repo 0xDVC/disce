@@ -41,6 +41,9 @@ final class ReaderModel {
     private(set) var bookmarks: [Bookmark] = []
     /// Where the words on screen end (EPUB), so a bookmark anywhere on this page counts as this page's.
     private(set) var pageEnd = 0
+    /// The word the page keeps as the place (`lastOffset` in its script): on a spread, a chapter gone to on the right
+    /// page, not the facing page's first word. It's the place saved, and where a bookmark goes; `placeQuote` starts at it.
+    @ObservationIgnored private var keptOffset = 0
     @ObservationIgnored private var placeQuote: String?
     @ObservationIgnored private var placePrefix: String?
     private(set) var back: Position?
@@ -637,6 +640,7 @@ final class ReaderModel {
         if newPage != page { openMark = nil; selection = nil; footnote = nil; figure = nil; figureOpen = false }
         offset = m["offset"] as? Int ?? 0
         pageEnd = m["end"] as? Int ?? offset
+        keptOffset = m["kept"] as? Int ?? offset
         placeQuote = m["quote"] as? String
         placePrefix = m["prefix"] as? String
         page = newPage
@@ -656,7 +660,7 @@ final class ReaderModel {
         moved()
         offerAgain()
         if let e = endAt, e != Position(spine: spine, offset: offset) { endAt = nil }
-        library.setPosition(record.id, Position(spine: spine, offset: m["kept"] as? Int ?? offset), progress: progress)
+        library.setPosition(record.id, Position(spine: spine, offset: keptOffset), progress: progress)
         revealPending()
     }
 
@@ -1293,7 +1297,7 @@ final class ReaderModel {
     /// ⌘D and the ribbon: marks this page, or unmarks it.
     func toggleBookmark() {
         if let b = currentBookmark { return removeBookmark(b.id) }
-        let b = Bookmark(spine: spine, offset: pdf == nil ? offset : 0, page: pageLabel, chapter: chapterTitle,
+        let b = Bookmark(spine: spine, offset: pdf == nil ? keptOffset : 0, page: pageLabel, chapter: chapterTitle,
                          quote: pdf == nil ? placeQuote : nil, prefix: pdf == nil ? placePrefix : nil)
         bookmarks.append(b)
         Sound.pin.play()

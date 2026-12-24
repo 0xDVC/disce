@@ -11,6 +11,8 @@ struct ReaderScriptTests {
         private(set) var place: Int?
         /// The place saved for next time.
         private(set) var kept: Int?
+        /// The words a bookmark made here starts with.
+        private(set) var quote: String?
         private(set) var entry: Int?
         /// The place the page first reported.
         private(set) var first: Int?
@@ -50,7 +52,7 @@ struct ReaderScriptTests {
             guard let body = m.body as? [String: Any] else { return }
             switch body["type"] as? String {
             case "ready": ready?.resume(); ready = nil
-            case "place": if first == nil { first = body["offset"] as? Int }; place = body["offset"] as? Int; kept = body["kept"] as? Int; entry = body["entry"] as? Int; end = body["end"] as? Int; page = body["page"] as? Int; pages = body["pages"] as? Int
+            case "place": if first == nil { first = body["offset"] as? Int }; place = body["offset"] as? Int; kept = body["kept"] as? Int; quote = body["quote"] as? String; entry = body["entry"] as? Int; end = body["end"] as? Int; page = body["page"] as? Int; pages = body["pages"] as? Int
                 left = body["left"] as? Int
             case "select": selected = (body["rect"] as? [NSNumber])?.map(\.doubleValue); words = body["text"] as? String
                 start = body["start"] as? Int; selEnd = body["end"] as? Int; prefix = body["prefix"] as? String
@@ -347,7 +349,8 @@ struct ReaderScriptTests {
     }
 
     /// A chapter gone to that starts on the right-hand page of a spread is the place, though the facing page comes
-    /// first: Contents marks it, and the book reopens on it in Single, not on the end of the section before.
+    /// first: Contents marks it, a bookmark made there starts at it, and the book reopens on it in Single, not on the
+    /// end of the section before.
     @Test func aChapterOnASpreadsRightPageIsThePlace() async throws {
         let body = "<h1 id='a'>List</h1>" + (0..<14).map { "<p>Heading to Chapter \($0)</p>" }.joined()
             + "<h1 id='b'>Chapter I.</h1>" + Self.body
@@ -360,6 +363,7 @@ struct ReaderScriptTests {
         let right = try await page.web.evaluateJavaScript("document.getElementById('b').getBoundingClientRect().left > innerWidth / 2") as? Bool
         try #require(right == true && page.page == 0)
         #expect(page.entry == 2)
+        #expect(page.quote?.hasPrefix("Chapter I.") == true)
         let kept = try #require(page.kept)
 
         let single = await Page(html, size: CGSize(width: 900, height: 700))

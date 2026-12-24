@@ -293,14 +293,15 @@ function go(t) {
 function report() {
   const off = firstVisible(), end = firstHidden(off); told = page;
   lastOffset = aim >= off && aim < end ? aim : off;
-  // The section and the place saved for next time are the kept word's: on a spread whose right-hand page starts a
+  // The section, the place saved for next time and a bookmark's are the kept word's: on a spread whose right-hand page starts a
   // chapter he went to, the first word is the facing page's, and the book reopened there, in the section before.
   let entry = -1, best = -1;
   for (const [id, o] of anchorOffs) if (o <= lastOffset && o >= best) { entry = id; best = o; }
   if (pin !== null) { entry = pin; best = anchorOffs.find(a => a[0] === pin)?.[1] ?? best; }
   const full = fullText();
   post({type: 'place', offset: off, kept: lastOffset, end, page, pages, entry, label: labelAt(off),
-        quote: full.slice(off, off + QUOTE), prefix: full.slice(Math.max(0, off - CTX), off), ...foot(off, end, best)});
+        quote: full.slice(lastOffset, lastOffset + QUOTE), prefix: full.slice(Math.max(0, lastOffset - CTX), lastOffset),
+        ...foot(off, end, best)});
 }
 /* What the foot of a page needs: how many pages sit side by side, the printed page the last words on screen are on
    when the right-hand page holds any, and how many pages are left before the book's next section starts, if it starts
