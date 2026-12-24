@@ -145,6 +145,33 @@ struct PDFTextTests {
         #expect(pdfText(sel) == "def area(r):\n    if r < 0:\n        return 0\n    return 3.14 * r ** 2")
     }
 
+    @Test func `raised and lowered type in a PDF is written out, small capitals left alone`() throws {
+        // As LaTeX sets them: the exponent and the subscript in 7-point type off the line, and small capitals in
+        // 7-point type on it.
+        let data = NSMutableData()
+        var media = CGRect(x: 0, y: 0, width: 400, height: 600)
+        let ctx = CGContext(consumer: CGDataConsumer(data: data)!, mediaBox: &media, nil)!
+        ctx.beginPDFPage(nil)
+        var x: CGFloat = 50
+        for (text, size, lift) in [("with eps = 10", 10.0, 0.0), ("\u{2212}5", 7, 3.6), (" and \u{03B2}", 10, 0), ("1", 7, -1.5),
+                                   (" in L", 10, 0), ("LAMA", 7, 0), (" 2.", 10, 0)] as [(String, CGFloat, CGFloat)] {
+            let f = CTFontCreateWithName("Times-Roman" as CFString, size, nil)
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.init(kCTFontAttributeName as String): f]))
+            ctx.textPosition = CGPoint(x: x, y: 550 + lift)
+            CTLineDraw(line, ctx)
+            x += CTLineGetTypographicBounds(line, nil, nil, nil)
+        }
+        ctx.endPDFPage()
+        ctx.closePDF()
+        let doc = PDFDocument(data: data as Data)!
+        Self.open.append(doc)
+        let p = doc.page(at: 0)!
+        let sel = try #require(p.selection(for: p.bounds(for: .cropBox)))
+        #expect(pdfText(sel) == "with eps = 10^{\u{2212}5} and \u{03B2}_1 in LLAMA 2.")
+        // Saved with its marks, the words are still found on the page, which hasn't got them.
+        #expect(relocate(pdfText(sel), prefix: nil, suffix: nil, near: 0, in: p.string ?? "") != nil)
+    }
+
     @Test func `prose from a PDF stays one run, its hyphens mended`() throws {
         let p = page("Times-Roman", [(50, "The cache holds recently used lines of mem-"), (50, "ory near the processor.")])
         let sel = try #require(p.selection(for: p.bounds(for: .cropBox)))

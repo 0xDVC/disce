@@ -15,7 +15,13 @@ nonisolated func pdfProse(_ raw: String) -> String {
 /// most books' text as Helvetica.
 nonisolated func pdfText(_ sel: PDFSelection) -> String {
     let kept = pdfLines(sel)
-    let prose = pdfProse(kept.count == sel.selectionsByLine().count ? sel.string ?? "" : kept.compactMap(\.string).joined(separator: "\n"))
+    var styled: [PDFPage: NSAttributedString?] = [:]
+    let prose = pdfProse(kept.map { line in
+        guard let page = line.pages.first, line.numberOfTextRanges(on: page) > 0 else { return line.string ?? "" }
+        if styled[page] == nil { styled[page] = .some(page.attributedString) }
+        guard let a = styled[page] ?? nil, a.length == (page.string as NSString?)?.length else { return line.string ?? "" }
+        return pdfScripts(line.range(at: 0, on: page), in: a)
+    }.joined(separator: "\n"))
     var lines: [(x: CGFloat, text: String, lead: Int, widths: [CGFloat])] = []
     for line in kept {
         guard let page = line.pages.first else { continue }
@@ -35,6 +41,29 @@ nonisolated func pdfText(_ sel: PDFSelection) -> String {
         let measured = Int(((l.x - left) / pitch).rounded())
         return String(repeating: " ", count: measured > 0 ? measured : l.lead) + l.text
     }.joined(separator: "\n")
+}
+
+/// A PDF line's words with what's printed raised or lowered written out as TeX writes it, as a book's formulas are:
+/// `10^{−5}`, `β_1`. PDFKit read the page's “10⁻⁵” out as “10−5”, and Ask's tutor took it for ten minus five. Only
+/// smaller type off the line counts, so small capitals, set smaller on the line, stay as they are.
+nonisolated func pdfScripts(_ range: NSRange, in a: NSAttributedString) -> String {
+    let lift = NSAttributedString.Key("CTBaselineOffset")
+    func size(_ at: [NSAttributedString.Key: Any]) -> CGFloat { (at[.font] as? NSFont)?.pointSize ?? 0 }
+    var runs: [(text: String, mark: String?)] = [], body: CGFloat = 0
+    a.enumerateAttributes(in: range) { at, _, _ in body = max(body, size(at)) }
+    a.enumerateAttributes(in: range) { at, r, _ in
+        let text = a.attributedSubstring(from: r).string, off = (at[lift] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0
+        let mark: String? = size(at) < body * 0.9 && abs(off) >= body * 0.1 ? (off > 0 ? "^" : "_") : nil
+        // Its spaces stay on the line: “β1 =” sets the space after the 1 in the 1's own small type.
+        let word = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let mark, !word.isEmpty, let lead = text.range(of: word) else { return runs.append((text, nil)) }
+        runs += [(String(text[..<lead.lowerBound]), nil), (word, mark), (String(text[lead.upperBound...]), nil)]
+    }
+    // A minus and its digit can come as two runs: one raised `{−5}`, not `^−^5`.
+    runs = runs.filter { !$0.text.isEmpty }.reduce(into: []) { out, r in
+        if let m = r.mark, out.last?.mark == m { out[out.count - 1].text += r.text } else { out.append(r) }
+    }
+    return runs.map { r in r.mark.map { $0 + (r.text.count > 1 ? "{\(r.text)}" : r.text) } ?? r.text }.joined()
 }
 
 /// A PDF selection's lines, less the page number printed where its words run on over a page's end: going on to the
@@ -229,9 +258,10 @@ private nonisolated func letterWidths(_ line: PDFSelection, on page: PDFPage) ->
     return out
 }
 
-/// Text with every space, line break and soft hyphen taken out, so two layouts of the same words compare equal.
+/// Text with every space, line break and soft hyphen taken out, so two layouts of the same words compare equal, and
+/// the marks a raised or lowered letter is written out with (`pdfScripts`), which the page's own text hasn't got.
 nonisolated func bareText(_ s: String) -> String {
-    String(String.UnicodeScalarView(s.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) && $0 != "\u{AD}" }))
+    String(String.UnicodeScalarView(s.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) && !"\u{AD}^_{}".unicodeScalars.contains($0) }))
 }
 
 extension String {
@@ -249,7 +279,7 @@ extension String {
 nonisolated func relocate(_ text: String, prefix: String?, suffix: String?, near: Int, in page: String) -> NSRange? {
     let want = bareText(text)
     guard !want.isEmpty else { return nil }
-    let pattern = want.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "(?:-?[\\s\\u00AD]+)?")
+    let pattern = want.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "(?:-?[\\s\\u00AD^_{}]+)?")
     guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
     let ns = page as NSString
     let pre = Array(bareText(prefix ?? "").reversed()), suf = Array(bareText(suffix ?? ""))

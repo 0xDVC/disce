@@ -58,6 +58,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- Exponents and subscripts in a PDF keep their raise: words you select, quote or ask about read "10^{−5}" and "β_1",
+  where they read "10−5" and "β1", and Ask took them for ten minus five.
 - After Remove Highlight in a highlight's card, words where the card had been can be selected again. The menu over them
   never came up.
 - With the Aa menu open over a Show Me figure, Esc closes the menu first, not the figure behind it.
