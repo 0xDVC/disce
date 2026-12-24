@@ -1,4 +1,5 @@
 import Foundation
+import BookKit
 import PDFKit
 
 /// A PDF passage as one run of prose: printed line breaks become spaces, and a word hyphenated at a line end is
@@ -16,12 +17,23 @@ nonisolated func pdfProse(_ raw: String) -> String {
 nonisolated func pdfText(_ sel: PDFSelection) -> String {
     let kept = pdfLines(sel)
     var styled: [PDFPage: NSAttributedString?] = [:]
-    let prose = pdfProse(kept.map { line in
-        guard let page = line.pages.first, line.numberOfTextRanges(on: page) > 0 else { return line.string ?? "" }
-        if styled[page] == nil { styled[page] = .some(page.attributedString) }
-        guard let a = styled[page] ?? nil, a.length == (page.string as NSString?)?.length else { return line.string ?? "" }
-        return pdfScripts(line.range(at: 0, on: page), in: a)
-    }.joined(separator: "\n"))
+    var raw = "", formula = false
+    let pieces = pdfPieces(sel)
+    for piece in pieces {
+        var words = piece.words
+        if !piece.formula, let r = piece.range {
+            if styled[piece.page] == nil { styled[piece.page] = .some(piece.page.attributedString) }
+            if let a = styled[piece.page] ?? nil, a.length == (piece.page.string as NSString?)?.length { words = pdfScripts(r, in: a) }
+        }
+        // A formula takes the comma after it as a word does.
+        let tight = formula && words.first.map { ".,:;!?)]".contains($0) } == true || piece.formula && raw.last.map { "([".contains($0) } == true
+        if !raw.isEmpty, !tight { raw += "\n" }
+        raw += words
+        formula = piece.formula
+    }
+    let prose = pdfProse(raw)
+    // The gap a formula leaves makes two lines of one, which can look like code's.
+    if pieces.contains(where: \.formula) { return prose }
     var lines: [(x: CGFloat, text: String, lead: Int, widths: [CGFloat])] = []
     for line in kept {
         guard let page = line.pages.first else { continue }
@@ -82,28 +94,104 @@ nonisolated func pdfLines(_ sel: PDFSelection) -> [PDFSelection] {
     }.map { lines[$0] }
 }
 
-/// The bands a PDF highlight's lines are drawn as, from PDFKit's boxes for them in reading order, each with its page.
-/// PDFKit makes a line's box taller than the lines are apart, so one line's band reached into the next, doubling
-/// the colour where they met, and the first line's reached up over the words above, which weren't highlighted. Lines
-/// one above the other on a page now meet halfway, and the first and last give up as much at their outer edge.
-nonisolated func pdfBands<Page: Equatable>(_ lines: [(page: Page, box: CGRect)]) -> [CGRect] {
-    var boxes = lines.map(\.box)
-    // How much each line gave up to the line above it and to the one below (PDF space: y grows up the page).
-    var top = [CGFloat](repeating: 0, count: boxes.count), bottom = top
-    for i in boxes.indices.dropFirst() where lines[i].page == lines[i - 1].page {
-        let a = boxes[i - 1], b = boxes[i]
+/// Part of a printed line of a PDF selection, or a formula in it. `ink` is where its letters are printed, inside `box`.
+nonisolated struct PDFPiece {
+    let page: PDFPage, box: CGRect, ink: CGRect, words: String, range: NSRange?, formula: Bool
+}
+
+/// A PDF selection's lines in the order they're read, each cut where a formula is printed that the page's own text
+/// leaves till its end (`pdfStrays`), and the formula put in there.
+nonisolated func pdfPieces(_ sel: PDFSelection) -> [PDFPiece] {
+    var out: [PDFPiece] = []
+    let lines = pdfLines(sel)
+    for page in sel.pages {
+        let n = sel.numberOfTextRanges(on: page)
+        guard n > 0, let text = page.string as NSString? else { continue }
+        let from = sel.range(at: 0, on: page).location, to = NSMaxRange(sel.range(at: n - 1, on: page))
+        var strays = pdfStrays(page).inside(NSRange(location: from, length: to - from))[...]
+        // Selected to the page's end, a formula's own letters are in the selection too.
+        let moved = strays.reduce(into: IndexSet()) { $0.formUnion($1.letters) }
+        let printed = PDFInk(page)
+        func add(_ r: NSRange, _ box: CGRect) {
+            let ink = printed(r).values.reduce(CGRect.null) { $0.union($1) }
+            out.append(PDFPiece(page: page, box: box, ink: ink.isNull ? box : ink, words: text.substring(with: r), range: r, formula: false))
+        }
+        func put(before at: Int) {
+            while let s = strays.first, s.at <= at {
+                out.append(PDFPiece(page: page, box: s.box, ink: s.box, words: s.text, range: nil, formula: true))
+                strays.removeFirst()
+            }
+        }
+        for line in lines where line.pages.contains(page) {
+            guard line.numberOfTextRanges(on: page) > 0, case let r = line.range(at: 0, on: page), NSMaxRange(r) <= text.length else {
+                let box = line.bounds(for: page)
+                out.append(PDFPiece(page: page, box: box, ink: box, words: line.string ?? "", range: nil, formula: false))
+                continue
+            }
+            if !moved.isEmpty, (r.location..<NSMaxRange(r)).allSatisfy({ i in
+                moved.contains(i) || UnicodeScalar(text.character(at: i)).map(CharacterSet.whitespacesAndNewlines.contains) == true
+            }) { continue }
+            put(before: r.location)
+            var at = r.location
+            while let s = strays.first, s.at < NSMaxRange(r) {
+                let part = NSRange(location: at, length: s.at - at)
+                add(part, pdfBox(part, on: page))
+                put(before: s.at)
+                at = s.at
+            }
+            let rest = NSRange(location: at, length: NSMaxRange(r) - at)
+            // Cut at its end, all that's left is the line break.
+            guard at == r.location || text.substring(with: rest).contains(where: { !$0.isWhitespace }) else { continue }
+            add(rest, at == r.location ? line.bounds(for: page) : pdfBox(rest, on: page))
+        }
+        put(before: to)
+    }
+    return out
+}
+
+/// The bands a PDF highlight is drawn as, from the boxes of its pieces in reading order, each with its page.
+/// PDFKit gives an equation as several "lines", a fraction's top and bottom each its own, so pieces printed level
+/// with each other, going by their ink, are covered as one. It also makes a line's box taller than the lines are
+/// apart, so one line's band reached into the next, doubling the colour where they met, and the first line's reached up
+/// over the words above, which weren't highlighted. Lines one above the other on a page now meet halfway, and the first
+/// and last give up as much at their outer edge. Where one is taller, as with a root in it, the extra is taken off that
+/// one first.
+nonisolated func pdfBands<Page: Equatable>(_ pieces: [(page: Page, box: CGRect, ink: CGRect)]) -> [(page: Page, box: CGRect)] {
+    var lines: [(page: Page, box: CGRect, ink: CGRect)] = []
+    for var p in pieces {
+        // A maths font's box can be four lines tall: no more of it than a line has round its letters.
+        let low = max(p.box.minY, p.ink.minY - 4), high = min(p.box.maxY, p.ink.maxY + 4)
+        p.box = CGRect(x: p.box.minX, y: low, width: p.box.width, height: max(1, high - low))
+        // Joined to the piece before, it can reach the one before that, as a matrix's right bracket does.
+        while let l = lines.last, l.page == p.page, case let (a, b) = (l.ink, p.ink),
+              min(a.maxY, b.maxY) - max(a.minY, b.minY) > min(a.height, b.height) * 0.25,
+              max(l.box.minX, p.box.minX) - min(l.box.maxX, p.box.maxX) < max(l.box.height, p.box.height) {
+            p = (l.page, l.box.union(p.box), a.union(b))
+            lines.removeLast()
+        }
+        lines.append(p)
+    }
+    // How much each line gave up to the line above it and to the one below (PDF space: y grows up the page), and how
+    // much of that was the box's usual extra height rather than something tall in the line.
+    var top = [CGFloat](repeating: 0, count: lines.count), bottom = top, usual = top
+    for i in lines.indices.dropFirst() where lines[i].page == lines[i - 1].page {
+        let a = lines[i - 1].box, b = lines[i].box
         let over = b.maxY - a.minY
         guard over > 0, b.midY < a.midY, a.minX < b.maxX, b.minX < a.maxX else { continue }
-        bottom[i - 1] = over / 2
-        top[i] = over / 2
+        let extra = min(over, abs(a.height - b.height)), half = (over - extra) / 2
+        bottom[i - 1] = half + (a.height > b.height ? extra : 0)
+        top[i] = half + (b.height > a.height ? extra : 0)
+        usual[i - 1] = max(usual[i - 1], half)
+        usual[i] = max(usual[i], half)
     }
-    for i in boxes.indices {
+    for i in lines.indices {
         // A line with no neighbour on one side gives up there what it gave up on the other.
-        let t = top[i] > 0 || bottom[i] == 0 ? top[i] : bottom[i]
-        let b = bottom[i] > 0 || top[i] == 0 ? bottom[i] : top[i]
-        boxes[i] = CGRect(x: boxes[i].minX, y: boxes[i].minY + b, width: boxes[i].width, height: max(1, boxes[i].height - t - b))
+        let t = top[i] > 0 || bottom[i] == 0 ? top[i] : usual[i]
+        let b = bottom[i] > 0 || top[i] == 0 ? bottom[i] : usual[i]
+        let box = lines[i].box
+        lines[i].box = CGRect(x: box.minX, y: box.minY + b, width: box.width, height: max(1, box.height - t - b))
     }
-    return boxes
+    return lines.map { ($0.page, $0.box) }
 }
 
 /// The words selected in a PDF grown or shrunk from their far end by an arrow key (123 to 126), a word or a line at a

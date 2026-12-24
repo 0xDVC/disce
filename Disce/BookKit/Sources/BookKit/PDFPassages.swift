@@ -5,12 +5,13 @@ import PDFKit
 /// the section's heading: the words above it end the section before, which otherwise runs on under the next one's page
 /// and is left a sentence long. Without the heading on the page, the section starts at the page's top.
 /// Running heads (\u{201C}3.7 \u{2022} TCP CONGESTION CONTROL 263\u{201D}) are left out: a first line whose letters repeat atop
-/// three or more pages is the book's furniture, not its text. A passage still starts at its offset in the page's text.
+/// three or more pages is the book's furniture, not its text. A passage still starts at its offset in the page's text
+/// as it's read (`PDFReading`).
 public func pdfPassages(_ pdf: PDFDocument, title: String, pages range: Range<Int>? = nil) -> [Passage] {
     let labels = printedPageLabels(pdf)
     let contents = pdfContents(pdf, labels: labels)
     let indices = range?.clamped(to: 0..<pdf.pageCount) ?? 0..<pdf.pageCount
-    let pages = indices.map { pdf.page(at: $0)?.string ?? "" }
+    let pages = indices.map { pdf.page(at: $0).map { PDFReading($0).text } ?? "" }
     func firstLine(_ s: String) -> Substring { s.prefix { $0 != "\n" && $0 != "\r" } }
     func key(_ line: Substring) -> String { String(line.lowercased().filter(\.isLetter)) }
     var seen: [String: Int] = [:]

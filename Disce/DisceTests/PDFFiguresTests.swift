@@ -269,14 +269,77 @@ struct PDFTextTests {
         // of the next column, and one on the next page.
         let line = { (y: CGFloat) in CGRect(x: 100, y: y, width: 200, height: 16) }
         let bands = pdfBands([("a", line(300)), ("a", line(289)), ("a", line(278)),
-                              ("a", CGRect(x: 320, y: 700, width: 200, height: 16)), ("b", line(700))])
+                              ("a", CGRect(x: 320, y: 700, width: 200, height: 16)), ("b", line(700))]
+            .map { ($0.0, $0.1, $0.1.insetBy(dx: 0, dy: 4)) })
         // One after another with no gap or overlap, each as tall as the lines are apart, the first and last trimmed
         // at their outer edge as much as where they meet the next.
-        #expect(bands[0] == CGRect(x: 100, y: 302.5, width: 200, height: 11))
-        #expect(bands[1] == CGRect(x: 100, y: 291.5, width: 200, height: 11))
-        #expect(bands[2] == CGRect(x: 100, y: 280.5, width: 200, height: 11))
+        #expect(bands[0].box == CGRect(x: 100, y: 302.5, width: 200, height: 11))
+        #expect(bands[1].box == CGRect(x: 100, y: 291.5, width: 200, height: 11))
+        #expect(bands[2].box == CGRect(x: 100, y: 280.5, width: 200, height: 11))
         // Lines beside nothing are left as PDFKit drew them.
-        #expect(bands[3] == CGRect(x: 320, y: 700, width: 200, height: 16))
-        #expect(bands[4] == line(700))
+        #expect(bands[3].box == CGRect(x: 320, y: 700, width: 200, height: 16))
+        #expect(bands[4].box == line(700))
+    }
+
+    @Test func `an equation PDFKit gives in pieces is covered as one, clear of the lines round it`() {
+        // Equation 1 of "Attention Is All You Need" as PDFKit gives it, boxes and ink: the line with the fraction's
+        // top, its bottom, and the rest of the line; then the sentence under it.
+        let box = { (x: CGFloat, to: CGFloat, y: CGFloat, top: CGFloat) in CGRect(x: x, y: y, width: to - x, height: top - y) }
+        let bands = pdfBands([("a", box(220, 377.4, 309.3, 326.4), box(220, 377, 310, 325)),
+                              ("a", box(358.1, 375.8, 300.9, 319), box(358, 375, 302, 313)),
+                              ("a", box(380.1, 504.7, 309.1, 318.1), box(380, 504, 309, 318)),
+                              ("a", box(107.7, 489, 282.8, 291.7), box(108, 489, 283, 291))])
+        #expect(bands.map(\.box) == [box(220, 504.7, 300.9, 326.4), box(107.7, 489, 282.8, 291.7)])
+        // A line with a root in it is taller than the line above, and it's the root's line that gives way.
+        let root = pdfBands([("a", box(30, 299, 406.8, 416.4), box(30, 299, 407, 416)),
+                             ("a", box(30, 299, 392, 411.9), box(30, 299, 393, 404))])
+        #expect(root.map(\.box) == [box(30, 299, 406.8, 416.4), box(30, 299, 392, 406.8)])
+    }
+
+    @Test func `formulas a browser draws after a page's prose are read where they're printed`() throws {
+        // A web page Chrome printed, with its header and footer. PDFKit puts a page drawn here in order by itself.
+        let file = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../Fixtures/chrome-formulas.pdf")
+        let doc = try #require(PDFDocument(url: file)), page = try #require(doc.page(at: 0))
+        Self.open.append(doc)
+        #expect(page.string?.hasPrefix("We want the weights that make the loss") == true)
+        let words = { (page: PDFPage, from: String, to: String) throws -> PDFSelection in
+            let text = try #require(page.string as NSString?)
+            let a = text.range(of: from).location
+            return try #require(page.selection(for: NSRange(location: a, length: NSMaxRange(text.range(of: to)) - a)))
+        }
+        #expect(try pdfText(words(page, "We want", "is small,")) == "We want the weights w_t that make the loss as small as it goes, "
+            + "so each step moves them down the slope by a set rate: w_{t+1} = w_t \u{2212} r The rate r is small,")
+        // One at the words' own edge isn't in them, and a paragraph's short last line isn't one.
+        #expect(try pdfText(words(page, "that make", "a set rate:"))
+            == "that make the loss as small as it goes, so each step moves them down the slope by a set rate:")
+        #expect(pdfStrays(page).map(\.text) == ["w_t", "w_{t+1} = w_t \u{2212} r", "r"])
+        // Practice, Show Me and search read the same words, and the formulas aren't left at the page's end as well.
+        let read = try pdfProse(#require(pdfPassages(doc, title: "Slope").first).text)
+        #expect(read.contains("the weights w_t that make") && read.contains("set rate: w_{t+1} = w_t \u{2212} r The rate r is small"))
+        #expect(read.contains("other side. 12/24/26"))
+    }
+
+    @Test func `a quote with a formula in it is found, and leads back to its words on the page`() throws {
+        let file = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../Fixtures/chrome-formulas.pdf")
+        let doc = try #require(PDFDocument(url: file)), page = try #require(doc.page(at: 0)), read = PDFReading(page)
+        Self.open.append(doc)
+        let passage = try #require(pdfPassages(doc, title: "Slope").first)
+        // Mostly formula, copied as it stands and in the ways a model writes it.
+        for q in ["w_{t+1} = w_t \u{2212} r", "w_t+1 = w_t - r", "w\u{209C}\u{208A}\u{2081} = w\u{209C} \u{2212} r", "the weights w_t that make"] {
+            #expect(Grounding.quoted(q, in: passage.text), "\(q)")
+        }
+        #expect(!Grounding.quoted("w_{t+1} = w_t + r", in: passage.text))
+        #expect(!Grounding.quoted("w_t", in: passage.text))
+        // Words after two formulas are where the page has them, though the page's own text counts from other letters.
+        for q in ["step over the lowest point", "rate r is small"] {
+            let r = try #require(Grounding.locate(q, in: passage.text))
+            let on = read.selection(for: NSRange(location: passage.start + r.location, length: r.length))
+            let words = pdfText(try #require(on))
+            #expect(words == q)
+        }
+        // A quote that's all formula leads to the formula, between the paragraphs.
+        let r = try #require(Grounding.locate("w_{t+1} = w_t \u{2212} r", in: read.text))
+        let box = try #require(read.selection(for: r)).bounds(for: page)
+        #expect(box.minY > 660 && box.maxY < 700)
     }
 }

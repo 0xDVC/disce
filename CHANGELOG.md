@@ -60,6 +60,10 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A highlight over an equation in a PDF covers all of it as one even block. A fraction's highlight was thinner than the
+  selection and left its bottom part out, and in some papers shrank to a hairline.
+- Formulas in a web page saved as a PDF from Chrome are part of what you select, highlight, copy or ask about, and of
+  what Practice, Show Me and search read. "The weights w that make the loss L(w) small" lost both its formulas.
 - Skimming or jumping to a book's last page no longer marks it finished. Disce marks it when you get to the end having
   really read at least three quarters of it, not counting notes, references and the index. Otherwise the end offers
   Mark as Finished, and the book stays with those you're reading.

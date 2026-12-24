@@ -53,10 +53,11 @@ nonisolated extension Grounding {
     /// Where `quote` is in `text`, word for word, in `text`'s UTF-16 units. Spaces and hyphens don't count, since a
     /// PDF's text has its own: it breaks ligatures apart (\u{201C}fi rst\u{201D}, \u{201C}specifi c\u{201D}), runs words on
     /// tight lines together, and keeps the hyphen of a word broken at a line's end, which a model copying the sentence
-    /// writes as one word.
+    /// writes as one word. Nor do a formula's marks, which a model writes its own way (`s_ij` for `s_{ij}`, `·` for `⋅`).
     static func locate(_ quote: String, in text: String) -> NSRange? {
         func letters(_ s: String) -> String {
-            normalize(s.decomposedStringWithCompatibilityMapping).filter { !$0.isWhitespace && $0 != "-" && $0 != "\u{00AD}" }
+            normalize(s.decomposedStringWithCompatibilityMapping).replacing("\u{22C5}", with: "\u{B7}")
+                .filter { !$0.isWhitespace && !"-\u{2212}\u{00AD}^_{}".contains($0) }
         }
         let trimmed = bare(quote)
         let q = letters(trimmed)

@@ -1441,12 +1441,12 @@ final class ReaderModel {
     /// A card's words on a PDF page: found word for word near the card's offset, or, when the PDF breaks a word
     /// across lines differently from the card, its first words.
     private static func selection(_ words: String, near offset: Int, on page: PDFPage) -> PDFSelection? {
-        guard let text = page.string else { return nil }
-        if let r = Grounding.locate(words, in: text) { return page.selection(for: r) }
+        let read = PDFReading(page), text = read.text
+        if let r = Grounding.locate(words, in: text) { return read.selection(for: r) }
         let head = words.split(separator: " ").prefix(6).joined(separator: " ")
         guard let r = Grounding.locate(head, in: text) else { return nil }
         let end = min((text as NSString).length, r.location + (words as NSString).length)
-        return page.selection(for: NSRange(location: r.location, length: end - r.location))
+        return read.selection(for: NSRange(location: r.location, length: end - r.location))
     }
 
     /// The same yellow wash as in an EPUB: in, held, then faded out in steps, since PDFKit draws it without animating.
@@ -1472,7 +1472,7 @@ final class ReaderModel {
         jumped = true
         currentHit = h.id
         if let pdfView {
-            if let sel = pdf?.page(at: h.spine)?.selection(for: h.range) {
+            if let sel = pdf?.page(at: h.spine).flatMap({ PDFReading($0).selection(for: h.range) }) {
                 // The same orange as the find mark in an EPUB, not the grey of a text selection.
                 sel.color = NSColor(srgbRed: 1, green: 149 / 255, blue: 0, alpha: 0.45)
                 pdfView.highlightedSelections = [sel]
@@ -2101,10 +2101,9 @@ final class ReaderModel {
             }
             var drawn: [PDFAnnotation] = []
             for part in h.around(marks).compactMap(pdfSelection) {
-                let lines = pdfLines(part).flatMap { line in line.pages.map { (page: $0, box: line.bounds(for: $0)) } }
-                for (line, box) in zip(lines, pdfBands(lines.map { (ObjectIdentifier($0.page), $0.box) })) {
+                for (page, box) in pdfBands(pdfPieces(part).map { ($0.page, $0.box, $0.ink) }) {
                     let a = MarkAnnotation(box, color: h.meaning.inkColor(settings.theme, dark: dark))
-                    line.page.addAnnotation(a)
+                    page.addAnnotation(a)
                     drawn.append(a)
                 }
             }
@@ -2128,15 +2127,25 @@ final class ReaderModel {
                               color: h.meaning.nsColor, shape: .marker)
     }
 
+    /// Whether the letters either side of a PDF highlight are the ones it was saved between: the same place in the same
+    /// file, whatever is made of the words there now.
+    private func inContext(_ h: Highlight) -> Bool {
+        guard let before = h.prefix, let after = h.suffix, !before.isEmpty, !after.isEmpty,
+              let a = pdf?.page(at: h.spine)?.string, let b = pdf?.page(at: h.lastSpine)?.string else { return false }
+        return a.around(h.start).before == before && b.around(h.end).after == after
+    }
+
     /// A PDF highlight where its words are now: as saved (with its context filled in if it had none), found again
     /// on its page or the two either side, or nil when they are nowhere near.
     private func pdfPlace(_ h: Highlight) -> Highlight? {
         guard let pdf else { return nil }
-        if let sel = pdfSelection(h), case let words = bareText(h.text), case let all = bareText(pdfProse(sel.string ?? "")),
-           all == words || h.endSpine != nil && bareText(pdfText(sel)) == words {
+        if let sel = pdfSelection(h), case let words = bareText(h.text), case let all = bareText(pdfProse(sel.string ?? "")) == words,
+           all || bareText(pdfText(sel)) == words || inContext(h) {
             var f = h
-            // One over a page break saved before its page number was left out still has the number in its words.
-            if all == words, h.endSpine != nil, case let text = pdfText(sel), bareText(text) != words { f.text = text }
+            // Saved before a page break's page number was left out, or before the page's formulas were put in. Most
+            // highlights are neither, and a book opens without reading them all again.
+            if !all || h.endSpine != nil || sel.pages.contains(where: { !pdfStrays($0).isEmpty }),
+               case let text = pdfText(sel), bareText(text) != words { f.text = text }
             guard h.prefix == nil, let a = pdf.page(at: h.spine)?.string, let b = pdf.page(at: h.lastSpine)?.string else { return f }
             f.prefix = a.around(h.start).before
             f.suffix = b.around(h.end).after
