@@ -532,6 +532,9 @@ struct EPUBTests {
     @Test(arguments: [("One: The Basics", "1", "The Basics"), ("Chapter 12. Delays", "12", "Delays"),
                       ("Part One: Structure", nil, "Part One: Structure"), ("Preface", nil, "Preface"),
                       ("1.1 What Is the Internet?", nil, "1.1 What Is the Internet?"),
+                      ("1 Building Abstractions with Procedures", "1", "Building Abstractions with Procedures"),
+                      ("Chapter 3 Delays", "3", "Delays"), ("2001 A Space Odyssey", nil, "2001 A Space Odyssey"),
+                      ("3 ways to start", nil, "3 ways to start"),
                       ("He rode a black horse. CHAPTER III.", nil, "CHAPTER III."),
                       ("\u{201C}Protested he must be entirely mistaken.\u{201D} CHAPTER XXIII.", nil, "CHAPTER XXIII."),
                       ("Mr. Bingley's Chapter", nil, "Mr. Bingley's Chapter")])

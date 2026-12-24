@@ -213,6 +213,10 @@ public struct EPUBBook: Sendable {
         if let m = label.wholeMatch(of: captioned) { return (nil, String(m.1)) }
         // "1.1 What Is the Internet?" is a section number, not chapter 1, so a digit can't follow the separator.
         let pattern = /^(?:chapter\s+)?([0-9]{1,3}|[a-z]+)\s*[:.\u{2013}\u{2014}-](?!\d)\s*(.+)$/.ignoresCase()
+        // SICP's "1 Building Abstractions with Procedures" sets its number off with a space alone: unnumbered, no
+        // chapter of it was ever checked.
+        let spaced = /^(?i:chapter\s+)?([0-9]{1,3})\s+(\p{Lu}.*)$/
+        if let m = label.wholeMatch(of: spaced) { return (String(m.1), String(m.2)) }
         guard let m = label.wholeMatch(of: pattern) else { return (nil, label) }
         let token = String(m.1).lowercased()
         if token.allSatisfy(\.isNumber) { return (token, String(m.2)) }

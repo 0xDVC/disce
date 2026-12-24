@@ -58,6 +58,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- Chapters a book numbers with a space alone, such as SICP's "1 Building Abstractions with Procedures", count as
+  chapters: Contents shows their numbers, and reading one to its end brings its check. None of SICP's ever did.
 - A link to a figure, such as one in SICP's List of Figures, shows the picture, not only its caption with the picture
   above the screen. In Scroll, a change of theme or size, or a picture loading, no longer moves the page.
 - Opening a book no longer counts the section before as read to its end. In SICP, each reopen at the top of a file did,
