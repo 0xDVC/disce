@@ -364,7 +364,8 @@ function land(o) {
    Swift is told the new offset. Spaces never count: block breaks and line breaks differ between engines. */
 const CTX = 32, QUOTE = 48;
 let spots = new Map();
-const bare = s => (s || '').replace(/[\s\u00ad]+/g, '');
+// Spaces never count, nor the marks a formula is written out with (formula()), which the page's own text hasn't got.
+const bare = s => (s || '').replace(/[\s\u00ad^_{}]+/g, '');
 function fullText() { let f = ''; for (const t of texts()) f += t.data; return f; }
 function shared(x, y, fromEnd) {
   let k = 0; const n = Math.min(x.length, y.length);
@@ -373,7 +374,7 @@ function shared(x, y, fromEnd) {
 }
 function relocate(full, a) {
   const want = bare(a.text);
-  const re = new RegExp([...want].map(c => c.replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&')).join('[\\s\\u00ad]*'), 'g');
+  const re = new RegExp([...want].map(c => c.replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&')).join('[\\s\\u00ad^_{}]*'), 'g');
   const pre = bare(a.prefix), suf = bare(a.suffix);
   let best = null, score = -Infinity, m;
   while ((m = re.exec(full))) {
@@ -871,6 +872,45 @@ function wholeWords(s, r) {
   r.setStart(a, i); r.setEnd(b, j);
   s.removeAllRanges(); s.addRange(r);
 }
+/* A formula as a line of text, as TeX writes it: SICP's "n²" is MathML, whose every letter and digit the page reads out
+   on a line of its own, so a highlight's words were "requiring \nn\n2\n steps". Only marks bare() leaves out are
+   added, so the words still match the page's. */
+function formula(el) {
+  const kids = [...el.children].map(formula), wrap = t => t.length > 1 ? `{${t}}` : t;
+  switch (el.localName) {
+    case 'mi': case 'mn': case 'mo': case 'mtext': case 'ms': return el.textContent.trim();
+    case 'msup': return kids[0] + '^' + wrap(kids[1] || '');
+    case 'msub': return kids[0] + '_' + wrap(kids[1] || '');
+    case 'msubsup': return kids[0] + '_' + wrap(kids[1] || '') + '^' + wrap(kids[2] || '');
+    case 'annotation': case 'annotation-xml': return '';
+    case 'semantics': return kids[0] || '';
+    default: return kids.join('');
+  }
+}
+/* The selected words, a paragraph a line, each formula written out on its line. The page reads a formula's pieces
+   in turn, so each formula whole in the selection is found by its pieces, in order, and put back as one. */
+function said(s, r) {
+  let text = s.toString();
+  const maths = [...document.body.querySelectorAll('math')].filter(m => r.intersectsNode(m));
+  let at = 0;
+  for (const m of maths) {
+    const whole = r.comparePoint(m, 0) >= 0 && r.comparePoint(m, m.childNodes.length) <= 0;
+    const bits = [...m.querySelectorAll('mi,mn,mo,mtext,ms')].map(e => e.textContent.trim()).filter(Boolean);
+    if (!whole || !bits.length) continue;
+    const esc = b => b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp('\\s*' + bits.map(esc).join('\\s*') + '\\s*', 'g');
+    re.lastIndex = at;
+    const found = re.exec(text); if (!found) continue;
+    const before = text.slice(0, found.index), after = text.slice(found.index + found[0].length);
+    // A space either side only where the book has one: "requiring n^2 steps", but "Θ(n^2)".
+    const spaced = n => n && n.nodeType === Node.TEXT_NODE && /\s/.test(n.data);
+    const lead = /\S$/.test(before) && spaced(m.previousSibling) && /\s$/.test(m.previousSibling.data) ? ' ' : '';
+    const tail = /^\S/.test(after) && spaced(m.nextSibling) && /^\s/.test(m.nextSibling.data) ? ' ' : '';
+    const put = lead + formula(m) + tail;
+    text = before + put + after; at = before.length + put.length;
+  }
+  return text.trim().replace(/[ \t]*\n(?:[ \t]*\n)+/g, '\n');
+}
 /* The words last reported as selected. A right click can select a word by itself, which isn't his selection. */
 let picked = null;
 function sel(fromMouse) {
@@ -888,7 +928,7 @@ function sel(fromMouse) {
   // A paragraph a line: the page reads out a blank line between paragraphs, and more where a heading breaks its
   // lines, which left the sidebar and a highlight's card with empty lines where the words should be. A line of
   // code keeps its indent.
-  post({type: 'select', text: s.toString().trim().replace(/[ \t]*\n(?:[ \t]*\n)+/g, '\n'), start, end, rect: box(r), page: labelAt(start),
+  post({type: 'select', text: said(s, r), start, end, rect: box(r), page: labelAt(start),
         prefix: full.slice(Math.max(0, start - CTX), start), suffix: full.slice(end, end + CTX)});
 }
 /* A right click opens Disce's menu for the highlight or selection under it, and no menu anywhere else. */

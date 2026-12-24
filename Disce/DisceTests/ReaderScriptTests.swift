@@ -22,6 +22,7 @@ struct ReaderScriptTests {
         private(set) var left: Int?
         private(set) var figure: [String: Any]?
         private(set) var lost: [String] = []
+        private(set) var selEnd: Int?
         private var ready: CheckedContinuation<Void, Never>?
 
         /// `files`, if given, are served at slow:// a quarter of a second late, as a book's files can come.
@@ -50,7 +51,7 @@ struct ReaderScriptTests {
             case "place": if first == nil { first = body["offset"] as? Int }; place = body["offset"] as? Int; entry = body["entry"] as? Int; end = body["end"] as? Int; page = body["page"] as? Int; pages = body["pages"] as? Int
                 left = body["left"] as? Int
             case "select": selected = (body["rect"] as? [NSNumber])?.map(\.doubleValue); words = body["text"] as? String
-                start = body["start"] as? Int; prefix = body["prefix"] as? String
+                start = body["start"] as? Int; selEnd = body["end"] as? Int; prefix = body["prefix"] as? String
             case "figureContext": figure = body
             case "anchors": lost += body["lost"] as? [String] ?? []
             default: break
@@ -163,6 +164,43 @@ struct ReaderScriptTests {
         #expect(try await select("\(p)[0].firstChild", 2, "\(p)[1].firstChild", 9) == "quite detest the man.\nCHAPTER IV.\nWhen Jane")
         let code = "document.querySelector('pre').firstChild"
         #expect(try await select(code, 0, code, 22) == "def f(n):\n    return n")
+    }
+
+    /// A formula a book writes in MathML, as SICP does, is saved on its line, written out: not a letter or digit a
+    /// line, which is how the page reads it out.
+    @Test func selectedFormulasStayOnTheirLine() async throws {
+        let m = "xmlns='http://www.w3.org/1998/Math/MathML'"
+        let html = "<html><body><p>A process requiring <math \(m)>\n  <msup>\n    <mi>n</mi>\n    <mn>2</mn>\n  </msup>\n</math> steps "
+            + "and one requiring <math \(m)><mrow><mn>3</mn><msup><mi>n</mi><mn>2</mn></msup><mo>+</mo><mn>17</mn></mrow></math> "
+            + "both have Θ(<math \(m)><msup><mi>n</mi><mn>2</mn></msup></math>) growth.</p><p>Next one.</p></body></html>"
+        let page = await Page(html, size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        try await Task.sleep(for: .milliseconds(300))
+        await page.js("""
+            (() => { const p = document.querySelectorAll('p'), r = document.createRange();
+              r.setStart(p[0].firstChild, 0); r.setEnd(p[1].firstChild, 4);
+              getSelection().removeAllRanges(); getSelection().addRange(r);
+              document.dispatchEvent(new KeyboardEvent('keyup', {shiftKey: true})) })()
+            """)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(page.words == "A process requiring n^2 steps and one requiring 3n^2+17 both have Θ(n^2) growth.\nNext")
+
+        // Opened again, a highlight with those words is found where it was, and again a little off its place.
+        let words = try #require(page.words), start = try #require(page.start)
+        let end = try #require(page.selEnd)
+        let again = await Page(html, size: CGSize(width: 900, height: 700))
+        defer { again.close() }
+        let quoted = words.replacingOccurrences(of: "\n", with: "\\n")
+        let mark = { (id: String, at: Int) in
+            "{id: '\(id)', start: \(at), end: \(at + end - start), color: 'key', text: '\(quoted)', prefix: '', suffix: '', note: false}"
+        }
+        await again.js("""
+            disce.start({settings: \(Self.settings), anchors: [], target: {kind: 'start'},
+                         highlights: [\(mark("here", start)), \(mark("off", start + 3))]})
+            """)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(again.lost.isEmpty)
     }
 
     /// However the words before it fall, a chapter's heading is never left at a page's foot with its chapter's
