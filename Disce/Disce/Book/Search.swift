@@ -307,7 +307,11 @@ actor SearchIndex {
         let tmp = url.deletingLastPathComponent().appending(path: ".\(UUID().uuidString).tmp")
         guard let db = write(passages(), to: tmp.path) else { try? FileManager.default.removeItem(at: tmp); return }
         sqlite3_close(db)
-        if rename(tmp.path, url.path) != 0 { try? FileManager.default.removeItem(at: tmp) }
+        // A book opened as it's added is indexed twice at once, by the import and by its window. The first to finish
+        // is kept: SQLite won't read a file replaced while it's open, and every search in that window found nothing.
+        if renamex_np(tmp.path, url.path, UInt32(RENAME_EXCL)) == 0 { return }
+        if let db = open(url.path) { sqlite3_close(db) } else if rename(tmp.path, url.path) == 0 { return }
+        try? FileManager.default.removeItem(at: tmp)
     }
 
     private nonisolated static func open(_ path: String) -> OpaquePointer? {

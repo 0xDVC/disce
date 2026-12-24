@@ -217,6 +217,40 @@ struct ReaderScriptTests {
         #expect(try #require(page.left) > 2)
     }
 
+    /// A section whose place in the file is an empty anchor before its heading, on a line of its own, opens on the
+    /// page the heading is on, not at the start of the file.
+    @Test func aSectionMarkedByAnEmptyAnchorOpensOnItsHeading() async throws {
+        let body = "<section>\(Self.body)\n\n<a id='s2'></a>\n<a id='Tree-Recursion'></a>\n<h4>1.2.2 Tree Recursion</h4>\n<p>Another pattern.</p>\(Self.body)</section>"
+        let page = await Page("<html><body>\(body)</body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [[1, 'id', 's2', true]], highlights: [], target: {kind: 'start'}})")
+        try await Task.sleep(for: .milliseconds(200))
+        await page.js("disce.goTo({kind: 'id', value: 's2'}, 1)")
+        try await Task.sleep(for: .milliseconds(200))
+        let seen = try await page.web.evaluateJavaScript("""
+            (() => { const r = document.querySelector('h4').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })()
+            """) as? Bool
+        #expect(seen == true)
+        #expect(try #require(page.page) > 0)
+    }
+
+    /// A figure a book embeds as a drawing, sized wider than its column, shrinks to it in proportion instead of
+    /// running over the next column's words.
+    @Test func anEmbeddedDrawingStaysInItsColumn() async throws {
+        let svg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 450'%3E%3Cpath d='M0 0H900V450'/%3E%3C/svg%3E"
+        let html = "<p>Before.</p><object style='width: 900px; height: 450px' data=\"\(svg)\" type='image/svg+xml'>SVG</object><p id='after'>After.</p>"
+        let page = await Page("<html><body>\(html)</body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        try await Task.sleep(for: .milliseconds(300))
+        let box = try #require(try await page.web.evaluateJavaScript("""
+            (() => { const o = document.querySelector('object').getBoundingClientRect(), p = document.querySelector('p').getBoundingClientRect();
+              return [o.width, o.height, p.width]; })()
+            """) as? [Double])
+        #expect(box[0] <= box[2] + 1, "drawing \(box[0]) wide in a column \(box[2]) wide")
+        #expect(abs(box[1] - box[0] / 2) < 2, "\(box[0]) by \(box[1])")
+    }
+
     /// ⇧→ grows the words selected, as everywhere on a Mac, and leaves the page where it is; → alone turns it.
     @Test func shiftArrowKeepsThePageForTheSelection() async throws {
         let page = await Page("<html><body>\(Self.body)</body></html>", size: CGSize(width: 900, height: 700))

@@ -201,6 +201,22 @@ struct EPUBTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["book.sqlite"])
     }
 
+    @Test func `a book searched while its import is still indexing it finds its words`() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appending(path: "book.sqlite")
+        let passages = try EPUBBook(data: book()).passages()
+        // The import starts first and finishes last: the book's window builds and opens its own index in between.
+        var window: SearchIndex?
+        SearchIndex.save(to: url) {
+            window = SearchIndex(at: url) { passages }
+            return passages
+        }
+        #expect(await window?.search("stocks").hits.map(\.match).sorted() == ["Stock", "Stocks", "stock"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["book.sqlite"])
+    }
+
     @Test func `printed page numbers come from running heads, not section numbers or front matter`() {
         // 28 pages come before printed page 1. Section numbers (3.5), figure numbers and the cover must not outvote that.
         let edges: [Int: String] = [

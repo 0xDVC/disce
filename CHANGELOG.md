@@ -55,6 +55,12 @@ Unreleased to the version and date, and copy that section into the update's note
 ### Fixed
 - Asking about words no longer changes the colour your next highlight or note gets. Before, after one Ask every new
   note came out a blue Question, and Practice left it out until the next day.
+- Contents opens a section on its own page in books that mark it just before its heading, such as *Structure and
+  Interpretation of Computer Programs*. It opened the start of the chapter's file instead.
+- Search works in a book as soon as you add it. In a book opened as it was added, it could find nothing until you
+  opened the book again.
+- A drawing wider than its column shrinks to fit. In Two Pages it ran on over the next page's words.
+- A book's drawings show on a dark page. Their black lines were almost lost against it.
 - In a PDF whose text runs words together, such as Llama 2's, Ask no longer turns down its own answer as not from the
   book and says "Couldn't answer this from the book just now". Practice's questions and grades on such books pass the
   same check.

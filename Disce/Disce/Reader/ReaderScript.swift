@@ -58,11 +58,15 @@ function sheet() {
     [epub\\:type~="endnote"],[role~="doc-footnote"],[role~="doc-endnote"]){display:none!important}
   ${S.dark ? `/* A book's boxes are drawn for a white page. On a dark one their light fill would sit under light words and
      their black rules would vanish, so the fill goes and the rules take the words' colour, faintly. */
-  body :not(img,svg,video,.disce-show,.disce-next){background-color:transparent!important;
-    border-color:color-mix(in srgb,${S.fg} 30%,transparent)!important}` : ''}
+  body :not(img,svg,video,object,.disce-show,.disce-next){background-color:transparent!important;
+    border-color:color-mix(in srgb,${S.fg} 30%,transparent)!important}
+  /* A drawing's black ink on no ground of its own vanishes on a dark page. One that is only lines and shapes is turned
+     light, keeping its hues; one with a photograph in it, or that can't be looked into, sits on a light ground. */
+  object[type="image/svg+xml"],img[src$=".svg" i]{background:#f2f2f2!important;box-shadow:0 0 0 6px #f2f2f2;border-radius:2px}
+  object.disce-lines{background:none!important;box-shadow:none;filter:invert(.88) hue-rotate(180deg)}` : ''}
   body a,body a *{color:inherit!important;text-decoration:none}
   body :is(sup,.en-ref,[role~="doc-noteref"]) a,body a[role~="doc-noteref"],body sup a *{color:${S.link}!important}
-  img,svg,video{max-width:100%!important;height:auto;max-height:${paged() ? 'calc(100vh - 2em)' : '80vh'}!important;object-fit:contain;break-inside:avoid}
+  img,svg,video,object{max-width:100%!important;height:auto;max-height:${paged() ? 'calc(100vh - 2em)' : '80vh'}!important;object-fit:contain;break-inside:avoid}
   /* A heading stays on one page, and on the page its words start on: one holding a picture's caption above the
      chapter's number split, and its contents row opened on the end of the chapter before; one at a page's foot
      stood alone there, its chapter beginning over the page. WebKit's columns ignore break-after, so the heading
@@ -138,6 +142,16 @@ function textAfter(el) {
   let t = 0;
   for (const n of texts()) { if (el.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) return t; t += n.length; }
   return t;
+}
+/* Where a section's words start. Its place is often an empty anchor before the heading, and what follows that is only
+   the line break between them, which is nowhere on the page. */
+function wordsAt(el) {
+  let t = 0;
+  for (const n of texts()) {
+    if (/\S/.test(n.data) && el.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) return t + n.data.search(/\S/);
+    t += n.length;
+  }
+  return textAfter(el);
 }
 function rectOf(n, a, b) { const r = document.createRange(); r.setStart(n, a); r.setEnd(n, b); const l = r.getClientRects(); return l.length ? l[l.length - 1] : null; }
 // Mid-slide the page is measured where the slide is taking it (sx off its place), so a turn can say where it lands.
@@ -221,8 +235,8 @@ function byText(v) {
 function resolve(t) {
   if (t.kind === 'offset') return t.value;
   if (t.kind === 'anchor') return spots.has(t.value) ? spots.get(t.value)[0] : t.offset;
-  if (t.kind === 'id') { const el = document.getElementById(t.value); return el ? textAfter(el) : 0; }
-  if (t.kind === 'text') { const el = byText(t.value); return el ? textAfter(el) : 0; }
+  if (t.kind === 'id') { const el = document.getElementById(t.value); return el ? wordsAt(el) : 0; }
+  if (t.kind === 'text') { const el = byText(t.value); return el ? wordsAt(el) : 0; }
   return 0;
 }
 function go(t) {
@@ -509,11 +523,24 @@ const box = (r, at) => {
   return [l, t, Math.max(...q.map(x => x.right)) - l, Math.max(...q.map(x => x.bottom)) - t];
 };
 
+/* Books embed drawings as objects, sized in the book's own units. Narrowed to a column, one keeps its shape. */
+function drawings() {
+  for (const o of document.querySelectorAll('object')) {
+    const w = o.style.width || o.getAttribute('width') || '', h = o.style.height || o.getAttribute('height') || '';
+    const unit = s => s.trim().replace(/^[\d.]+/, '');
+    if (parseFloat(w) > 0 && parseFloat(h) > 0 && unit(w) === unit(h) && unit(w) !== '%') {
+      o.style.width = /[a-z]/i.test(w) ? w : w + 'px'; o.style.aspectRatio = `${parseFloat(w)} / ${parseFloat(h)}`; o.style.height = 'auto';
+    }
+    const look = () => { const d = o.contentDocument; o.classList.toggle('disce-lines', !!d && d.documentElement?.localName === 'svg' && !d.querySelector('image')); };
+    o.addEventListener('load', look); look();
+  }
+}
+
 T.start = o => {
   /* The browser hyphenates only words whose language it knows. Many books name it in their package and not on
      their pages, and without it justified lines open wide gaps between words. */
   if (o.lang && !root.lang && !root.getAttribute('xml:lang') && !document.body?.lang) root.lang = o.lang;
-  S = o.settings; apply();
+  drawings(); S = o.settings; apply();
   anchorOffs = o.anchors.map(a => [a[0], a[1] === 'start' ? 0 : resolve({kind: a[1], value: a[2]}), a[3]]);
   breaks = [...document.querySelectorAll('[role~="doc-pagebreak"],[id^="pg_"]')]
     .map(el => [textAfter(el), el.getAttribute('aria-label') || el.getAttribute('title') || el.id.replace(/^pg_/, '')]);
