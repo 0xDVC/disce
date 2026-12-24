@@ -11,6 +11,8 @@ permissions:
 jobs:
   test:
     name: Build and test
+    # A macOS minute costs ten, so this runs only when started by hand (Actions › CI › Run workflow).
+    if: github.event_name == 'workflow_dispatch'
     # GitHub's macOS 27 image is named for its Xcode.
     runs-on: xcode-27
     timeout-minutes: 30
