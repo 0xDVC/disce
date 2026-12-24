@@ -612,7 +612,13 @@ T.start = o => {
   // A drawing the book gives no size takes its own once it loads.
   for (const o of embedded()) if (!o.style.aspectRatio) o.addEventListener('load', relayout, {once: true});
 };
-T.settings = s => { S = s; reflow(80); };
+// A new theme or layout is laid out at once: the window fades from the old page to the new one, as in Books, and a
+// fade of the words inside it blinked them out and back. A new size or font still fades, since nothing else does.
+T.settings = s => {
+  const type = ['size', 'serif', 'lh'].some(k => s[k] !== S[k]);
+  S = s;
+  if (type) reflow(80); else { clearTimeout(reflowT); keep(() => {}); fade(1, 0); }
+};
 T.goTo = (t, entry) => { pin = entry ?? null; go(t); report(); };
 /* A note's mark grows in when its first letter is typed, not each time the marks are drawn. */
 T.highlights = list => {

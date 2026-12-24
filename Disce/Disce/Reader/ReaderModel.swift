@@ -49,6 +49,7 @@ final class ReaderModel {
     var backName: String { backLabel.map { "Back to Page \($0)" } ?? "Back" }
 
     var settings = ReaderSettings.saved {
+        willSet { if newValue.theme != settings.theme || newValue.layout != settings.layout { crossfade() } }
         didSet {
             guard settings != oldValue else { return }
             ReaderSettings.saved = settings
@@ -61,6 +62,20 @@ final class ReaderModel {
         didSet { if systemDark != oldValue { call("settings", settingsJSON); drawPDFMarks() } }
     }
     @ObservationIgnored private var appearanceWatch: NSKeyValueObservation?
+    /// A new theme or layout fades in over the whole window at once, as in Books. Cut over, the window and the
+    /// margins changed first and a PDF's pages a moment later: a sepia page stood in a black window, then a white one.
+    /// The old picture stays a moment while the new one is drawn, since PDFKit draws a page in pieces over a few
+    /// frames, and a fade begun at once showed the pieces still in the old colours.
+    private func crossfade() {
+        guard let layer = (web ?? pdfView)?.window?.contentView?.layer else { return }
+        let fade = CATransition()
+        fade.type = .fade
+        fade.beginTime = CACurrentMediaTime() + 0.08
+        fade.fillMode = .backwards
+        fade.duration = 0.25
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(fade, forKey: "settings")
+    }
     var dark: Bool { settings.theme == .night || systemDark }
     var paper: Color { settings.theme.background(dark: dark) }
     var selection: PageSelection? {
