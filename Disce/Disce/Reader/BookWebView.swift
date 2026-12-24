@@ -7,6 +7,18 @@ struct BookWebView: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
+    /// Starts the process WebKit draws pages in while the reader is still choosing a book. Left to the first book
+    /// opened, starting it kept that book's page blank for most of a second.
+    static func warmUp() {
+        Task {
+            _ = await BookSchemeHandler.offline.value
+            spare = WKWebView()
+            spare?.loadHTMLString("", baseURL: nil)
+        }
+    }
+    /// Holds that process until a book has its own page.
+    private static var spare: WKWebView?
+
     /// The web view and the floating layer share one AppKit container, so the layer is reliably above the page.
     /// (SwiftUI drawn over a WKWebView never gets the click; AppKit hit-tests the web view first.)
     func makeNSView(context: Context) -> NSView {
@@ -39,6 +51,7 @@ struct BookWebView: NSViewRepresentable {
             content.add(rules)
             model.web = web
             model.loadCurrent()
+            Self.spare = nil
         }
         context.coordinator.keys = pageKeys(model, in: web)
         return web

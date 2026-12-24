@@ -54,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Subscribed at launch, so macOS can hand over a crash or a hang from last time.
         _ = Reports.shared
         Reports.shared.flush()
+        BookWebView.warmUp()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {

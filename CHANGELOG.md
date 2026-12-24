@@ -33,6 +33,8 @@ Unreleased to the version and date, and copy that section into the update's note
 ### Changed
 - Test builds are named after the version they lead to: `v0.5~preview.12+273` is the twelfth preview of 0.5. Before, they
   kept the last version's number and a build number, as in 0.4 (267).
+- The first book you open after starting Disce shows its words about a quarter sooner, as Disce gets ready for it while
+  you're in the library.
 - Widening the Show Me pane makes everything in it larger: the words, the drawing and the buttons grow together, up to
   60% at its widest, and what you're reading stays in place as you drag. At its usual width it looks as it did.
 - Ask answers a plain question about twice as fast, as the model thinks less for it. Go Deeper keeps its longer
