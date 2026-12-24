@@ -28,6 +28,8 @@ Unreleased to the version and date, and copy that section into the update's note
   every idea.
 
 ### Changed
+- Widening the Show Me pane makes everything in it larger: the words, the drawing and the buttons grow together, up to
+  60% at its widest, and what you're reading stays in place as you drag. At its usual width it looks as it did.
 - Ask answers a plain question about twice as fast, as the model thinks less for it. Go Deeper keeps its longer
   thinking, which its answers need.
 - Practice writes the next question while you answer this one, and opens on one that's ready when it can, so you seldom
@@ -51,6 +53,7 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A long name in a Show Me answer, such as a function's, breaks onto the next line instead of running off the pane.
 - When Ask can't reach Anthropic, it says so, such as "Disce couldn't reach the model's provider", where it said it
   couldn't answer from the book. A connection that drops or won't open is tried once more by itself before Ask gives up.
 - Double-clicking a book's cover in the Library no longer selects a word in the book as it opens. The cover opens on

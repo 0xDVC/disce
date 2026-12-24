@@ -10,6 +10,11 @@
 	const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
 	const ease = (x) => 1 - Math.pow(1 - x, 3)
 
+	// How large the panel is set, from its width: 1 in a pane at its usual 460 points or narrower, up to 1.6 at its
+	// widest. The words and controls, the drawing and the names over it all grow by it, so a wider pane is easier to
+	// read instead of emptier.
+	const scaleAt = (width) => Math.min(1.6, Math.max(1, 1 + ((width - 460) / 300) * 0.6))
+
 	// How much two boxes cover each other, in square pixels. Boxes that only touch don't.
 	const overlap = (a, b) => {
 		const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
@@ -48,7 +53,7 @@
 	// The lines a name or the meter must not sit on, such as a plotted curve, an axis or a cable, as points every few
 	// pixels along each, in the stage's pixels. Text across a line can't be read, though the line itself covers
 	// nothing. A line inside a small part is the part's own detail, and the part is already solid.
-	function linesIn(svg, o, W, H) {
+	function linesIn(svg, o, W, H, z) {
 		const out = []
 		for (const el of svg.querySelectorAll('path, line, polyline')) {
 			if (el.closest('defs, mask, clipPath, pattern, marker')) continue
@@ -58,7 +63,7 @@
 			if (cs.fill !== 'none' || cs.stroke === 'none' || +cs.strokeOpacity === 0 || +cs.opacity === 0) continue
 			const m = el.getScreenCTM(), len = el.getTotalLength()
 			if (!m || !(len > 0)) continue
-			const n = Math.min(400, Math.ceil((len * Math.hypot(m.a, m.b)) / 3))
+			const n = Math.min(400, Math.ceil((len * Math.hypot(m.a, m.b)) / (3 * z)))
 			for (let i = 0; i <= n; i++) {
 				const p = el.getPointAtLength((len * i) / n), q = new DOMPoint(p.x, p.y).matrixTransform(m)
 				out.push({ x: q.x - o.left, y: q.y - o.top })
@@ -97,7 +102,7 @@
 			</div>`
 		const $ = (s) => root.querySelector(s)
 		const svg = $('svg'), caption = $('.fig-caption'), reveal = $('.fig-reveal'), actions = $('.fig-actions'), tryBox = $('.fig-try')
-		const S = { phase: 'ask', pick: -1, tried: -1, t: f.ask.t, k: 0, hold: 0, holdIdx: 0, last: 0, said: '', visible: true, frame: 0, tween: null }
+		const S = { phase: 'ask', pick: -1, tried: -1, t: f.ask.t, k: 0, hold: 0, holdIdx: 0, last: 0, said: '', visible: true, frame: 0, tween: null, z: 1, width: 0 }
 		const open = () => S.phase === 'ask' || S.phase === 'retry'
 		let sayTimer = 0
 
@@ -117,14 +122,41 @@
 			}, 120)
 		}
 
+		// As the pane is widened, what is above the place being read grows and would push it out of sight. So the
+		// panel remembers where that place stands, and puts it back there after each change of width: what was last
+		// brought into view, such as the verdict, or once that's scrolled away, the first block in sight.
+		const TOP = 60 // under the title bar's buttons
+		let brought = null, reading = null
+		function note() {
+			const seen = (el) => {
+				const r = el.getBoundingClientRect()
+				return r.height > 0 && r.bottom > TOP && r.top < innerHeight
+			}
+			const el = brought?.isConnected && seen(brought) ? brought : scrollY > 0 ? [...root.querySelectorAll('.fig-title, .fig-card, .fig-prompt, .fig-choices, .fig-why, .fig-book, .fig-actions')].find(seen) : null
+			reading = el && { el, y: el.getBoundingClientRect().top }
+		}
+		function hold() {
+			if (!reading?.el.isConnected) return
+			const { el, y } = reading
+			scrollBy({ top: el.getBoundingClientRect().top - y, behavior: 'instant' })
+			if (el === brought) el.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+			note()
+		}
+
 		function paint() {
+			// The panel's size first, since the drawing's width depends on the space around it.
+			const width = root.offsetWidth, z = scaleAt(width), resized = width !== S.width
+			S.width = width
+			if (z !== S.z) root.style.setProperty('--u', `${(S.z = z)}px`)
 			const w = svg.getBoundingClientRect().width
 			if (!w) return
-			// Below its design width the drawing scales down as a whole instead of rearranging.
-			const dw = Math.max(w, f.width || 0), k = w / dw
+			// Below its design width the drawing scales down as a whole instead of rearranging. Above it, the drawing
+			// grows with the words around it, and only the room beyond that goes to spreading it out.
+			const dw = Math.max(w / z, f.width || 0), k = w / dw
 			const { h, svg: body } = f.draw(dw, S.t, S.phase)
 			svg.setAttribute('viewBox', `0 0 ${dw} ${h}`)
 			svg.setAttribute('height', h * k)
+			if (resized) hold()
 			svg.setAttribute('aria-label', `${f.title}. ${S.said}`)
 			svg.innerHTML = DisceParts.defs() + body
 			const items = []
@@ -149,7 +181,7 @@
 					items.push({ el: box.children[i], key: m.text, x: m.x * k, y: m.y * k, ax: { start: 0, middle: 0.5, end: 1 }[m.align || 'middle'], ay: { above: 1, below: 0 }[m.v] ?? 0.5 }),
 				)
 			}
-			return settle(items, w, h * k, k)
+			return settle(items, w, h * k, k, z)
 		}
 
 		// The meter and the marks are text laid over the drawing at the points the figure gives, worked out from its
@@ -161,9 +193,9 @@
 		// What each point of a line under the text costs, against a part's covered area in square pixels: a line run
 		// through a name costs about what half the name on a part does.
 		const LINE = 30
-		function settle(items, W, H, k) {
+		function settle(items, W, H, k, z) {
 			const o = svg.getBoundingClientRect()
-			const solids = solidsIn(svg, o, W, H), lines = linesIn(svg, o, W, H)
+			const solids = solidsIn(svg, o, W, H), lines = linesIn(svg, o, W, H, z)
 			// Every size is read before anything moves, so the page lays out once.
 			const sized = items.map((it) => ({ ...it, w: it.el.offsetWidth, h: it.el.offsetHeight }))
 			const taken = solids.slice(), placed = []
@@ -174,14 +206,15 @@
 				const at = (d) => ({ ...base, x: base.x + d[0], y: base.y + d[1] })
 				const inside = (r) => r.x >= 0 && r.x + r.w <= W && r.y >= -8 && r.y + r.h <= H + 8
 				// Only the points within reach of the furthest spot tried, and inside the text's ink, not its line gap.
-				const near = lines.filter((p) => Math.abs(p.x - base.x - base.w / 2) < base.w / 2 + 70 && Math.abs(p.y - base.y - base.h / 2) < base.h / 2 + 70)
+				const near = lines.filter((p) => Math.abs(p.x - base.x - base.w / 2) < base.w / 2 + 70 * z && Math.abs(p.y - base.y - base.h / 2) < base.h / 2 + 70 * z)
 				const crossed = (r) => near.reduce((a, p) => a + (p.x > r.x + 1 && p.x < r.x + r.w - 1 && p.y > r.y + 2 && p.y < r.y + r.h - 2), 0)
-				const cover = (r) => taken.reduce((a, s) => a + overlap(r, s), 0) + LINE * crossed(r) + (inside(r) ? 0 : 1e6)
+				const cover = (r) => taken.reduce((a, s) => a + overlap(r, s), 0) + LINE * z * z * crossed(r) + (inside(r) ? 0 : 1e6)
 				const last = spots.get(it.key)
 				let shift = [0, 0], best = cover(base)
 				if (best > 0 && last && cover(at(last)) === 0) (shift = last), (best = 0)
-				for (const d of STEPS) {
+				for (const step of STEPS) {
 					if (best === 0) break
+					const d = step * z
 					for (const [dx, dy] of dirs) {
 						const c = cover(at([dx * d, dy * d]))
 						if (c < best) (best = c), (shift = [dx * d, dy * d])
@@ -237,7 +270,11 @@
 
 		// In a pane narrower than the figure is tall, what just changed can be out of sight: the hint and its Check
 		// below the fold, or the drawing scrolled away when the run starts. Scroll only as far as it takes.
-		const bring = (el) => el.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' })
+		const bring = (el) => {
+			brought = el
+			el.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' })
+			note()
+		}
 		const enter = (el) => {
 			el.classList.remove('fig-enter')
 			void el.offsetWidth
@@ -385,6 +422,7 @@
 			paint()
 		})
 		new ResizeObserver(paint).observe(svg)
+		addEventListener('scroll', note, { passive: true })
 		new IntersectionObserver(([e]) => {
 			S.visible = e.isIntersecting
 			if (S.visible) {

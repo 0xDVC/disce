@@ -90,7 +90,8 @@
 			f.why.forEach((w) => words(w, `the explanation ${quote(w)}`, WORDS.why))
 			words(f.lesson, 'the lesson', WORDS.lesson)
 			words(tr.label, 'the slider’s label', WORDS.label)
-			const widths = [f.width, Math.max(f.width, 720)]
+			// The widest pane's card is 443 of the drawing's units across, since the drawing grows with the pane.
+			const widths = [f.width, Math.max(f.width, 443)]
 			for (const w of widths) draw(w, f.ask.t, 'ask', `the question, ${w} wide`)
 			const tall = f.draw(f.width, f.ask.t, 'ask')?.h
 			if (tall < 160) out.push(`The drawing is ${Math.round(tall)} tall at the question, ${f.width} wide: make it at least 160, with the parts the question is about big enough to read at a glance.`)
