@@ -1071,7 +1071,8 @@ final class ReaderModel {
     func mark(_ meaning: Meaning, openNote: Bool = false, ask: Bool = false) {
         guard let s = selection else { return }
         if figureOpen { closeFigure() }
-        lastMeaning = meaning
+        // Ask marks its words a Question on its own; he didn't pick that colour, so the next highlight keeps his.
+        if !ask { lastMeaning = meaning }
         let first = s.spine ?? spine
         var h = Highlight(spine: first, start: s.start, end: s.end, endSpine: s.endSpine == first ? nil : s.endSpine,
                           text: s.text, meaning: meaning, prefix: s.prefix, suffix: s.suffix, figure: s.figure,

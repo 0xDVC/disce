@@ -53,6 +53,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- Asking about words no longer changes the colour your next highlight or note gets. Before, after one Ask every new
+  note came out a blue Question, and Practice left it out until the next day.
 - In a PDF whose text runs words together, such as Llama 2's, Ask no longer turns down its own answer as not from the
   book and says "Couldn't answer this from the book just now". Practice's questions and grades on such books pass the
   same check.
