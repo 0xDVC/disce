@@ -53,6 +53,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- When Practice's tutor names the idea in your answer and the book's words come up, the book's sentence shows once
+  instead of twice.
 - A follow-up question in Ask now rises to the top of the card with its answer under it. Before, it stayed near the
   foot, and only the answer's first lines showed until you scrolled.
 - Asking about words no longer changes the colour your next highlight or note gets. Before, after one Ask every new

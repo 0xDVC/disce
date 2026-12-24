@@ -1337,11 +1337,14 @@ private struct CardView: View {
         if [.explain, .name].contains(t.move) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(t.say).font(.system(size: 15)).lineSpacing(2)
-                HStack(alignment: .top, spacing: 12) {
-                    RoundedRectangle(cornerRadius: 1.5).fill(color).frame(width: 3)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(t.quote).font(.system(size: 15, design: .serif).italic()).foregroundStyle(.secondary)
-                        PageCite(page: card.page, quote: nil, open: open)
+                // Once the book's words are up below, a quote from them would only say them twice.
+                if !(shown && Grounding.quoted(t.quote, in: card.answer)) {
+                    HStack(alignment: .top, spacing: 12) {
+                        RoundedRectangle(cornerRadius: 1.5).fill(color).frame(width: 3)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(t.quote).font(.system(size: 15, design: .serif).italic()).foregroundStyle(.secondary)
+                            PageCite(page: card.page, quote: nil, open: open)
+                        }
                     }
                 }
             }
