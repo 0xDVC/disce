@@ -152,7 +152,7 @@ final class Practice {
 
     func reload() async {
         let jobs = library.books.map { ($0, library.fileURL($0)) }
-        let marks = library.root.appending(path: "Marks")
+        let marks = library.notesFolder
         let concepts = ConceptWriter.shared.folder
         // A chapter he asks to go over gets its questions now, whether or not they are written as he reads. Only for
         // the sections he has passed over: the rest would be paid for and never asked.
@@ -490,13 +490,12 @@ final class Practice {
         var out: [Card] = []
         for (r, url) in jobs {
             let first = out.count
-            let highlights = (try? Data(contentsOf: marks.appending(path: "\(r.id).json")))
-                .flatMap { try? JSONDecoder().decode([Highlight].self, from: $0) }?
+            let notes = BookNotes(in: marks, book: r.id)
+            let highlights = (notes.load(.highlights) ?? [Highlight]())
                 // A passage marked as a question, or asked about, waits a night: it comes back tomorrow, not while
                 // the answer is still in front of him.
-                .filter { $0.meaning != .question || $0.created < Calendar.current.startOfDay(for: .now) } ?? []
-            let talks = (try? Data(contentsOf: marks.appending(path: "\(r.id).talks.json")))
-                .flatMap { try? JSONDecoder().decode([UUID: [AskTurn]].self, from: $0) } ?? [:]
+                .filter { $0.meaning != .question || $0.created < Calendar.current.startOfDay(for: .now) }
+            let talks: [UUID: [AskTurn]] = notes.load(.talks) ?? [:]
             guard let data = try? Data(contentsOf: url) else { continue }
             switch r.kind {
             case .epub:

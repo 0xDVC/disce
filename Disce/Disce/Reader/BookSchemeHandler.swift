@@ -1,0 +1,29 @@
+import Foundation
+import WebKit
+
+/// Serves the book's files to the web view at book://local/<path>, straight from the EPUB in memory.
+final class BookSchemeHandler: NSObject, WKURLSchemeHandler {
+    let book: EPUBBook
+    init(book: EPUBBook) { self.book = book }
+
+    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+        guard let url = task.request.url else { return }
+        let path = url.bookPath
+        guard let data = book.data(path) else { task.didFailWithError(URLError(.fileDoesNotExist)); return }
+        let types = ["xhtml": "application/xhtml+xml", "html": "text/html", "htm": "text/html", "css": "text/css",
+                     "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif", "svg": "image/svg+xml",
+                     "otf": "font/otf", "ttf": "font/ttf", "woff": "font/woff", "woff2": "font/woff2", "js": "text/javascript"]
+        let ext = (path as NSString).pathExtension.lowercased()
+        task.didReceive(URLResponse(url: url, mimeType: types[ext] ?? "application/octet-stream",
+                                    expectedContentLength: data.count, textEncodingName: "utf-8"))
+        task.didReceive(data)
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+}
+
+extension URL {
+    /// The file in the book a `book://local/<path>` URL names.
+    var bookPath: String { String(path(percentEncoded: false).dropFirst()) }
+}

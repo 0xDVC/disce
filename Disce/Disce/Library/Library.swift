@@ -134,6 +134,8 @@ final class Library {
     func record(_ id: String) -> BookRecord? { books.first { $0.id == id } }
     func fileURL(_ r: BookRecord) -> URL { root.appending(path: "Books").appending(path: r.file) }
     func coverURL(_ r: BookRecord) -> URL? { r.cover.map { root.appending(path: "Covers").appending(path: $0) } }
+    /// Where each book's highlights, notes and talks are kept (`BookNotes`).
+    var notesFolder: URL { root.appending(path: "Marks") }
     /// A book's saved search index. It lives as long as the book is in the library.
     func indexURL(_ r: BookRecord) -> URL { root.appending(path: "Index").appending(path: "\(r.id).sqlite") }
 

@@ -4,196 +4,6 @@ import PDFKit
 import SwiftUI
 import WebKit
 
-
-/// The four meanings a highlight can carry. Practice uses them later: key ideas become recall prompts,
-/// questions come back as open questions, disagreements as arguments to test.
-nonisolated enum Meaning: String, Codable, CaseIterable, Identifiable {
-    case key, question, example, disagree
-
-    var id: Self { self }
-    var name: String {
-        switch self { case .key: "Key Idea"; case .question: "Question"; case .example: "Example"; case .disagree: "Disagree" }
-    }
-    /// The meaning beside the words: its dot, its bar and a note's marker. One soft ink in light and dark, Books' own
-    /// menu dots; the system's bright yellow and blue are for buttons and would make the list shout beside the page.
-    var hex: UInt32 {
-        switch self { case .key: 0xEFD039; case .question: 0x95B9FF; case .example: 0x99DC82; case .disagree: 0xFF9BB4 }
-    }
-    var color: Color { Color(hex: hex) }
-    var nsColor: NSColor {
-        NSColor(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
-    }
-    /// The meaning on the page, after Books: a colour of its own for each page, not one colour made fainter. Light
-    /// pages get the bright one and dark pages a deep one, so the words read through it on either; Books' yellow,
-    /// blue, green and pink stand for key, question, example and disagree. Sepia is Books' own Sepia, at its 0.8.
-    func ink(_ theme: ReaderSettings.Theme, dark: Bool) -> (hex: UInt32, alpha: Double) {
-        let dark = dark || theme == .night
-        let row: [UInt32] = switch (theme, dark) {
-        case (_, true): [0x886000, 0x2C5096, 0x2D6810, 0x833859]
-        case (.sepia, false): [0xF7D83E, 0x93B7FC, 0x95D67F, 0xF796AF]
-        default: [0xFFDC00, 0x8DB9FF, 0x83DF76, 0xFF94B4]
-        }
-        let i = Self.allCases.firstIndex(of: self)!
-        return (row[i], theme == .sepia && !dark ? 0.8 : 1)
-    }
-    func inkColor(_ theme: ReaderSettings.Theme, dark: Bool) -> NSColor {
-        let (hex, a) = ink(theme, dark: dark)
-        return NSColor(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,
-                       blue: CGFloat(hex & 0xFF) / 255, alpha: a)
-    }
-    /// Turns the note into a self-explanation question.
-    var prompt: String {
-        switch self {
-        case .key: "Why does this matter to you?"
-        case .question: "What don\u{2019}t you understand yet?"
-        case .example: "What is this an example of?"
-        case .disagree: "Where do you think it\u{2019}s wrong?"
-        }
-    }
-}
-
-/// A figure opened from the page: its image, its caption and where it sat on the page.
-struct Figure: Identifiable, Equatable {
-    let id = UUID()
-    let image: NSImage
-    let caption: String
-    let from: CGRect
-    /// Sharp at any size, as a PDF's drawing is; a picture, a book's own or a photo set into a PDF, blurs past twice
-    /// its size.
-    var scalable = false
-    /// What a highlight of it lies on, for its right-click menu: its caption, or its own place when it has none.
-    let words: PageSelection
-    static func == (a: Figure, b: Figure) -> Bool { a.id == b.id }
-}
-
-nonisolated struct Bookmark: Codable, Identifiable, Hashable {
-    var id = UUID()
-    var spine: Int
-    var offset: Int
-    var page: String?
-    var chapter: String
-    var created = Date()
-    /// The first words on the page and the text just before them, to find the place again if the offset drifts.
-    var quote: String?
-    var prefix: String?
-}
-
-extension Bookmark {
-    /// The page's first words as its row in the list shows them, under the chapter's name. From the first whole word:
-    /// a page can open on the second half of a word hyphenated across the turn, which shows as lower-case letters
-    /// straight after the letters before it. (A paragraph after a heading can follow a letter too, with no space
-    /// between the blocks, but it opens on a capital.) And after the chapter's heading, when the page opens on it:
-    /// the row said the chapter's name twice.
-    var opening: String? {
-        guard var q = quote?.split(whereSeparator: \.isWhitespace).joined(separator: " "), !q.isEmpty else { return nil }
-        if prefix?.last?.isLetter == true, q.first?.isLowercase == true, let space = q.firstIndex(of: " ") {
-            q = String(q[q.index(after: space)...])
-        }
-        // The heading is matched by its letters and digits alone: the page sets it in its own case and breaks.
-        let title = chapter.lowercased().filter { $0.isLetter || $0.isNumber }
-        var seen = "", i = q.startIndex
-        while !title.isEmpty, i < q.endIndex, seen != title {
-            let c = q[i]
-            if c.isLetter || c.isNumber {
-                seen += c.lowercased()
-                guard title.hasPrefix(seen) else { return q }
-            }
-            i = q.index(after: i)
-        }
-        guard !title.isEmpty, title.hasPrefix(seen), !seen.isEmpty else { return q }
-        // Only the heading, or the start of it: nothing else to tell the mark apart by. What's left is a few words, cut
-        // off where the saved ones stop, often inside a word, so it says it goes on.
-        let rest = q[i...].drop { $0.isWhitespace || ".:;,\u{2014}-".contains($0) }
-        return rest.isEmpty ? nil : rest.trimmingCharacters(in: .whitespaces) + "\u{2026}"
-    }
-}
-
-nonisolated struct Highlight: Codable, Identifiable, Hashable {
-    var id = UUID()
-    var spine: Int
-    var start: Int
-    var end: Int
-    /// The page a PDF highlight ends on, when it runs over a page break.
-    var endSpine: Int?
-    var text: String
-    var meaning: Meaning
-    var note = ""
-    var created = Date()
-    /// The text just before and after the words, so they can be found again if their offset drifts.
-    var prefix: String?
-    var suffix: String?
-    /// The figure a highlight of its caption stands for: in a book, the picture's path in it; in a PDF, "pdf" and the
-    /// figure's area on its page. Ask shows the model the figure itself.
-    var figure: String?
-    /// A book's printed page the words were on when highlighted, for the list; a PDF's comes from its page.
-    var page: String?
-
-    /// A figure with no caption, highlighted itself: it covers no words of the book, and `text` only names it in the
-    /// list and on its card.
-    var wordless: Bool { figure != nil && start == end && endSpine == nil }
-
-    /// Reading order: where the highlight starts in the book. Of two that start together, the longer comes first, so a
-    /// highlight always comes before those kept inside it.
-    static func inBook(_ a: Highlight, _ b: Highlight) -> Bool {
-        (a.spine, a.start, -(b.endSpine ?? b.spine), -b.end) < (b.spine, b.start, -(a.endSpine ?? a.spine), -a.end)
-    }
-
-    /// Whether `inner` is kept inside this one: its words are among this one's, and it means something else, such as
-    /// the key ideas he found in a passage he marked as a question.
-    func holds(_ inner: Highlight) -> Bool {
-        guard !wordless, !inner.wordless, meaning != inner.meaning else { return false }
-        let from = (spine, start), to = (endSpine ?? spine, end), a = (inner.spine, inner.start), b = (inner.endSpine ?? inner.spine, inner.end)
-        return from <= a && b <= to && (from != a || b != to)
-    }
-
-    /// This highlight's stretches outside the ones it holds, which are drawn in their own colours, not over this one.
-    func around(_ all: [Highlight]) -> [Highlight] {
-        var out: [Highlight] = [], from = (spine, start)
-        let to = (endSpine ?? spine, end)
-        func piece(_ b: (Int, Int)) {
-            guard from < b else { return }
-            var h = self
-            (h.spine, h.start, h.end) = (from.0, from.1, b.1)
-            h.endSpine = b.0 == from.0 ? nil : b.0
-            out.append(h)
-        }
-        for h in all.filter(holds).sorted(by: Self.inBook) {
-            piece((h.spine, h.start))
-            let after = (h.endSpine ?? h.spine, h.end)
-            if after > from { from = after }
-        }
-        piece(to)
-        return out
-    }
-}
-
-nonisolated struct PageSelection: Equatable {
-    var text: String
-    var start: Int
-    var end: Int
-    var rect: CGRect
-    /// A PDF selection's first and last page; an EPUB selection is always in the open spine file.
-    var spine: Int?
-    var endSpine: Int?
-    var prefix: String?
-    var suffix: String?
-    /// The figure whose caption these words are, when they came from a figure's menu.
-    var figure: String?
-    /// The printed page a book's words start on.
-    var page: String?
-}
-
-struct MarkRef: Identifiable, Hashable { let id: UUID }
-
-/// A Show Me figure's mark on a PDF page, at its centre in the page layer's coordinates.
-struct ShowMark: Identifiable, Equatable {
-    let id: String
-    let title: String
-    let at: CGPoint
-    /// Its figure is still being made: greyed, and nothing opens.
-    var coming = false
-}
-
 /// One open book: where the reader is, what the page should look like, and the marks on it.
 /// EPUB pages render in a WKWebView driven by `readerScript`; PDFs render in PDFKit.
 @Observable
@@ -266,9 +76,9 @@ final class ReaderModel {
                 if h.id == noting, h.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, talks[h.id] == nil {
                     marks.removeAll { $0.id == h.id }
                     saveMarks()
-                    logEvent(.unhighlighted, at: Position(spine: h.spine, offset: h.start), ref: h.id)
+                    logEvent(.unhighlighted, at: h.position, ref: h.id)
                 } else if h.note != noteAtOpen {
-                    logEvent(.noted, at: Position(spine: h.spine, offset: h.start), ref: h.id, ["note": h.note])
+                    logEvent(.noted, at: h.position, ref: h.id, ["note": h.note])
                 }
             }
             if oldValue != nil, openMark != oldValue { noting = nil }
@@ -333,6 +143,7 @@ final class ReaderModel {
     @ObservationIgnored private var loadTarget: Target = .start
     @ObservationIgnored private var loadEntry: Int?
     private let library: Library
+    private let kept: BookNotes
 
     init(record: BookRecord, library: Library = .shared) throws {
         self.record = record
@@ -368,15 +179,25 @@ final class ReaderModel {
             offset = p.offset
             loadTarget = .offset(p.offset)
         }
-        marks = ((try? Data(contentsOf: marksURL)).flatMap { try? JSONDecoder().decode([Highlight].self, from: $0) } ?? []).sorted(by: Highlight.inBook)
+        kept = BookNotes(in: library.notesFolder, book: record.id)
+        marks = (kept.load(.highlights) ?? []).sorted(by: Highlight.inBook)
         // Words saved before the page read them out a paragraph a line still have empty lines between paragraphs.
         for i in marks.indices { marks[i].text.replace(/[ \t]*\n(?:[ \t]*\n)+/, with: "\n") }
-        bookmarks = (try? Data(contentsOf: bookmarksURL)).flatMap { try? JSONDecoder().decode([Bookmark].self, from: $0) } ?? []
-        talks = (try? Data(contentsOf: talksURL)).flatMap { try? JSONDecoder().decode([UUID: [AskTurn]].self, from: $0) } ?? [:]
-        holes = (try? Data(contentsOf: holesURL)).flatMap { try? JSONDecoder().decode([RabbitHole].self, from: $0) } ?? []
+        bookmarks = kept.load(.bookmarks) ?? []
+        talks = kept.load(.talks) ?? [:]
+        holes = kept.load(.holes) ?? []
         nest()
         updateCurrentEntry(nil)
         _ = searchIndex()
+        showMes = FigureWriter.figures(FigureWriter.shared.folder, book: record.id)
+        // A book with a figure gets the view it opens in now, so the first figure opened needn't wait for it.
+        if !showMes.isEmpty { _ = stage }
+        if Practice.pending == record.id { Practice.pending = nil; practicing = true }
+        listen()
+    }
+
+    /// Follows what the library, the writers and the Mac announce while the window is open.
+    private func listen() {
         NotificationCenter.default.addObserver(forName: .disceGo, object: record.id, queue: .main) { [weak self] n in
             guard let s = n.userInfo?["spine"] as? Int, let o = n.userInfo?["offset"] as? Int else { return }
             let spot = n.userInfo?["spot"] as? String
@@ -385,9 +206,6 @@ final class ReaderModel {
         NotificationCenter.default.addObserver(forName: .discePractice, object: record.id, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.startPractice() }
         }
-        showMes = FigureWriter.figures(FigureWriter.shared.folder, book: record.id)
-        // A book with a figure gets the view it opens in now, so the first figure opened needn't wait for it.
-        if !showMes.isEmpty { _ = stage }
         // A figure saved for this book shows its mark; Show Me turned on starts writing from here.
         NotificationCenter.default.addObserver(forName: .disceFigures, object: nil, queue: .main) { [weak self] n in
             let book = n.object as? String
@@ -411,7 +229,6 @@ final class ReaderModel {
                 self.writeConceptsAhead()
             }
         }
-        if Practice.pending == record.id { Practice.pending = nil; practicing = true }
         appearanceWatch = NSApp.observe(\.effectiveAppearance) { [weak self] app, _ in
             let dark = app.effectiveAppearance.isDark
             MainActor.assumeIsolated { self?.systemDark = dark }
@@ -421,10 +238,12 @@ final class ReaderModel {
         }
     }
 
+    /// The contents row an entry is on.
+    private func row(_ entry: Int?) -> Int? { contents.firstIndex { $0.id == entry } }
+
     var chapterTitle: String {
-        guard let c = currentEntry, let e = contents.first(where: { $0.id == c }) else { return record.title }
+        guard var i = row(currentEntry) else { return record.title }
         // A section's chapter names the place better than the section alone.
-        var i = contents.firstIndex(of: e)!
         while i > 0, contents[i].detected { i -= 1 }
         return contents[i].title
     }
@@ -445,21 +264,39 @@ final class ReaderModel {
     }
 
     func go(entry id: Int) {
-        practicing = false; digging = false; focus = nil
+        uncover()
         guard let e = contents.first(where: { $0.id == id }), e.id != currentEntry || e.spine != spine else { return }
         // The row clicked is the one selected, at once, as in Preview; the page catches up after.
         chosen = id
         currentEntry = id
+        rememberForBack()
+        show(e.spine, e.target, entry: e.id)
+    }
+
+    /// Practice, or what he saved, gives the page back.
+    private func uncover() {
+        practicing = false
+        digging = false
+        focus = nil
+    }
+
+    /// Keeps the page he is on for Back, just before a jump away from it.
+    private func rememberForBack() {
         back = Position(spine: spine, offset: pdf == nil ? offset : page)
         backLabel = pageLabel
         jumped = true
-        if let pdfView, let pdf, let p = pdf.page(at: e.spine) {
+    }
+
+    /// Puts a place in front: a PDF's page, a spot in the open file, or one in another file, once it has loaded.
+    /// `entry` is the contents entry that is the place, when one is.
+    private func show(_ s: Int, _ target: Target, entry: Int? = nil) {
+        if let pdfView, let p = pdf?.page(at: s) {
             pdfView.go(to: p)
-        } else if e.spine == spine {
-            call("goTo", js(e.target), e.id)
+        } else if s == spine {
+            call("goTo", js(target), entry)
         } else {
-            load(e.spine, e.target)
-            loadEntry = e.id
+            load(s, target)
+            loadEntry = entry
         }
     }
 
@@ -480,27 +317,19 @@ final class ReaderModel {
     /// Lets go of the slider at a stop: a jump, so Back returns to where he was.
     func go(stop i: Int) {
         guard stops.indices.contains(i), i != stopIndex else { return }
-        practicing = false; digging = false; focus = nil
-        back = Position(spine: spine, offset: offset)
-        backLabel = pageLabel
-        jumped = true
+        uncover()
+        rememberForBack()
         let s = stops[i]
-        if s.spine == spine { call("goTo", js(s.target)) } else { load(s.spine, s.target) }
+        show(s.spine, s.target)
     }
 
     func goBack() {
         guard let b = back else { return }
         // A jump like any other: over Practice or what he saved, it gives the page back, not moves it unseen.
-        practicing = false; digging = false; focus = nil
+        uncover()
         back = nil
         jumped = true
-        if let pdfView, let p = pdf?.page(at: b.spine) {
-            pdfView.go(to: p)
-        } else if b.spine == spine {
-            call("goTo", js(.offset(b.offset)))
-        } else {
-            load(b.spine, .offset(b.offset))
-        }
+        show(b.spine, .offset(b.offset))
     }
 
     func next() { if let pdf = pdfView as? PagedPDFView { pdf.turn(1) } else { call("next") } }
@@ -526,23 +355,18 @@ final class ReaderModel {
     /// A link inside the book: another file of the spine, maybe a spot in it.
     func follow(_ url: URL) {
         guard let epub else { return }
-        let path = String(url.path(percentEncoded: false).dropFirst())
+        let path = url.bookPath
         guard let s = epub.spine.firstIndex(of: path) else { return }
-        back = Position(spine: spine, offset: offset)
-        backLabel = pageLabel
-        jumped = true
-        let target = url.fragment.map(Target.id) ?? .start
-        if s == spine { call("goTo", js(target)) } else { load(s, target) }
+        rememberForBack()
+        show(s, url.fragment.map(Target.id) ?? .start)
     }
 
     /// \u201CGo to Note\u201D: the note in its own chapter, with Back to where the marker was.
     func goTo(_ note: Footnote) {
         guard let s = note.spine else { return }
         footnote = nil
-        back = Position(spine: spine, offset: offset)
-        backLabel = pageLabel
-        jumped = true
-        if s == spine { call("goTo", js(.id(note.id))) } else { load(s, .id(note.id)) }
+        rememberForBack()
+        show(s, .id(note.id))
     }
 
     // MARK: - Show Me
@@ -695,172 +519,30 @@ final class ReaderModel {
 
     func receive(_ m: [String: Any]) {
         switch m["type"] as? String {
-        case "ready":
-            // The last item says whether the entry is the book's own section, which ends the one before it for the
-            // page count at the page's foot, or one Disce found.
-            let anchors: [[Any]] = contents.filter { $0.spine == spine }.map { e in
-                switch e.target {
-                case .id(let v): [e.id, "id", v, !e.detected]
-                case .text(let v): [e.id, "text", v, !e.detected]
-                default: [e.id, "start", "", !e.detected]
-                }
-            }
-            var start: [String: Any] = ["settings": settingsJSON, "anchors": anchors, "highlights": marksJSON, "bookmarks": bookmarksJSON,
-                                        "showMe": showMeJSON, "target": js(loadTarget)]
-            if let loadEntry { start["entry"] = loadEntry }
-            if let lang = epub?.language { start["lang"] = lang }
-            call("start", start)
-            if let d = entering {
-                entering = nil
-                call("enter", d)
-            }
-            if fadingIn, let web {
-                fadingIn = false
-                DispatchQueue.main.async {
-                    NSAnimationContext.runAnimationGroup { c in
-                        c.duration = 0.18
-                        c.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
-                        web.animator().alphaValue = 1
-                    }
-                }
-            }
-            if let f = pendingFind { pendingFind = nil; call("find", f.0, f.1) }
-            if let s = pendingSpot { pendingSpot = nil; call("spot", s.0, s.1) }
-        case "place":
-            let newPage = m["page"] as? Int ?? 0
-            // The card and capsule belong to words on this page; a page turn closes them.
-            if newPage != page { openMark = nil; selection = nil; footnote = nil; figure = nil; figureOpen = false }
-            offset = m["offset"] as? Int ?? 0
-            pageEnd = m["end"] as? Int ?? offset
-            placeQuote = m["quote"] as? String
-            placePrefix = m["prefix"] as? String
-            page = newPage
-            pages = m["pages"] as? Int ?? 1
-            pageLabel = m["label"] as? String
-            sideBySide = m["cols"] as? Int ?? 1
-            lastPageLabel = m["last"] as? String
-            // A section running on to the end of this file ends there only if the book's next one opens the next
-            // file, or this is the last; otherwise it carries on into pages not laid out yet.
-            let nextFile = contents.lazy.filter { !$0.detected && $0.spine > self.spine }.map(\.spine).min()
-            let endsHere = m["inFile"] as? Bool == true || nextFile == spine + 1
-                || (nextFile == nil && spine == (epub?.spine.count ?? 0) - 1)
-            pagesLeftInSection = endsHere ? m["left"] as? Int : nil
-            let before = currentEntry
-            updateCurrentEntry(m["entry"] as? Int)
-            noteSectionEnd(from: before)
-            moved()
-            offerAgain()
-            if let e = endAt, e != Position(spine: spine, offset: offset) { endAt = nil }
-            library.setPosition(record.id, Position(spine: spine, offset: offset), progress: progress)
-            revealPending()
+        case "ready": pageReady()
+        case "place": placed(m)
         case "scrolled":
             // In the scroll layout the words slide out from under the capsule and card, so they close, as in a PDF.
             if selection != nil { selection = nil }
             if openMark != nil { openMark = nil }
-        case "edge":
-            let dir = m["dir"] as? Int ?? 1
-            guard let epub, epub.spine.indices.contains(spine + dir) else {
-                if dir > 0 { reachedEnd() }
-                call("settle")
-                return
-            }
-            let next = { [self] in if dir > 0 { load(spine + 1, .start) } else { load(spine - 1, .end) } }
-            // In the paged layouts the next chapter slides in as any page turn does.
-            if settings.layout != .scroll, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let web = web as? BookWeb {
-                entering = dir
-                web.handOff(background: NSColor(paper), then: next)
-            } else if settings.layout == .scroll, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let web {
-                // In Scroll the chapter gives way to the next as a reflow does: out quickly, in once it's laid out.
-                fadingIn = true
-                NSAnimationContext.runAnimationGroup { c in
-                    c.duration = 0.08
-                    web.animator().alphaValue = 0
-                } completionHandler: { [weak self] in
-                    next()
-                    // Should the chapter never say it's ready, the page doesn't stay blank.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                        if web.alphaValue < 1 { self?.fadingIn = false; web.alphaValue = 1 }
-                    }
-                }
-            } else { next() }
+        case "edge": turnPast(m["dir"] as? Int ?? 1)
         case "entered":
             (web as? BookWeb)?.slideAway(dir: m["dir"] as? Int ?? 1)
         case "context":
             let id = (m["id"] as? String).flatMap(UUID.init(uuidString:))
             guard let web, let menu = contextMenu(mark: id, at: id == nil ? selection?.rect : rect(m["rect"])) else { return }
-            let p = NSPoint(x: m["x"] as? Double ?? 0, y: m["y"] as? Double ?? 0)
-            DispatchQueue.main.async {
-                menu.popUp(positioning: nil, at: web.isFlipped ? p : NSPoint(x: p.x, y: web.bounds.height - p.y), in: web)
-            }
-        case "figureContext":
-            guard let web, let epub, let src = m["src"] as? String, let url = URL(string: src) else { return }
-            let path = String(url.path(percentEncoded: false).dropFirst())
-            let menu = figureMenu(figureWords(m, path), image: epub.data(path).flatMap(NSImage.init(data:)))
-            let p = NSPoint(x: m["x"] as? Double ?? 0, y: m["y"] as? Double ?? 0)
-            DispatchQueue.main.async {
-                menu.popUp(positioning: nil, at: web.isFlipped ? p : NSPoint(x: p.x, y: web.bounds.height - p.y), in: web)
-            }
-        case "select":
-            guard let text = m["text"] as? String, let start = m["start"] as? Int, let end = m["end"] as? Int else { return }
-            openMark = nil
-            moved()
-            selection = PageSelection(text: text, start: start, end: end, rect: rect(m["rect"]),
-                                      prefix: m["prefix"] as? String, suffix: m["suffix"] as? String, page: m["page"] as? String)
-        case "pages":
-            // Highlights saved without a printed page, given theirs by the page they are on.
-            guard let pairs = m["pages"] as? [[Any]] else { return }
-            var changed = false
-            for p in pairs {
-                guard let s = p.first as? String, let id = UUID(uuidString: s), let label = p.last as? String,
-                      let i = marks.firstIndex(where: { $0.id == id }), marks[i].page == nil else { continue }
-                marks[i].page = label
-                changed = true
-            }
-            if changed { saveMarks(redraw: false) }
+            popUp(menu, m, in: web)
+        case "figureContext": figureContext(m)
+        case "select": selected(m)
+        case "pages": fillPrintedPages(m)
         case "tapHighlight":
             guard let s = m["id"] as? String, let id = UUID(uuidString: s) else { return }
             selection = nil
             markRect = rect(m["rect"])
             openMark = MarkRef(id: id)
-        case "note":
-            guard let href = m["href"] as? String, let url = URL(string: href) else { return }
-            let path = String(url.path(percentEncoded: false).dropFirst())
-            guard let epub, let id = url.fragment,
-                  let note = epub.footnote(path, id, from: epub.spine[spine], marker: m["marker"] as? String ?? "") else { follow(url); return }
-            selection = nil
-            openMark = nil
-            footnoteRect = rect(m["rect"])
-            footnote = note
-        case "figure":
-            guard let epub, let src = m["src"] as? String, let url = URL(string: src),
-                  case let path = String(url.path(percentEncoded: false).dropFirst()),
-                  let data = epub.data(path), let image = NSImage(data: data) else { return }
-            selection = nil
-            openMark = nil
-            footnote = nil
-            figureOpen = false
-            figure = Figure(image: image, caption: m["caption"] as? String ?? "", from: rect(m["rect"]),
-                            words: figureWords(m, path))
-        case "anchors":
-            // The page found saved words at a new offset (or filled in their context for the first time).
-            let fixes = m["fixes"] as? [[String: Any]] ?? []
-            for f in fixes {
-                guard let s = f["id"] as? String, let id = UUID(uuidString: s), let start = f["start"] as? Int else { continue }
-                if let i = marks.firstIndex(where: { $0.id == id }) {
-                    marks[i].start = start
-                    marks[i].end = f["end"] as? Int ?? marks[i].end
-                    marks[i].prefix = f["prefix"] as? String
-                    marks[i].suffix = f["suffix"] as? String
-                } else if let i = bookmarks.firstIndex(where: { $0.id == id }) {
-                    bookmarks[i].offset = start
-                    bookmarks[i].quote = f["quote"] as? String
-                    bookmarks[i].prefix = f["prefix"] as? String
-                }
-            }
-            let missing = (m["lost"] as? [String] ?? []).compactMap(UUID.init)
-            if !missing.isEmpty { Reports.shared.note("highlight not found", "epub", page: spine, in: self) }
-            lost.formUnion(missing)
-            if !fixes.isEmpty { saveMarks(redraw: false); saveBookmarks() }
+        case "note": openNote(m)
+        case "figure": openFigure(m)
+        case "anchors": reanchor(m)
         case "showMe":
             if let id = m["id"] as? String { openShowMe(id) }
         case "error":
@@ -873,6 +555,181 @@ final class ReaderModel {
             if figure != nil { closeFigure() }
         default:
             break
+        }
+    }
+
+    /// The file is laid out enough to take its marks, its settings and the place to open at.
+    private func pageReady() {
+        // The last item says whether the entry is the book's own section, which ends the one before it for the
+        // page count at the page's foot, or one Disce found.
+        let anchors: [[Any]] = contents.filter { $0.spine == spine }.map { e in
+            switch e.target {
+            case .id(let v): [e.id, "id", v, !e.detected]
+            case .text(let v): [e.id, "text", v, !e.detected]
+            default: [e.id, "start", "", !e.detected]
+            }
+        }
+        var start: [String: Any] = ["settings": settingsJSON, "anchors": anchors, "highlights": marksJSON, "bookmarks": bookmarksJSON,
+                                    "showMe": showMeJSON, "target": js(loadTarget)]
+        if let loadEntry { start["entry"] = loadEntry }
+        if let lang = epub?.language { start["lang"] = lang }
+        call("start", start)
+        if let d = entering {
+            entering = nil
+            call("enter", d)
+        }
+        if fadingIn, let web {
+            fadingIn = false
+            DispatchQueue.main.async {
+                NSAnimationContext.runAnimationGroup { c in
+                    c.duration = 0.18
+                    c.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
+                    web.animator().alphaValue = 1
+                }
+            }
+        }
+        if let f = pendingFind { pendingFind = nil; call("find", f.0, f.1) }
+        if let s = pendingSpot { pendingSpot = nil; call("spot", s.0, s.1) }
+    }
+
+    /// The page in front changed, or was laid out again.
+    private func placed(_ m: [String: Any]) {
+        let newPage = m["page"] as? Int ?? 0
+        // The card and capsule belong to words on this page; a page turn closes them.
+        if newPage != page { openMark = nil; selection = nil; footnote = nil; figure = nil; figureOpen = false }
+        offset = m["offset"] as? Int ?? 0
+        pageEnd = m["end"] as? Int ?? offset
+        placeQuote = m["quote"] as? String
+        placePrefix = m["prefix"] as? String
+        page = newPage
+        pages = m["pages"] as? Int ?? 1
+        pageLabel = m["label"] as? String
+        sideBySide = m["cols"] as? Int ?? 1
+        lastPageLabel = m["last"] as? String
+        // A section running on to the end of this file ends there only if the book's next one opens the next
+        // file, or this is the last; otherwise it carries on into pages not laid out yet.
+        let nextFile = contents.lazy.filter { !$0.detected && $0.spine > self.spine }.map(\.spine).min()
+        let endsHere = m["inFile"] as? Bool == true || nextFile == spine + 1
+            || (nextFile == nil && spine == (epub?.spine.count ?? 0) - 1)
+        pagesLeftInSection = endsHere ? m["left"] as? Int : nil
+        let before = currentEntry
+        updateCurrentEntry(m["entry"] as? Int)
+        noteSectionEnd(from: before)
+        moved()
+        offerAgain()
+        if let e = endAt, e != Position(spine: spine, offset: offset) { endAt = nil }
+        library.setPosition(record.id, Position(spine: spine, offset: offset), progress: progress)
+        revealPending()
+    }
+
+    /// A turn past the first or last page of the file: on to the chapter that way.
+    private func turnPast(_ dir: Int) {
+        guard let epub, epub.spine.indices.contains(spine + dir) else {
+            if dir > 0 { reachedEnd() }
+            call("settle")
+            return
+        }
+        let next = { [self] in if dir > 0 { load(spine + 1, .start) } else { load(spine - 1, .end) } }
+        // In the paged layouts the next chapter slides in as any page turn does.
+        if settings.layout != .scroll, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let web = web as? BookWeb {
+            entering = dir
+            web.handOff(background: NSColor(paper), then: next)
+        } else if settings.layout == .scroll, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let web {
+            // In Scroll the chapter gives way to the next as a reflow does: out quickly, in once it's laid out.
+            fadingIn = true
+            NSAnimationContext.runAnimationGroup { c in
+                c.duration = 0.08
+                web.animator().alphaValue = 0
+            } completionHandler: { [weak self] in
+                next()
+                // Should the chapter never say it's ready, the page doesn't stay blank.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    if web.alphaValue < 1 { self?.fadingIn = false; web.alphaValue = 1 }
+                }
+            }
+        } else { next() }
+    }
+
+    /// A right click on a figure.
+    private func figureContext(_ m: [String: Any]) {
+        guard let web, let epub, let src = m["src"] as? String, let url = URL(string: src) else { return }
+        let path = url.bookPath
+        let menu = figureMenu(figureWords(m, path), image: epub.data(path).flatMap(NSImage.init(data:)))
+        popUp(menu, m, in: web)
+    }
+
+    private func selected(_ m: [String: Any]) {
+        guard let text = m["text"] as? String, let start = m["start"] as? Int, let end = m["end"] as? Int else { return }
+        openMark = nil
+        moved()
+        selection = PageSelection(text: text, start: start, end: end, rect: rect(m["rect"]),
+                                  prefix: m["prefix"] as? String, suffix: m["suffix"] as? String, page: m["page"] as? String)
+    }
+
+    /// Highlights saved without a printed page, given theirs by the page they are on.
+    private func fillPrintedPages(_ m: [String: Any]) {
+        guard let pairs = m["pages"] as? [[Any]] else { return }
+        var changed = false
+        for p in pairs {
+            guard let s = p.first as? String, let id = UUID(uuidString: s), let label = p.last as? String,
+                  let i = marks.firstIndex(where: { $0.id == id }), marks[i].page == nil else { continue }
+            marks[i].page = label
+            changed = true
+        }
+        if changed { saveMarks(redraw: false) }
+    }
+
+    /// A note's marker clicked: the note in a card, or its place when it isn't one.
+    private func openNote(_ m: [String: Any]) {
+        guard let href = m["href"] as? String, let url = URL(string: href) else { return }
+        let path = url.bookPath
+        guard let epub, let id = url.fragment,
+              let note = epub.footnote(path, id, from: epub.spine[spine], marker: m["marker"] as? String ?? "") else { follow(url); return }
+        selection = nil
+        openMark = nil
+        footnoteRect = rect(m["rect"])
+        footnote = note
+    }
+
+    private func openFigure(_ m: [String: Any]) {
+        guard let epub, let src = m["src"] as? String, let url = URL(string: src),
+              case let path = url.bookPath,
+              let data = epub.data(path), let image = NSImage(data: data) else { return }
+        selection = nil
+        openMark = nil
+        footnote = nil
+        figureOpen = false
+        figure = Figure(image: image, caption: m["caption"] as? String ?? "", from: rect(m["rect"]),
+                        words: figureWords(m, path))
+    }
+
+    /// The page found saved words at a new offset (or filled in their context for the first time).
+    private func reanchor(_ m: [String: Any]) {
+        let fixes = m["fixes"] as? [[String: Any]] ?? []
+        for f in fixes {
+            guard let s = f["id"] as? String, let id = UUID(uuidString: s), let start = f["start"] as? Int else { continue }
+            if let i = marks.firstIndex(where: { $0.id == id }) {
+                marks[i].start = start
+                marks[i].end = f["end"] as? Int ?? marks[i].end
+                marks[i].prefix = f["prefix"] as? String
+                marks[i].suffix = f["suffix"] as? String
+            } else if let i = bookmarks.firstIndex(where: { $0.id == id }) {
+                bookmarks[i].offset = start
+                bookmarks[i].quote = f["quote"] as? String
+                bookmarks[i].prefix = f["prefix"] as? String
+            }
+        }
+        let missing = (m["lost"] as? [String] ?? []).compactMap(UUID.init)
+        if !missing.isEmpty { Reports.shared.note("highlight not found", "epub", page: spine, in: self) }
+        lost.formUnion(missing)
+        if !fixes.isEmpty { saveMarks(redraw: false); saveBookmarks() }
+    }
+
+    /// Opens a menu where the page says the pointer is.
+    private func popUp(_ menu: NSMenu, _ m: [String: Any], in web: WKWebView) {
+        let p = NSPoint(x: m["x"] as? Double ?? 0, y: m["y"] as? Double ?? 0)
+        DispatchQueue.main.async {
+            menu.popUp(positioning: nil, at: web.isFlipped ? p : NSPoint(x: p.x, y: web.bounds.height - p.y), in: web)
         }
     }
 
@@ -900,7 +757,7 @@ final class ReaderModel {
     /// The files of the chapter being read and the next one: what is written ahead of his reading.
     private func aheadFiles() -> Range<Int>? {
         // Before the first contents entry (the cover), the first chapter is next.
-        let i = currentEntry.flatMap { id in contents.firstIndex { $0.id == id } }
+        let i = row(currentEntry)
         let here = i.flatMap(chapter(at:))
         let count = epub?.spine.count ?? pdf?.pageCount ?? 0
         let from = here.map { contents[$0.start].spine } ?? spine
@@ -947,8 +804,8 @@ final class ReaderModel {
     static func figureLevel(_ book: String) -> Int {
         let log = EventLog.shared
         let picks = log.events(book: book, kinds: [.figured]).compactMap { e -> Bool? in
-            let d = e.data.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
-            return d?["first"] as? Bool == true ? d?["right"] as? Bool : nil
+            let d = e.fields
+            return d["first"] as? Bool == true ? d["right"] as? Bool : nil
         }
         return FigureWriter.level(book: book, answers: log.answers(), picks: picks)
     }
@@ -997,11 +854,9 @@ final class ReaderModel {
     }
 
     private func ask(_ what: FigureWriter.Asked, _ chunks: @escaping @Sendable () -> [Chunk]) {
-        selection = nil
         openMark = nil
         if figureOpen { closeFigure() }
-        call("clearSelection")
-        pdfView?.clearSelection()
+        clearSelection()
         ShowMeStatus.shared.asked[record.id] = .drawing
         let request = FigureWriter.Request(book: record.id, level: figureLevel, reader: figureReader, asked: what, chunks: chunks)
         Task(priority: .userInitiated) { await FigureWriter.shared.prepare(request) }
@@ -1009,7 +864,7 @@ final class ReaderModel {
 
     /// The text of a contents entry and the entries under it, cut into sections.
     private func sections(of id: Int) -> (@Sendable () -> [Chunk])? {
-        guard let i = contents.firstIndex(where: { $0.id == id }) else { return nil }
+        guard let i = row(id) else { return nil }
         let e = contents[i], count = epub?.spine.count ?? pdf?.pageCount ?? 0
         let j = contents[(i + 1)...].firstIndex { $0.depth <= e.depth } ?? contents.count
         let next = j < contents.count ? contents[j] : nil
@@ -1068,15 +923,26 @@ final class ReaderModel {
         didSet { UserDefaults.standard.set(lastMeaning.rawValue, forKey: "lastMeaning") }
     }
 
+    private func clearSelection() {
+        selection = nil
+        call("clearSelection")
+        pdfView?.clearSelection()
+    }
+
+    /// Selected words as a highlight of them, not yet kept.
+    private func highlight(_ s: PageSelection, _ meaning: Meaning) -> Highlight {
+        let first = s.spine ?? spine
+        return Highlight(spine: first, start: s.start, end: s.end, endSpine: s.endSpine == first ? nil : s.endSpine,
+                         text: s.text, meaning: meaning, prefix: s.prefix, suffix: s.suffix, figure: s.figure,
+                         page: pdf == nil ? s.page ?? pageLabel : nil)
+    }
+
     func mark(_ meaning: Meaning, openNote: Bool = false, ask: Bool = false) {
         guard let s = selection else { return }
         if figureOpen { closeFigure() }
         // Ask marks its words a Question on its own; he didn't pick that colour, so the next highlight keeps his.
         if !ask { lastMeaning = meaning }
-        let first = s.spine ?? spine
-        var h = Highlight(spine: first, start: s.start, end: s.end, endSpine: s.endSpine == first ? nil : s.endSpine,
-                          text: s.text, meaning: meaning, prefix: s.prefix, suffix: s.suffix, figure: s.figure,
-                          page: pdf == nil ? s.page ?? pageLabel : nil)
+        var h = highlight(s, meaning)
         // Words that run into a highlight join it, as in Books: one highlight over both, in the meaning just
         // picked. It keeps the earliest one's identity, so its Ask conversation and practice stay with it, and
         // every note. Words wholly inside a highlight of another meaning, or around one, don't: each keeps its own.
@@ -1084,13 +950,12 @@ final class ReaderModel {
         if let keep = joined.first {
             let all = joined + [h]
             let from = all.min { ($0.spine, $0.start) < ($1.spine, $1.start) }!
-            let to = all.max { ($0.endSpine ?? $0.spine, $0.end) < ($1.endSpine ?? $1.spine, $1.end) }!
+            let to = all.max { ($0.lastSpine, $0.end) < ($1.lastSpine, $1.end) }!
             h.id = keep.id
             h.created = keep.created
             (h.spine, h.start, h.prefix, h.page) = (from.spine, from.start, from.prefix, from.page ?? h.page)
             (h.end, h.suffix) = (to.end, to.suffix)
-            let last = to.endSpine ?? to.spine
-            h.endSpine = last == h.spine ? nil : last
+            h.endSpine = to.lastSpine == h.spine ? nil : to.lastSpine
             h.note = joined.map(\.note).filter { !$0.isEmpty }.joined(separator: "\n")
             h.figure = s.figure ?? joined.lazy.compactMap(\.figure).first
             for o in joined.dropFirst() { talks[h.id, default: []] += talks.removeValue(forKey: o.id) ?? [] }
@@ -1113,10 +978,8 @@ final class ReaderModel {
             }
         } else { lay(h) }
         Sound.mark.play()
-        logEvent(.highlighted, at: Position(spine: h.spine, offset: h.start), ref: h.id, ["meaning": meaning.rawValue, "text": h.text])
-        selection = nil
-        call("clearSelection")
-        pdfView?.clearSelection()
+        logHighlighted(h)
+        clearSelection()
         // The highlight says what it told the tutor, for a moment, unless a card opens on it and says so itself.
         if !openNote && !ask { say(Said(text: meaning.name, meaning: meaning)) }
         if openNote || ask {
@@ -1131,7 +994,7 @@ final class ReaderModel {
     /// shares none, so it is only ever the same as itself.
     static func overlap(_ a: Highlight, _ b: Highlight) -> Bool {
         a.wordless || b.wordless ? a.spine == b.spine && a.figure == b.figure :
-        (a.spine, a.start) < (b.endSpine ?? b.spine, b.end) && (b.spine, b.start) < (a.endSpine ?? a.spine, a.end)
+        (a.spine, a.start) < (b.lastSpine, b.end) && (b.spine, b.start) < (a.lastSpine, a.end)
     }
     private func longest(_ all: [Highlight]) -> String { all.map(\.text).max { $0.count < $1.count } ?? "" }
 
@@ -1176,7 +1039,7 @@ final class ReaderModel {
             saveTalks()
             guard let t else { return }
             let config = await Gateway.shared.config
-            logEvent(.asked, at: Position(spine: h.spine, offset: h.start), ref: h.id,
+            logEvent(.asked, at: h.position, ref: h.id,
                      ["depth": t.depth.rawValue, "question": q, "answer": t.answer, "quotes": t.cites.map(\.quote),
                       "beyond": t.beyond, "show": t.show ?? "", "earlier": earlier.map(Gateway.place), "ahead": t.ahead?.chapter ?? "",
                       "model": config.quick, "retention": config.retention])
@@ -1244,7 +1107,7 @@ final class ReaderModel {
         marks[i].meaning = meaning
         saveMarks()
         Sound.latch.play()
-        logEvent(.recolored, at: Position(spine: marks[i].spine, offset: marks[i].start), ref: id, ["meaning": meaning.rawValue])
+        logEvent(.recolored, at: marks[i].position, ref: id, ["meaning": meaning.rawValue])
     }
 
     func setNote(_ id: UUID, _ note: String) {
@@ -1292,7 +1155,7 @@ final class ReaderModel {
 
     func remove(_ id: UUID) {
         removed = mark(id)
-        if let h = removed { logEvent(.unhighlighted, at: Position(spine: h.spine, offset: h.start), ref: id) }
+        if let h = removed { logEvent(.unhighlighted, at: h.position, ref: id) }
         marks.removeAll { $0.id == id }
         openMark = nil
         saveMarks()
@@ -1322,15 +1185,13 @@ final class ReaderModel {
         guard !marks.contains(where: { $0.id == h.id }) else { return }
         marks.append(h)
         saveMarks()
-        logEvent(.highlighted, at: Position(spine: h.spine, offset: h.start), ref: h.id, ["meaning": h.meaning.rawValue, "text": h.text])
+        logHighlighted(h)
     }
 
     /// Goes to a highlight's words and opens its card there.
     func go(mark h: Highlight) {
-        practicing = false; digging = false; focus = nil
-        back = Position(spine: spine, offset: offset)
-        backLabel = pageLabel
-        jumped = true
+        uncover()
+        rememberForBack()
         if let pdfView {
             if h.wordless {
                 guard let page = pdf?.page(at: h.spine), let area = Self.pdfArea(h) else { return }
@@ -1373,7 +1234,7 @@ final class ReaderModel {
                          quote: pdf == nil ? placeQuote : nil, prefix: pdf == nil ? placePrefix : nil)
         bookmarks.append(b)
         Sound.pin.play()
-        logEvent(.bookmarked, at: Position(spine: b.spine, offset: b.offset), ref: b.id)
+        logEvent(.bookmarked, at: b.position, ref: b.id)
         bookmarks.sort { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
         saveBookmarks()
     }
@@ -1381,7 +1242,7 @@ final class ReaderModel {
     /// Removes a bookmark, with ⌘Z to put it back: one on a page far from here is otherwise lost to a slip.
     func removeBookmark(_ id: UUID) {
         guard let b = bookmarks.first(where: { $0.id == id }) else { return }
-        logEvent(.unbookmarked, at: Position(spine: b.spine, offset: b.offset), ref: id)
+        logEvent(.unbookmarked, at: b.position, ref: id)
         bookmarks.removeAll { $0.id == id }
         saveBookmarks()
         offerUndo("Remove Bookmark") { m in
@@ -1389,40 +1250,29 @@ final class ReaderModel {
             m.bookmarks.append(b)
             m.bookmarks.sort { ($0.spine, $0.offset) < ($1.spine, $1.offset) }
             m.saveBookmarks()
-            m.logEvent(.bookmarked, at: Position(spine: b.spine, offset: b.offset), ref: b.id)
+            m.logEvent(.bookmarked, at: b.position, ref: b.id)
         }
     }
 
     func go(bookmark b: Bookmark) {
-        practicing = false; digging = false; focus = nil; openMark = nil
-        back = Position(spine: spine, offset: pdf == nil ? offset : page)
-        backLabel = pageLabel
-        jumped = true
-        if let pdfView, let p = pdf?.page(at: b.spine) {
-            pdfView.go(to: p)
-        } else if b.spine == spine {
-            call("goTo", js(.anchor(b.id.uuidString, b.offset)))
-        } else {
-            load(b.spine, .anchor(b.id.uuidString, b.offset))
-        }
+        uncover()
+        openMark = nil
+        rememberForBack()
+        show(b.spine, .anchor(b.id.uuidString, b.offset))
     }
 
     /// Goes to a place from outside the book, such as a practice card's \u{201C}Open in Book\u{201D}. With `spot` (the
     /// card's words, from its citation), those words light up there for a moment.
     func go(place p: Position, spot: String? = nil) {
-        back = Position(spine: spine, offset: pdf == nil ? offset : page)
-        backLabel = pageLabel
-        jumped = true
+        rememberForBack()
         if let pdfView, let pg = pdf?.page(at: p.spine) {
             guard let spot, let sel = Self.selection(spot, near: p.offset, on: pg) else { pdfView.go(to: pg); return }
             pdfView.go(to: sel)
             spotlight(sel, in: pdfView)
         } else if let spot {
             if p.spine == spine { call("spot", p.offset, spot) } else { load(p.spine, .offset(p.offset)); pendingSpot = (p.offset, spot) }
-        } else if p.spine == spine {
-            call("goTo", js(.offset(p.offset)))
         } else {
-            load(p.spine, .offset(p.offset))
+            show(p.spine, .offset(p.offset))
         }
     }
 
@@ -1493,9 +1343,7 @@ final class ReaderModel {
         guard !searchJumped else { return }
         searchJumped = true
         logEvent(.searched, ["query": query.trimmingCharacters(in: .whitespaces)])
-        back = Position(spine: spine, offset: pdf == nil ? offset : page)
-        backLabel = pageLabel
-        jumped = true
+        rememberForBack()
     }
 
     /// A card's words on a PDF page: found word for word near the card's offset, or, when the PDF breaks a word
@@ -1527,7 +1375,7 @@ final class ReaderModel {
     }
 
     func go(hit h: SearchHit) {
-        practicing = false; digging = false; focus = nil
+        uncover()
         markSearchStart()
         jumped = true
         currentHit = h.id
@@ -1557,16 +1405,10 @@ final class ReaderModel {
     }
 
     func go(jump j: PageJump) {
-        practicing = false; digging = false; focus = nil
+        uncover()
         markSearchStart()
         jumped = true
-        if let pdfView, let p = pdf?.page(at: j.spine) {
-            pdfView.go(to: p)
-        } else if j.spine == spine {
-            call("goTo", js(j.target))
-        } else {
-            load(j.spine, j.target)
-        }
+        show(j.spine, j.target)
     }
 
     // MARK: - Reading time and the event log
@@ -1586,7 +1428,7 @@ final class ReaderModel {
         // A jump ends the spell of reading where he was: the pages between here and there weren't read, and
         // practice asks only about what was. The next page report starts a new spell at the place jumped to.
         didSet {
-            if jumped, !oldValue, windowActive, !closed, let s = clock.stop(.now) { logSpell(s) }
+            if jumped, !oldValue, windowActive, !closed { endSpell() }
             // What comes after a jump is a new stretch: the pages skipped weren't read.
             if jumped, !oldValue { stretchFrom = nil; stretchSeconds = 0 }
         }
@@ -1596,6 +1438,10 @@ final class ReaderModel {
 
     private func logEvent(_ kind: EventLog.Kind, at p: Position? = nil, ref: UUID? = nil, _ data: [String: Any] = [:]) {
         log.add(kind, book: record.id, at: p ?? here, ref: ref?.uuidString, data: data)
+    }
+
+    private func logHighlighted(_ h: Highlight) {
+        logEvent(.highlighted, at: h.position, ref: h.id, ["meaning": h.meaning.rawValue, "text": h.text])
     }
 
     /// The page moved, or he touched the Mac at `t`: the reading clock ticks, and a spell that ended while the
@@ -1620,6 +1466,11 @@ final class ReaderModel {
         guard windowActive, !closed, let s = clock.stop(.now) else { return }
         logSpell(s)
         moved()
+    }
+
+    /// Stops the clock, and logs what he had read by then.
+    private func endSpell() {
+        if let s = clock.stop(.now) { logSpell(s) }
     }
 
     private func logSpell(_ s: ReadingClock.Spell) {
@@ -1663,7 +1514,7 @@ final class ReaderModel {
         } else {
             presence?.invalidate()
             presence = nil
-            if let s = clock.stop(.now) { logSpell(s) }
+            endSpell()
             windowActive = false
         }
     }
@@ -1683,13 +1534,13 @@ final class ReaderModel {
     /// Reading on from one contents entry into the very next one finishes the first.
     private func noteSectionEnd(from before: Int?) {
         defer { jumped = false }
-        if !jumped, !holes.isEmpty, let i = contents.firstIndex(where: { $0.id == before }),
-           let j = contents.firstIndex(where: { $0.id == currentEntry }), let done = RabbitHole.finished(i, j, depths: contents.map(\.depth)) {
+        if !jumped, !holes.isEmpty, let i = row(before),
+           let j = row(currentEntry), let done = RabbitHole.finished(i, j, depths: contents.map(\.depth)) {
             holesTitle = contents[done].title
             holesDue = true
         }
         guard !jumped, let before, let now = currentEntry, now != before,
-              let i = contents.firstIndex(where: { $0.id == before }), i + 1 < contents.count, contents[i + 1].id == now else { return }
+              let i = row(before), i + 1 < contents.count, contents[i + 1].id == now else { return }
         logEvent(.finishedSection, ["entry": before, "title": contents[i].title])
         // What was just read goes in the log now, so the checks below judge it with the rest.
         settle()
@@ -1763,7 +1614,7 @@ final class ReaderModel {
     func acceptCheck() {
         guard let s = invite else { return }
         // The spell so far goes in the log first, so practice counts the stretch as read.
-        if let spell = clock.stop(.now) { logSpell(spell) }
+        endSpell()
         lastCheck = .now
         stretchFrom = nil
         stretchSeconds = 0
@@ -1790,12 +1641,8 @@ final class ReaderModel {
     var offersHoles: Bool { holesDue && !holes.isEmpty && !covered && invite == nil }
 
     func saveForLater(_ s: PageSelection) {
-        let first = s.spine ?? spine
-        saveForLater(Highlight(spine: first, start: s.start, end: s.end, endSpine: s.endSpine == first ? nil : s.endSpine, text: s.text,
-                               meaning: .key, prefix: s.prefix, suffix: s.suffix, figure: s.figure, page: pdf == nil ? s.page ?? pageLabel : nil))
-        selection = nil
-        call("clearSelection")
-        pdfView?.clearSelection()
+        saveForLater(highlight(s, .key))
+        clearSelection()
     }
 
     /// Saves the words and nothing more: no card opens, no mark stays on the page to pull him back, and nothing is
@@ -1811,7 +1658,7 @@ final class ReaderModel {
     func openHoles() {
         guard !covered, !holes.isEmpty else { return }
         if holesTitle.isEmpty || endAt != nil { holesTitle = record.title }
-        if let s = clock.stop(.now) { logSpell(s) }
+        endSpell()
         selection = nil
         openMark = nil
         showing = nil
@@ -1867,7 +1714,7 @@ final class ReaderModel {
         } else {
             marks.append(h)
             saveMarks()
-            logEvent(.highlighted, at: Position(spine: h.spine, offset: h.start), ref: h.id, ["meaning": h.meaning.rawValue, "text": h.text])
+            logHighlighted(h)
             setNote(h.id, found)
         }
         forget(id)
@@ -1909,13 +1756,10 @@ final class ReaderModel {
         let concepts = ConceptWriter.concepts(ConceptWriter.shared.folder, book: record.id)
         let read = Reading(log.reads(book: record.id), pdf: pdf != nil)
         let events = log.events(book: record.id, kinds: [.recalled, .finishedSection])
-        func entry(_ e: EventLog.Event) -> Int? {
-            guard let d = e.data?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
-            return o["entry"] as? Int
-        }
+        func entry(_ e: EventLog.Event) -> Int? { e.fields["entry"] as? Int }
         let checked = Set(events.filter { $0.kind == EventLog.Kind.recalled.rawValue }.compactMap(entry))
         for e in events.reversed() where e.kind == EventLog.Kind.finishedSection.rawValue {
-            guard let id = entry(e), let i = contents.firstIndex(where: { $0.id == id }), let r = chapter(at: i), r.end == i + 1,
+            guard let id = entry(e), let i = row(id), let r = chapter(at: i), r.end == i + 1,
                   !checked.contains(contents[r.start].id) else { continue }
             let ideas = ideas(r), inside = inside(r)
             // What practice asks about in the chapter: its concepts, its Key Ideas, and the boxes no concept states.
@@ -1942,12 +1786,12 @@ final class ReaderModel {
 
     /// The chapter he is in, else the section.
     var chapterEntry: Int? {
-        guard let i = currentEntry.flatMap({ id in contents.firstIndex { $0.id == id } }) else { return nil }
+        guard let i = row(currentEntry) else { return nil }
         return contents[chapter(at: i)?.start ?? i].id
     }
 
     func drill(for id: Int) -> Practice.Drill? {
-        guard let i = contents.firstIndex(where: { $0.id == id }), let sections = sections(of: id) else { return nil }
+        guard let i = row(id), let sections = sections(of: id) else { return nil }
         let j = contents[(i + 1)...].firstIndex { $0.depth <= contents[i].depth }
         let last = j.map { max(contents[i].spine, contents[$0].spine) } ?? Int.max
         // What he asked, said and noted there: questions put to him now go for what he was unsure of.
@@ -1967,7 +1811,7 @@ final class ReaderModel {
         guard !covered else { return }
         self.drill = drill
         // The reading so far goes in the log; the clock waits until the page is back.
-        if let s = clock.stop(.now) { logSpell(s) }
+        endSpell()
         invite = nil
         Practice.pending = nil
         selection = nil
@@ -2015,7 +1859,7 @@ final class ReaderModel {
     @ObservationIgnored private var pdfMarks: [UUID: [PDFAnnotation]] = [:]
 
     func pdfSelection(_ h: Highlight) -> PDFSelection? {
-        guard let pdf, let a = pdf.page(at: h.spine), let b = pdf.page(at: h.endSpine ?? h.spine), h.end > h.start || a != b else { return nil }
+        guard let pdf, let a = pdf.page(at: h.spine), let b = pdf.page(at: h.lastSpine), h.end > h.start || a != b else { return nil }
         return pdf.selection(from: a, atCharacterIndex: h.start, to: b, atCharacterIndex: max(h.end - 1, 0))
     }
 
@@ -2023,8 +1867,7 @@ final class ReaderModel {
     func pdfRect(_ sel: PDFSelection) -> CGRect {
         guard let v = pdfView else { return .zero }
         let r = sel.pages.map { v.convert(sel.bounds(for: $0), from: $0) }.reduce(CGRect.null) { $0.union($1) }
-        guard !r.isNull else { return .zero }
-        return v.isFlipped ? r : CGRect(x: r.minX, y: v.bounds.height - r.maxY, width: r.width, height: r.height)
+        return r.isNull ? .zero : v.fromTop(r)
     }
 
     /// One drawn line of a highlight, in the page layer's coordinates.
@@ -2036,8 +1879,7 @@ final class ReaderModel {
     /// A box on a page, in the page layer's coordinates.
     func pdfRect(_ r: CGRect, on page: PDFPage) -> CGRect {
         guard let v = pdfView else { return .zero }
-        let r = v.convert(r, from: page)
-        return v.isFlipped ? r : CGRect(x: r.minX, y: v.bounds.height - r.maxY, width: r.width, height: r.height)
+        return v.fromTop(v.convert(r, from: page))
     }
 
     /// The figure under a point on a PDF page (`PDFFigures`), with its caption, drawn as the page shows them: a
@@ -2107,11 +1949,7 @@ final class ReaderModel {
         let wanted = max(fill, from.width / area.width * 2) * (v.window?.backingScaleFactor ?? 2)
         let scale = min(wanted, (40_000_000 / (area.width * area.height)).squareRoot())
         let w = Int((area.width * scale).rounded(.up)), h = Int((area.height * scale).rounded(.up))
-        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        ctx.setFillColor(.white)
-        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        guard let ctx = CGContext.white(width: w, height: h) else { return nil }
         // The area fills the picture to its last pixel, or a sliver of the white beneath shows along two edges.
         ctx.scaleBy(x: CGFloat(w) / area.width, y: CGFloat(h) / area.height)
         // A page draws itself from its visible area's corner, which needn't be the PDF's own (some books' front
@@ -2196,7 +2034,7 @@ final class ReaderModel {
             var f = h
             // One over a page break saved before its page number was left out still has the number in its words.
             if all == words, h.endSpine != nil, case let text = pdfText(sel), bareText(text) != words { f.text = text }
-            guard h.prefix == nil, let a = pdf.page(at: h.spine)?.string, let b = pdf.page(at: h.endSpine ?? h.spine)?.string else { return f }
+            guard h.prefix == nil, let a = pdf.page(at: h.spine)?.string, let b = pdf.page(at: h.lastSpine)?.string else { return f }
             f.prefix = a.around(h.start).before
             f.suffix = b.around(h.end).after
             return f
@@ -2412,11 +2250,7 @@ final class ReaderModel {
         guard let image, let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
         let k = min(1, 1568 / Double(max(cg.width, cg.height)))
         let w = max(1, Int(Double(cg.width) * k)), h = max(1, Int(Double(cg.height) * k))
-        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        ctx.setFillColor(.white)
-        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        guard let ctx = CGContext.white(width: w, height: h) else { return nil }
         ctx.interpolationQuality = .high
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
         return ctx.makeImage().flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
@@ -2493,31 +2327,19 @@ final class ReaderModel {
 
     // MARK: - Plumbing
 
-    private var marksURL: URL {
-        let dir = library.root.appending(path: "Marks")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appending(path: "\(record.id).json")
-    }
-
-    private var bookmarksURL: URL { marksURL.deletingPathExtension().appendingPathExtension("bookmarks.json") }
-    private var talksURL: URL { marksURL.deletingPathExtension().appendingPathExtension("talks.json") }
-
-    private var holesURL: URL { marksURL.deletingPathExtension().appendingPathExtension("holes.json") }
     /// A guess still waiting for its answer is saved once the answer comes.
     private func saveHoles() {
         let done = holes.map { h in var h = h; h.turns.removeAll { $0.answer.isEmpty && !$0.failed }; return h }
-        if let data = try? JSONEncoder().encode(done) { try? data.write(to: holesURL, options: .atomic) }
+        kept.save(done, .holes)
     }
 
     /// Every finished exchange; a question still waiting for its answer is saved once the answer comes.
     private func saveTalks() {
         let done = talks.mapValues { $0.filter { !$0.answer.isEmpty || $0.failed } }.filter { !$0.value.isEmpty }
-        if let data = try? JSONEncoder().encode(done) { try? data.write(to: talksURL, options: .atomic) }
+        kept.save(done, .talks)
     }
 
-    private func saveBookmarks() {
-        if let data = try? JSONEncoder().encode(bookmarks) { try? data.write(to: bookmarksURL, options: .atomic) }
-    }
+    private func saveBookmarks() { kept.save(bookmarks, .bookmarks) }
 
     /// The highlights kept inside another, which the sidebar lists under it.
     private(set) var nested: Set<UUID> = []
@@ -2526,7 +2348,7 @@ final class ReaderModel {
     private func saveMarks(redraw: Bool = true) {
         marks.sort(by: Highlight.inBook)
         nest()
-        if let data = try? JSONEncoder().encode(marks) { try? data.write(to: marksURL, options: .atomic) }
+        kept.save(marks, .highlights)
         if redraw { call("highlights", marksJSON); drawPDFMarks() }
     }
 
@@ -2616,395 +2438,21 @@ final class ReaderModel {
     }
 }
 
-/// Serves the book's files to the web view at book://local/<path>, straight from the EPUB in memory.
-final class BookSchemeHandler: NSObject, WKURLSchemeHandler {
-    let book: EPUBBook
-    init(book: EPUBBook) { self.book = book }
-
-    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
-        guard let url = task.request.url else { return }
-        let path = String(url.path(percentEncoded: false).dropFirst())
-        guard let data = book.data(path) else { task.didFailWithError(URLError(.fileDoesNotExist)); return }
-        let types = ["xhtml": "application/xhtml+xml", "html": "text/html", "htm": "text/html", "css": "text/css",
-                     "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif", "svg": "image/svg+xml",
-                     "otf": "font/otf", "ttf": "font/ttf", "woff": "font/woff", "woff2": "font/woff2", "js": "text/javascript"]
-        let ext = (path as NSString).pathExtension.lowercased()
-        task.didReceive(URLResponse(url: url, mimeType: types[ext] ?? "application/octet-stream",
-                                    expectedContentLength: data.count, textEncodingName: "utf-8"))
-        task.didReceive(data)
-        task.didFinish()
-    }
-
-    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
-}
-
-// MARK: - Anchoring saved words
-
-/// A PDF passage as one run of prose: printed line breaks become spaces, and a word hyphenated at a line end is
-/// joined again.
-nonisolated func pdfProse(_ raw: String) -> String {
-    raw.replacing(/(\p{L})-\s*\n\s*(\p{Ll})/, with: { "\($0.1)\($0.2)" })
-        .replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespaces)
-}
-
-/// A PDF selection's words as the book means them: code line for line, each line indented as far as it sits on the
-/// page (a PDF rarely keeps the spaces that indent a line, and Python's meaning is in them); anything else as prose.
-/// Code is told by its typewriter face, from the page itself: every word is as wide per letter as every other,
-/// where prose's “ill” and “mom” differ by a third or more. PDFKit's own font names can't say, since it reports
-/// most books' text as Helvetica.
-nonisolated func pdfText(_ sel: PDFSelection) -> String {
-    let kept = pdfLines(sel)
-    let prose = pdfProse(kept.count == sel.selectionsByLine().count ? sel.string ?? "" : kept.compactMap(\.string).joined(separator: "\n"))
-    var lines: [(x: CGFloat, text: String, lead: Int, widths: [CGFloat])] = []
-    for line in kept {
-        guard let page = line.pages.first else { continue }
-        let raw = (line.string ?? "").trimmingCharacters(in: .newlines)
-        let text = raw.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { continue }
-        lines.append((line.bounds(for: page).minX, text, raw.prefix { $0 == " " }.count, letterWidths(line, on: page)))
-    }
-    let even = lines.filter { l in
-        guard let lo = l.widths.min(), let hi = l.widths.max(), hi > 0 else { return false }
-        return (hi - lo) / hi < 0.05
-    }
-    let code = even.flatMap(\.widths).count, all = lines.flatMap(\.widths).count
-    guard lines.count > 1, code >= 3, Double(code) >= Double(all) * 0.6, let left = lines.map(\.x).min() else { return prose }
-    let pitch = even.flatMap(\.widths).sorted()[code / 2]
-    return lines.map { l in
-        let measured = Int(((l.x - left) / pitch).rounded())
-        return String(repeating: " ", count: measured > 0 ? measured : l.lead) + l.text
-    }.joined(separator: "\n")
-}
-
-/// A PDF selection's lines, less the page number printed where its words run on over a page's end: going on to the
-/// next page takes the rest of the page, its number at the foot or head included, and that number was highlighted
-/// and quoted along with the words.
-nonisolated func pdfLines(_ sel: PDFSelection) -> [PDFSelection] {
-    let lines = sel.selectionsByLine()
-    guard let first = sel.pages.first, let last = sel.pages.last, first != last else { return lines }
-    return lines.indices.filter { i in
-        guard let page = lines[i].pages.first,
-              case let t = (lines[i].string ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
-              t.count <= 4, t.allSatisfy(\.isNumber) || t == page.label else { return true }
-        let opens = page != first && (i == 0 || lines[i - 1].pages.first != page)
-        let closes = page != last && (i == lines.count - 1 || lines[i + 1].pages.first != page)
-        return !opens && !closes
-    }.map { lines[$0] }
-}
-
-/// The bands a PDF highlight's lines are drawn as, from PDFKit's boxes for them in reading order, each with its page.
-/// PDFKit makes a line's box taller than the lines are apart, so one line's band reached into the next, doubling
-/// the colour where they met, and the first line's reached up over the words above, which weren't highlighted. Lines
-/// one above the other on a page now meet halfway, and the first and last give up as much at their outer edge.
-nonisolated func pdfBands<Page: Equatable>(_ lines: [(page: Page, box: CGRect)]) -> [CGRect] {
-    var boxes = lines.map(\.box)
-    // How much each line gave up to the line above it and to the one below (PDF space: y grows up the page).
-    var top = [CGFloat](repeating: 0, count: boxes.count), bottom = top
-    for i in boxes.indices.dropFirst() where lines[i].page == lines[i - 1].page {
-        let a = boxes[i - 1], b = boxes[i]
-        let over = b.maxY - a.minY
-        guard over > 0, b.midY < a.midY, a.minX < b.maxX, b.minX < a.maxX else { continue }
-        bottom[i - 1] = over / 2
-        top[i] = over / 2
-    }
-    for i in boxes.indices {
-        // A line with no neighbour on one side gives up there what it gave up on the other.
-        let t = top[i] > 0 || bottom[i] == 0 ? top[i] : bottom[i]
-        let b = bottom[i] > 0 || top[i] == 0 ? bottom[i] : top[i]
-        boxes[i] = CGRect(x: boxes[i].minX, y: boxes[i].minY + b, width: boxes[i].width, height: max(1, boxes[i].height - t - b))
-    }
-    return boxes
-}
-
-/// The words selected in a PDF grown or shrunk from their far end by an arrow key (123 to 126), a word or a line at a
-/// time and on over the page's end, or nil when the key can't move it: at the book's last line, say. `x` is where up
-/// and down keep to across the page, so lines too short to reach it don't pull the ones after them in; pass back the
-/// one returned while the keys stay up and down.
-nonisolated func pdfGrown(_ sel: PDFSelection, by key: UInt16, x: CGFloat? = nil) -> (words: PDFSelection, x: CGFloat?)? {
-    guard let first = sel.pages.first, var page = sel.pages.last, let pdf = page.document,
-          sel.numberOfTextRanges(on: first) > 0, case let n = sel.numberOfTextRanges(on: page), n > 0,
-          var text = page.string as NSString?, text.length > 0 else { return nil }
-    let start = sel.range(at: 0, on: first).location
-    // PDFKit's ranges and its page's text don't always agree on length; past the text, nothing can be looked at.
-    var end = min(text.length, NSMaxRange(sel.range(at: n - 1, on: page)))
-    guard start != NSNotFound, end > 0 else { return nil }
-    func space(_ i: Int) -> Bool { UnicodeScalar(text.character(at: i)).map(CharacterSet.whitespacesAndNewlines.contains) == true }
-    // At a line's end PDFKit counts the line break in, and ⇧← would only take that off, for whole words to put back.
-    while end > 1, space(end - 1) { end -= 1 }
-    let step = key == 124 || key == 125 ? 1 : -1
-    /// On to the next page that way with words on it, no further back than the first selected.
-    func turn() -> Bool {
-        var i = pdf.index(for: page) + step
-        while i >= pdf.index(for: first), i < pdf.pageCount {
-            if let p = pdf.page(at: i), let s = p.string, s.contains(where: { !$0.isWhitespace }) {
-                page = p
-                text = s as NSString
-                return true
-            }
-            i += step
-        }
-        return false
-    }
-    var keep: CGFloat?
-    switch key {
-    case 124:
-        // On to the end of the next word: a step of one character lands on a space, which whole words drop again.
-        while end < text.length, space(end) { end += 1 }
-        if end == text.length {
-            guard turn() else { return nil }
-            end = 0
-            while space(end) { end += 1 }
-        }
-        while end < text.length, !space(end) { end += 1 }
-    case 123:
-        // Back past the last word to the end of the one before it, never past the first.
-        var i = end - 1
-        while i > 0, !space(i) { i -= 1 }
-        while i > 0, space(i - 1) { i -= 1 }
-        if first == page {
-            guard i > start else { return nil }
-        } else if i == 0 {
-            guard turn() else { return nil }
-            i = text.length
-            while space(i - 1) { i -= 1 }
-        }
-        end = i
-    case 125, 126:
-        // The nearest letter on the line below or above, which is its last when the line is short.
-        let at = x ?? pdfBox(NSRange(location: end - 1, length: 1), on: page).midX
-        keep = at
-        var line = pdfLine(on: page, past: end - 1, by: step)
-        if line.isEmpty, turn() { line = pdfLine(on: page, past: nil, by: step) }
-        func away(_ b: CGRect) -> CGFloat { max(b.minX - at, at - b.maxX, 0) }
-        let i = line.min { away($0.box) < away($1.box) }?.index
-        // Up from the line it starts on leaves the first word.
-        guard let to = i ?? (key == 126 && first == page ? start : nil) else { return nil }
-        end = (first == page ? max(start, to) : to) + 1
-    default: return nil
-    }
-    return pdf.selection(from: first, atCharacterIndex: start, to: page, atCharacterIndex: end - 1).map { ($0, keep) }
-}
-
-/// Where letters of a page's text are printed. PDFKit's own `characterBounds` leaves the line breaks out of its count,
-/// so it answers for a letter further on with every line down the page.
-nonisolated func pdfBox(_ r: NSRange, on page: PDFPage) -> CGRect {
-    page.selection(for: r)?.bounds(for: page) ?? .null
-}
-
-/// The letters of the line below (`step` 1) or above (-1) the one a letter is on, or of the page's first or last line
-/// for none. Read in the text's order, so a column's foot leads to the next column's head. Text PDFKit breaks where
-/// a gap falls, as between a table's cells, is one line when it stands level.
-private nonisolated func pdfLine(on page: PDFPage, past letter: Int?, by step: Int) -> [(index: Int, box: CGRect)] {
-    guard let text = page.string as NSString? else { return [] }
-    func level(_ a: CGRect, _ b: CGRect) -> Bool { abs(a.midY - b.midY) < max(a.height, b.height) / 2 }
-    func blank(_ r: NSRange) -> Bool { text.substring(with: r).allSatisfy(\.isWhitespace) }
-    var at = step > 0 ? 0 : text.length - 1, from = CGRect.null
-    if let letter {
-        let r = text.lineRange(for: NSRange(location: letter, length: 0))
-        from = pdfBox(r, on: page)
-        at = step > 0 ? NSMaxRange(r) : r.location - 1
-    }
-    var line: [NSRange] = [], box = CGRect.null
-    while at >= 0, at < text.length {
-        let r = text.lineRange(for: NSRange(location: at, length: 0))
-        at = step > 0 ? NSMaxRange(r) : r.location - 1
-        if blank(r) { continue }
-        let b = pdfBox(r, on: page)
-        if !from.isNull, level(b, from) { continue }
-        if !line.isEmpty, !level(b, box) { break }
-        line.append(r)
-        box = box.union(b)
-    }
-    return line.flatMap { $0.location..<NSMaxRange($0) }.map { NSRange(location: $0, length: 1) }.filter { !blank($0) }
-        .map { ($0.location, pdfBox($0, on: page)) }
-}
-
-/// The code listing a point on a PDF page falls in: the line there, when it is set in a typewriter face, and the
-/// lines above and below it at the same letter width, across at most one blank line. A line with no word of two
-/// letters, such as a closing brace, joins the listing round it. Nil anywhere else, and for a lone line of one word,
-/// which a heading in an even face could be.
-nonisolated func codeListing(on page: PDFPage, at point: CGPoint) -> PDFSelection? {
-    guard let all = page.selection(for: page.bounds(for: .cropBox)) else { return nil }
-    let lines = all.selectionsByLine().filter { !($0.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    let boxes = lines.map { $0.bounds(for: page) }
-    guard let i = boxes.firstIndex(where: { $0.minY - 2 <= point.y && point.y <= $0.maxY + 2 && point.x >= $0.minX - 24 }) else { return nil }
-    let widths = lines.map { letterWidths($0, on: page) }
-    func pitch(_ w: [CGFloat]) -> CGFloat? {
-        guard let lo = w.min(), let hi = w.max(), hi > 0, (hi - lo) / hi < 0.05 else { return nil }
-        return w.sorted()[w.count / 2]
-    }
-    guard let p = pitch(widths[i]) else { return nil }
-    func joins(_ k: Int, _ near: Int) -> Bool {
-        guard lines.indices.contains(k),
-              abs(boxes[k].midY - boxes[near].midY) <= max(boxes[k].height, boxes[near].height) * 3 else { return false }
-        if widths[k].isEmpty { return true }
-        guard let q = pitch(widths[k]) else { return false }
-        return abs(q - p) / p < 0.05
-    }
-    var lo = i, hi = i
-    while joins(lo - 1, lo) { lo -= 1 }
-    while joins(hi + 1, hi) { hi += 1 }
-    guard widths[lo...hi].joined().count >= 2 else { return nil }
-    guard let sel = lines[lo].copy() as? PDFSelection else { return nil }
-    for k in lo...hi where k > lo { sel.add(lines[k]) }
-    return sel
-}
-
-/// The width per letter of each word of two letters or more on one line of a PDF page.
-private nonisolated func letterWidths(_ line: PDFSelection, on page: PDFPage) -> [CGFloat] {
-    guard line.numberOfTextRanges(on: page) > 0, let s = page.string as NSString? else { return [] }
-    let r = line.range(at: 0, on: page), end = min(NSMaxRange(r), s.length)
-    var out: [CGFloat] = [], start = -1
-    for i in r.location...end {
-        if i < end, !CharacterSet.whitespacesAndNewlines.contains(UnicodeScalar(s.character(at: i)) ?? " ") {
-            if start < 0 { start = i }
-            continue
-        }
-        if start >= 0, i - start >= 2, let w = page.selection(for: NSRange(location: start, length: i - start)) {
-            out.append(w.bounds(for: page).width / CGFloat(i - start))
-        }
-        start = -1
-    }
-    return out
-}
-
-/// Text with every space, line break and soft hyphen taken out, so two layouts of the same words compare equal.
-nonisolated func bareText(_ s: String) -> String {
-    String(String.UnicodeScalarView(s.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) && $0 != "\u{AD}" }))
-}
-
-extension String {
-    /// The 32 characters (UTF-16, as PDFKit and the page script count them) either side of an offset.
-    nonisolated func around(_ i: Int) -> (before: String, after: String) {
-        let ns = self as NSString, i = min(max(0, i), ns.length)
-        let a = max(0, i - 32), b = min(ns.length, i + 32)
-        return (ns.substring(with: NSRange(location: a, length: i - a)), ns.substring(with: NSRange(location: i, length: b - i)))
+private extension PDFView {
+    /// A box in this view, counted from its top left as the page layer over it counts.
+    func fromTop(_ r: CGRect) -> CGRect {
+        isFlipped ? r : CGRect(x: r.minX, y: bounds.height - r.maxY, width: r.width, height: r.height)
     }
 }
 
-/// Where saved words sit in a page's text now. Every copy of the words counts, whatever spaces, line breaks or
-/// line-end hyphens fall between their letters; the copy whose surroundings match the saved context best wins,
-/// then the one nearest where they were. Nil when the words aren't there at all.
-nonisolated func relocate(_ text: String, prefix: String?, suffix: String?, near: Int, in page: String) -> NSRange? {
-    let want = bareText(text)
-    guard !want.isEmpty else { return nil }
-    let pattern = want.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "(?:-?[\\s\\u00AD]+)?")
-    guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
-    let ns = page as NSString
-    let pre = Array(bareText(prefix ?? "").reversed()), suf = Array(bareText(suffix ?? ""))
-    func shared(_ x: [Character], _ y: [Character]) -> Int {
-        var k = 0
-        while k < min(x.count, y.count), x[k] == y[k] { k += 1 }
-        return k
-    }
-    var best: NSRange?, score = -Double.infinity
-    for m in re.matches(in: page, range: NSRange(location: 0, length: ns.length)) {
-        let r = m.range, from = max(0, r.location - 64), to = min(ns.length, NSMaxRange(r) + 64)
-        let before = Array(bareText(ns.substring(with: NSRange(location: from, length: r.location - from))).reversed())
-        let after = Array(bareText(ns.substring(with: NSRange(location: NSMaxRange(r), length: to - NSMaxRange(r)))))
-        let s = Double(shared(before, pre) + shared(after, suf)) - Double(abs(r.location - near)) / 100_000
-        if s > score { score = s; best = r }
-    }
-    return best
-}
-
-/// A menu item that runs a closure. The item keeps its runner, which is the item's target.
-func MenuAction(_ title: String, symbol: String? = nil, on: Bool = false, _ run: @escaping @MainActor () -> Void) -> NSMenuItem {
-    let runner = MenuRunner(run)
-    let item = NSMenuItem(title: title, action: #selector(MenuRunner.fire), keyEquivalent: "")
-    item.target = runner
-    item.representedObject = runner
-    if let symbol { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
-    item.state = on ? .on : .off
-    return item
-}
-
-final class MenuRunner: NSObject {
-    private let run: @MainActor () -> Void
-    init(_ run: @escaping @MainActor () -> Void) { self.run = run }
-    @objc func fire() { run() }
-}
-
-extension NSAppearance {
-    var isDark: Bool { bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
-}
-
-extension NSImage {
-    /// A meaning's ink as a small disc with a hairline edge, so the yellow holds its shape on a light menu; checked,
-    /// it carries the checkmark itself, as the system's colour palettes do.
-    static func dot(_ m: Meaning, size: CGFloat = 16, checked: Bool = false) -> NSImage {
-        let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { r in
-            let disc = NSBezierPath(ovalIn: r.insetBy(dx: 0.5, dy: 0.5))
-            m.nsColor.setFill()
-            disc.fill()
-            NSColor.black.withAlphaComponent(0.14).setStroke()
-            disc.lineWidth = 0.5
-            disc.stroke()
-            if checked, let check = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: size * 0.5, weight: .bold)
-                    .applying(.init(paletteColors: [NSColor.black.withAlphaComponent(0.62)]))) {
-                let s = check.size
-                check.draw(in: NSRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width, height: s.height))
-            }
-            return true
-        }
-        image.accessibilityDescription = m.name
-        return image
-    }
-}
-
-/// The four meanings as a row of ink dots at the head of the right-click menu, as Books leads its menu with its
-/// colours: a highlight's own meaning checked, and the one under the pointer named beside the row, since in Disce
-/// each colour means something and the colour alone doesn't say what.
-final class MeaningPalette: NSView {
-    private let current: Meaning?
-    private let pick: @MainActor (Meaning) -> Void
-    private let name = NSTextField(labelWithString: "")
-
-    static func item(current: Meaning?, _ pick: @escaping @MainActor (Meaning) -> Void) -> NSMenuItem {
-        let item = NSMenuItem()
-        item.view = MeaningPalette(current: current, pick: pick)
-        return item
-    }
-
-    private init(current: Meaning?, pick: @escaping @MainActor (Meaning) -> Void) {
-        self.current = current
-        self.pick = pick
-        super.init(frame: NSRect(x: 0, y: 0, width: 220, height: 30))
-        autoresizingMask = [.width]
-        // The first dot's centre sits over the items' text edge, below it.
-        var x: CGFloat = 9
-        for (i, m) in Meaning.allCases.enumerated() {
-            let b = NSButton(image: .dot(m, checked: m == current), target: self, action: #selector(choose(_:)))
-            b.isBordered = false
-            b.imagePosition = .imageOnly
-            b.tag = i
-            b.frame = NSRect(x: x, y: 2, width: 26, height: 26)
-            b.setAccessibilityLabel(m.name)
-            addSubview(b)
-            addTrackingArea(NSTrackingArea(rect: b.frame, options: [.mouseEnteredAndExited, .activeAlways], owner: self,
-                                           userInfo: ["meaning": m.rawValue]))
-            x += 26
-        }
-        name.font = .systemFont(ofSize: 12)
-        name.textColor = .secondaryLabelColor
-        name.frame = NSRect(x: x + 6, y: 7, width: 90, height: 16)
-        name.stringValue = current?.name ?? ""
-        addSubview(name)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func mouseEntered(with event: NSEvent) {
-        guard let raw = event.trackingArea?.userInfo?["meaning"] as? String, let m = Meaning(rawValue: raw) else { return }
-        name.stringValue = m.name
-    }
-
-    override func mouseExited(with event: NSEvent) { name.stringValue = current?.name ?? "" }
-
-    @objc private func choose(_ sender: NSButton) {
-        let m = Meaning.allCases[sender.tag], pick = pick
-        enclosingMenuItem?.menu?.cancelTracking()
-        Task { @MainActor in pick(m) }
+private extension CGContext {
+    /// A white sRGB picture to draw in.
+    static func white(width: Int, height: Int) -> CGContext? {
+        guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.setFillColor(.white)
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        return ctx
     }
 }

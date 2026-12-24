@@ -47,6 +47,11 @@ final class EventLog {
         var ref: String?
         var seconds: Double?
         var data: String?
+
+        /// What `data` holds, by name: nothing when the event was logged with none.
+        var fields: [String: Any] {
+            data.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } ?? [:]
+        }
     }
 
     private var db: OpaquePointer?
@@ -233,9 +238,8 @@ final class EventLog {
     /// Every connecting case answered in a book, oldest first.
     func connectingCases(book: String) -> [ConnectingCase] {
         events(book: book, kinds: [.recalled]).compactMap { e in
-            guard let data = e.data?.data(using: .utf8),
-                  let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let c = o["connect"] as? [String: Any], let question = c["case"] as? String else { return nil }
+            let o = e.fields
+            guard let c = o["connect"] as? [String: Any], let question = c["case"] as? String else { return nil }
             return ConnectingCase(at: e.at, title: o["title"] as? String ?? "", names: c["names"] as? [String] ?? [],
                                   question: question, answer: c["answer"] as? String ?? "",
                                   label: (c["label"] as? String).flatMap(Showed.init), missing: c["missing"] as? String ?? "")
@@ -245,9 +249,8 @@ final class EventLog {
     /// Every spell of reading in a book: where it began, where it ended, and how long it took.
     func reads(book: String) -> [Reading.Spell] {
         events(book: book, kinds: [.read]).compactMap { e in
-            guard let spine = e.spine, let seconds = e.seconds,
-                  let data = e.data?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let to = o["to"] as? [Int], to.count == 2
+            let o = e.fields
+            guard let spine = e.spine, let seconds = e.seconds, let to = o["to"] as? [Int], to.count == 2
             else { return nil }
             return Reading.Spell(from: Position(spine: spine, offset: e.place ?? 0), to: Position(spine: to[0], offset: to[1]),
                                  seconds: seconds, at: e.at, chars: o["chars"] as? Int)
