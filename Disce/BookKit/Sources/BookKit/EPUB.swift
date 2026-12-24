@@ -151,9 +151,14 @@ public struct EPUBBook: Sendable {
             return v
         }
         func position(_ s: Int, id: String) -> Int? {
-            let src = source(s)
-            guard let r = src.range(of: "id=\"\(id)\"") ?? src.range(of: "id='\(id)'") else { return nil }
-            return src.utf8.distance(from: src.startIndex, to: r.lowerBound)
+            // By bytes: SICP lists 140 sections, and a String search for each took most of the time to open it.
+            var src = source(s)
+            return src.withUTF8 { text in
+                for want in ["id=\"\(id)\"", "id='\(id)'"] {
+                    if let at = memmem(text.baseAddress, text.count, want, want.utf8.count) { return UnsafeRawPointer(at) - UnsafeRawPointer(text.baseAddress!) }
+                }
+                return nil
+            }
         }
         var allMarkers: [(s: Int, pos: Int, label: String)] = []
         for (s, list) in markers.enumerated() {
@@ -205,19 +210,23 @@ public struct EPUBBook: Sendable {
     static let numberWords = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
                               "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"]
 
+    // Made once: a book's every contents entry is matched against each.
+    private nonisolated(unsafe) static let captioned =
+        /^.+[.!?\u{201D}"]\s+((?:chapter|book|part|volume)\s+(?:[ivxlc]+|[0-9]{1,3})\.?)$/.ignoresCase()
+    private nonisolated(unsafe) static let numbered =
+        /^(?:chapter\s+)?([0-9]{1,3}|[a-z]+)\s*[:.\u{2013}\u{2014}-](?!\d)\s*(.+)$/.ignoresCase()
+    private nonisolated(unsafe) static let spaced = /^(?i:chapter\s+)?([0-9]{1,3})\s+(\p{Lu}.*)$/
+
     /// "One: The Basics" → ("1", "The Basics"); "Chapter 3. Delays" → ("3", "Delays"); others unchanged.
     static func splitNumber(_ label: String) -> (String?, String) {
         // Project Gutenberg's illustrated books head a chapter with its picture, whose caption goes into the contents
         // before the heading: "He rode a black horse. CHAPTER III." The heading is the label.
-        let captioned = /^.+[.!?\u{201D}"]\s+((?:chapter|book|part|volume)\s+(?:[ivxlc]+|[0-9]{1,3})\.?)$/.ignoresCase()
         if let m = label.wholeMatch(of: captioned) { return (nil, String(m.1)) }
-        // "1.1 What Is the Internet?" is a section number, not chapter 1, so a digit can't follow the separator.
-        let pattern = /^(?:chapter\s+)?([0-9]{1,3}|[a-z]+)\s*[:.\u{2013}\u{2014}-](?!\d)\s*(.+)$/.ignoresCase()
         // SICP's "1 Building Abstractions with Procedures" sets its number off with a space alone: unnumbered, no
         // chapter of it was ever checked.
-        let spaced = /^(?i:chapter\s+)?([0-9]{1,3})\s+(\p{Lu}.*)$/
         if let m = label.wholeMatch(of: spaced) { return (String(m.1), String(m.2)) }
-        guard let m = label.wholeMatch(of: pattern) else { return (nil, label) }
+        // "1.1 What Is the Internet?" is a section number, not chapter 1, so a digit can't follow the separator.
+        guard let m = label.wholeMatch(of: numbered) else { return (nil, label) }
         let token = String(m.1).lowercased()
         if token.allSatisfy(\.isNumber) { return (token, String(m.2)) }
         if let i = numberWords.firstIndex(of: token) { return (String(i + 1), String(m.2)) }

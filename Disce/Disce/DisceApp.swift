@@ -79,7 +79,8 @@ struct ReaderWindow: View {
                 ReaderSettings.saved.theme.background(dark: ReaderSettings.saved.theme == .night || NSApp.effectiveAppearance.isDark)
             }
         }
-        .animation(.easeOut(duration: 0.25), value: model != nil)
+        // Unanimated: a fade in here also grew the page from nothing to its size, and its words were laid out for a
+        // narrow page, blinked out, and laid out again.
         .frame(minWidth: 640, minHeight: 480)
         .task {
             do {

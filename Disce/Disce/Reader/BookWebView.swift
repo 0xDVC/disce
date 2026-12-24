@@ -7,17 +7,47 @@ struct BookWebView: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
-    /// Starts the process WebKit draws pages in while the reader is still choosing a book. Left to the first book
-    /// opened, starting it kept that book's page blank for most of a second.
+    /// Gets the next book's page ready while the reader is still choosing the book: its process running, and its fonts
+    /// and the reader's script used once, on `sample`. Left to the book, all that kept its page blank for half a second.
     static func warmUp() {
+        guard spare == nil else { return }
         Task {
-            _ = await BookSchemeHandler.offline.value
-            spare = WKWebView()
-            spare?.loadHTMLString("", baseURL: nil)
+            guard let rules = await BookSchemeHandler.offline.value, spare == nil else { return }
+            let scheme = BookSchemeHandler(book: nil)
+            let web = page(scheme)
+            web.configuration.userContentController.add(rules)
+            web.configuration.userContentController.add(Sample(), name: "disce")
+            web.frame.size = CGSize(width: 900, height: 700)
+            web.load(URLRequest(url: sampleURL))
+            spare = (web, scheme)
         }
     }
-    /// Holds that process until a book has its own page.
-    private static var spare: WKWebView?
+    private static var spare: (web: BookWeb, scheme: BookSchemeHandler)?
+
+    /// A page of what technical books are set in, never seen.
+    nonisolated static let sample = """
+        <html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head><title></title></head><body>
+        <h1>A Heading Long Enough to Be Broken Evenly over a Couple of Lines</h1>
+        <p>\(String(repeating: "Hyphenation considerations: <b>bold</b>, <i>italic</i>, <b><i>both</i></b>, <code>code</code> and 0123456789. ", count: 12))</p>
+        <pre>let x = 1</pre>
+        <p><math xmlns="http://www.w3.org/1998/Math/MathML"><mfrac><mi>x</mi><mn>2</mn></mfrac></math></p></body></html>
+        """
+    nonisolated static let sampleURL = URL(string: "book://local/")!
+
+    /// Lays the sample out as the reader has books set, draws it once, and hides it, so none of it shows when a book
+    /// takes the page.
+    private final class Sample: NSObject, WKScriptMessageHandler {
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard (message.body as? [String: Any])?["type"] as? String == "ready", let web = message.webView else { return }
+            let s = ReaderSettings.saved
+            web.evaluateJavaScript("""
+                disce.start({settings: {layout: '\(s.layout.rawValue)', size: \(s.size), serif: \(s.serif), lh: \(s.lineHeight),
+                  bg: 'transparent', fg: 'black', link: 'black', marks: {}, dots: {}},
+                  anchors: [], highlights: [], target: {kind: 'start'}})
+                """)
+            web.takeSnapshot(with: nil) { _, _ in web.evaluateJavaScript("document.body.style.visibility = 'hidden'") }
+        }
+    }
 
     /// The web view and the floating layer share one AppKit container, so the layer is reliably above the page.
     /// (SwiftUI drawn over a WKWebView never gets the click; AppKit hit-tests the web view first.)
@@ -28,30 +58,44 @@ struct BookWebView: NSViewRepresentable {
         return layer.over(web)
     }
 
-    private func makeWeb(context: Context) -> BookWeb {
+    /// A web view for a book's files, before it has the rules it loads under.
+    private static func page(_ scheme: BookSchemeHandler) -> BookWeb {
         let config = WKWebViewConfiguration()
         // A book is a file from anywhere, and this view can reach the network and the reader's message handler: only
         // Disce's own script runs in it, never one the book brings.
         config.defaultWebpagePreferences.allowsContentJavaScript = false
-        if let scheme = model.scheme { config.setURLSchemeHandler(scheme, forURLScheme: "book") }
-        let content = config.userContentController
-        content.addUserScript(WKUserScript(source: readerScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        content.add(context.coordinator, name: "disce")
+        config.setURLSchemeHandler(scheme, forURLScheme: "book")
+        config.userContentController.addUserScript(WKUserScript(source: readerScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         let web = BookWeb(frame: .zero, configuration: config)
-        web.model = model
+        web.underPageBackgroundColor = .clear
+        web.setValue(false, forKey: "drawsBackground")
         #if DEBUG
         web.isInspectable = true
         #endif
+        return web
+    }
+
+    private func makeWeb(context: Context) -> BookWeb {
+        let ready = Self.spare
+        Self.spare = nil
+        let web = ready?.web ?? Self.page(BookSchemeHandler(book: model.epub))
+        ready?.scheme.book = model.epub
+        web.model = model
         web.navigationDelegate = context.coordinator
-        web.underPageBackgroundColor = .clear
-        web.setValue(false, forKey: "drawsBackground")
+        let content = web.configuration.userContentController
+        content.removeScriptMessageHandler(forName: "disce")
+        content.add(context.coordinator, name: "disce")
         // No page loads before the rules are in: until the model has the view, it has nowhere to load one.
-        Task {
-            guard let rules = await BookSchemeHandler.offline.value else { return }
-            content.add(rules)
+        let begin = {
             model.web = web
             model.loadCurrent()
-            Self.spare = nil
+        }
+        if ready != nil { begin() } else {
+            Task {
+                guard let rules = await BookSchemeHandler.offline.value else { return }
+                content.add(rules)
+                begin()
+            }
         }
         context.coordinator.keys = pageKeys(model, in: web)
         return web
@@ -62,6 +106,7 @@ struct BookWebView: NSViewRepresentable {
     static func dismantleNSView(_ box: NSView, coordinator: Coordinator) {
         (box.subviews.first as? WKWebView)?.configuration.userContentController.removeScriptMessageHandler(forName: "disce")
         if let k = coordinator.keys { NSEvent.removeMonitor(k) }
+        warmUp()
     }
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
@@ -70,6 +115,8 @@ struct BookWebView: NSViewRepresentable {
         init(model: ReaderModel) { self.model = model }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            // A page kept ready may still be reporting its sample's layout as the book takes it over.
+            guard message.frameInfo.request.url != BookWebView.sampleURL else { return }
             if let body = message.body as? [String: Any] { model.receive(body) }
         }
 

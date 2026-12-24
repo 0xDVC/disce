@@ -4,8 +4,9 @@ import WebKit
 
 /// Serves the book's files to the web view at book://local/<path>, straight from the EPUB in memory.
 final class BookSchemeHandler: NSObject, WKURLSchemeHandler {
-    let book: EPUBBook
-    init(book: EPUBBook) { self.book = book }
+    /// None yet for the page kept ready for the next book, which asks only for `BookWebView.sample`.
+    var book: EPUBBook?
+    init(book: EPUBBook?) { self.book = book }
 
     /// For every web view that shows a book's files: refuses every address but theirs. A picture, a font, a redirect or
     /// even a hint to connect early would tell a server when the page is read.
@@ -26,12 +27,12 @@ final class BookSchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         guard let url = task.request.url else { return }
         let path = url.bookPath
-        guard let data = book.data(path) else { task.didFailWithError(URLError(.fileDoesNotExist)); return }
+        guard let data = book.map({ $0.data(path) }) ?? Data(BookWebView.sample.utf8) else { task.didFailWithError(URLError(.fileDoesNotExist)); return }
         let types = ["xhtml": "application/xhtml+xml", "html": "text/html", "htm": "text/html", "css": "text/css",
                      "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif", "svg": "image/svg+xml",
                      "otf": "font/otf", "ttf": "font/ttf", "woff": "font/woff", "woff2": "font/woff2", "js": "text/javascript"]
         let ext = (path as NSString).pathExtension.lowercased()
-        task.didReceive(URLResponse(url: url, mimeType: types[ext] ?? "application/octet-stream",
+        task.didReceive(URLResponse(url: url, mimeType: book == nil ? "application/xhtml+xml" : types[ext] ?? "application/octet-stream",
                                     expectedContentLength: data.count, textEncodingName: "utf-8"))
         task.didReceive(data)
         task.didFinish()
