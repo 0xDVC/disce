@@ -63,6 +63,30 @@ private func book(_ extra: [(String, String)] = []) -> Data {
          ("OEBPS/xhtml/chapter2.xhtml", "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><h2 id=\"s1\">Stocks</h2></body></html>")] + extra)
 }
 
+@MainActor
+struct BookEndTests {
+    /// The end of a book he hasn't read is only the end: it is finished when he says so.
+    @Test func theEndOfABookSkimmedToDoesntFinishIt() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let library = Library(root: dir)
+        let file = dir.appending(path: "skimmed.epub")
+        // Words of its own, so no other test's reading is counted as this book's.
+        try book([("OEBPS/skimmed.txt", dir.lastPathComponent)]).write(to: file)
+        let record = try await library.importFile(file)
+        library.setPosition(record.id, Position(spine: 2, offset: 0), progress: 1)
+        #expect(library.record(record.id)?.finished == nil)
+
+        let model = try ReaderModel(record: record, library: library)
+        defer { model.close() }
+        model.reachedEnd()
+        for _ in 0..<100 where model.endAt == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(model.endAt != nil && !model.finished)
+        model.markFinished()
+        #expect(library.record(record.id)?.finished != nil)
+    }
+}
+
 /// A book is a file from anywhere, so nothing in it runs or reaches the network.
 @MainActor
 struct BookScriptTests {

@@ -43,6 +43,30 @@ struct PracticeTests {
         #expect(!back.has(p(41, 0)))
     }
 
+    /// Ten chapters of 60,000 characters and an index: how much was read decides whether the end finishes the book.
+    @Test func `flicking to the end of a book isn't reading it, even straight after an hour's reading`() {
+        let p = { (s: Int, o: Int) in Position(spine: s, offset: o) }
+        let text = String(repeating: "x", count: 1_000)
+        let book = (0..<11).flatMap { s in
+            (0..<60).map { Passage(spine: s, start: $0 * 1_000, text: text, chapter: s == 10 ? "Index" : "C\(s)", chapterKey: s, page: nil) }
+        }
+        let share = { Reading.share(of: book, $0, pdf: false) }
+        let chapter = { (s: Int) in Reading.Spell(from: p(s, 0), to: p(s, 59_000), seconds: 3_000) }
+        #expect(share([]) == 0)
+        // Every chapter read, and the index never opened.
+        #expect(share((0..<10).map(chapter)) == 1)
+        #expect(abs(share((0..<4).map(chapter)) - 0.4) < 0.001)
+        // Read twice counts once.
+        #expect(abs(share([chapter(0), chapter(0)]) - 0.1) < 0.001)
+        // Flicked through on its own.
+        #expect(share([.init(from: p(0, 0), to: p(10, 0), seconds: 60)]) == 0)
+        // 3,000 seconds that took in one chapter and then the other nine at a flick: at most 180,000 of 600,000.
+        let ending = Reading.Spell(from: p(0, 0), to: p(10, 0), seconds: 3_000)
+        #expect(abs(share([ending]) - 0.3) < 0.001)
+        // Going back to read what was flicked over counts in full.
+        #expect(share([ending] + (0..<10).map(chapter)) == 1)
+    }
+
     @Test func `a chapter set aside comes back only through reading done after it, and each missed question once`() {
         let p = { (s: Int, o: Int) in Position(spine: s, offset: o) }
         let aside = EventLog.Aside(at: t0, book: "b", chapter: "b/Stocks", title: "Stocks",

@@ -66,7 +66,7 @@ public actor SearchIndex {
     static let format: Int32 = 5
 
     private let db: OpaquePointer?
-    private let passages: [Passage]
+    public let passages: [Passage]
     /// How often each word appears, for correcting typos.
     private let words: [String: Int]
     /// Where each matched word occurs in a file, so a hit can say which occurrence it is.

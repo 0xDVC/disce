@@ -374,16 +374,36 @@ final class ReaderModel {
     func next() { if let pdf = pdfView as? PagedPDFView { pdf.turn(1) } else { call("next") } }
     func previous() { if let pdf = pdfView as? PagedPDFView { pdf.turn(-1) } else { call("prev") } }
 
-    /// Where he turned on past the last page. The book is finished there, and the page's foot says so until he
-    /// leaves that page.
+    /// Where he turned on past the last page. Until he leaves that page, its foot says the book is finished, or, when
+    /// he only skimmed there, offers to mark it.
     private(set) var endAt: Position?
+    var finished: Bool { library.record(record.id)?.finished != nil }
 
-    /// A forward turn with no page left: the book is finished, whatever the last page made the progress.
+    /// A forward turn with no page left. The book is finished if he read most of it; the last page alone says only
+    /// where he is.
     func reachedEnd() {
         guard endAt == nil else { return }
-        library.setFinished(record.id, true)
-        endAt = Position(spine: spine, offset: pdf != nil ? 0 : offset)
+        let at = here
+        Task {
+            await finishIfRead()
+            if here == at { endAt = at }
+        }
     }
+
+    /// Marks the book finished once he has really read as much of it as a chapter's check asks of a chapter.
+    private func finishIfRead() async {
+        guard !finished else { return }
+        // What he has just read goes in the log, to be counted with the rest.
+        settle()
+        let spells = log.reads(book: record.id), isPDF = pdf != nil
+        guard !spells.isEmpty else { return }
+        let passages = await searchIndex().value.passages
+        let share = await Task.detached { Reading.share(of: passages, spells, pdf: isPDF) }.value
+        if share >= Self.checkRead { library.setFinished(record.id, true) }
+    }
+
+    /// He says it's finished, however much of it he read here.
+    func markFinished() { library.setFinished(record.id, true) }
 
     /// He only looked at the end: the book goes back among those he's reading.
     func keepReading() {
@@ -541,6 +561,7 @@ final class ReaderModel {
         guard let pdfView, let pdf, let i = index ?? pdfView.currentPage.map(pdf.index(for:)) else { return }
         // A page turn closes the figure open on the page before, as on a book's page.
         if i != page { pdfMoved(); figure = nil; figureOpen = false }
+        let readOn = !jumped && i > page
         page = i
         spine = page
         if let e = endAt, e.spine != page { endAt = nil }
@@ -552,6 +573,8 @@ final class ReaderModel {
         moved()
         offerAgain()
         library.setPosition(record.id, Position(spine: page, offset: 0), progress: Double(page + 1) / Double(max(1, pdf.pageCount)))
+        // Two pages side by side: the last spread can start a page before the end.
+        if readOn, page + ((pdfView as? PagedPDFView)?.perSpread ?? 1) >= pdf.pageCount { Task { await finishIfRead() } }
         placeShowMarks()
     }
 
@@ -635,6 +658,7 @@ final class ReaderModel {
     /// The page in front changed, or was laid out again.
     private func placed(_ m: [String: Any]) {
         let newPage = m["page"] as? Int ?? 0
+        let was = library.record(record.id)?.position
         // The card and capsule belong to words on this page; a page turn closes them.
         if newPage != page { openMark = nil; selection = nil; footnote = nil; figure = nil; figureOpen = false }
         offset = m["offset"] as? Int ?? 0
@@ -653,6 +677,7 @@ final class ReaderModel {
         let endsHere = m["inFile"] as? Bool == true || nextFile == spine + 1
             || (nextFile == nil && spine == (epub?.spine.count ?? 0) - 1)
         pagesLeftInSection = endsHere ? m["left"] as? Int : nil
+        let readOn = !jumped && was.map { $0 < Position(spine: spine, offset: keptOffset) } ?? false
         let before = currentEntry
         updateCurrentEntry(m["entry"] as? Int)
         noteSectionEnd(from: before)
@@ -660,6 +685,7 @@ final class ReaderModel {
         offerAgain()
         if let e = endAt, e != Position(spine: spine, offset: offset) { endAt = nil }
         library.setPosition(record.id, Position(spine: spine, offset: keptOffset), progress: progress)
+        if readOn, m["atEnd"] as? Bool == true, spine == (epub?.spine.count ?? 0) - 1 { Task { await finishIfRead() } }
         revealPending()
     }
 

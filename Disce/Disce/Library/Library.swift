@@ -35,8 +35,8 @@ nonisolated struct BookRecord: Codable, Identifiable, Hashable {
     var position: Position?
     /// How far through the book his place is, 0 to 1: where the library says what he has read.
     var progress: Double?
-    /// When he finished it: on reaching the last page, or when he marked it, since a paper read up to its
-    /// references is finished long before its last page.
+    /// When he finished it: on reaching the end having read most of it, or when he marked it, since a paper read up
+    /// to its references is finished long before its last page.
     var finished: Date?
 }
 
@@ -151,7 +151,6 @@ final class Library {
               books[i].position != position || (progress != nil && books[i].progress != progress) else { return }
         books[i].position = position
         if let progress { books[i].progress = min(1, max(0, progress)) }
-        if (progress ?? 0) >= 1, books[i].finished == nil { books[i].finished = .now }
         save()
     }
 

@@ -299,10 +299,12 @@ function report() {
   for (const [id, o] of anchorOffs) if (o <= lastOffset && o >= best) { entry = id; best = o; }
   if (pin !== null) { entry = pin; best = anchorOffs.find(a => a[0] === pin)?.[1] ?? best; }
   const full = fullText();
-  post({type: 'place', offset: off, kept: lastOffset, end, page, pages, entry, label: labelAt(off),
+  post({type: 'place', offset: off, kept: lastOffset, end, page, pages, entry, label: labelAt(off), atEnd: atEnd(),
         quote: full.slice(lastOffset, lastOffset + QUOTE), prefix: full.slice(Math.max(0, lastOffset - CTX), lastOffset),
         ...foot(off, end, best)});
 }
+/* Whether the file's last words are in front. */
+const atEnd = () => paged() ? page === pages - 1 : innerHeight + scrollY >= document.body.scrollHeight - 2;
 /* What the foot of a page needs: how many pages sit side by side, the printed page the last words on screen are on
    when the right-hand page holds any, and how many pages are left before the book's next section starts, if it starts
    in this file. The section is the one being read, which starts at `from`: a jump to a chapter that begins lower on
@@ -744,8 +746,7 @@ document.addEventListener('keydown', e => {
     if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || (k === ' ' && !e.shiftKey)) { e.preventDefault(); T.next(); }
     else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || (k === ' ' && e.shiftKey)) { e.preventDefault(); T.prev(); }
   } else {
-    const atEnd = window.innerHeight + window.scrollY >= document.body.scrollHeight - 2;
-    if (k === 'ArrowRight' || (k === ' ' && !e.shiftKey && atEnd)) { e.preventDefault(); post({type: 'edge', dir: 1}); }
+    if (k === 'ArrowRight' || (k === ' ' && !e.shiftKey && atEnd())) { e.preventDefault(); post({type: 'edge', dir: 1}); }
     else if (k === 'ArrowLeft') { e.preventDefault(); post({type: 'edge', dir: -1}); }
   }
 });

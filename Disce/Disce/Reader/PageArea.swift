@@ -66,7 +66,7 @@ struct PageArea: View {
                 if paged {
                     TurnZone(dir: -1, model: model, shown: pointing && (model.spine > 0 || model.page > 0))
                         .frame(width: side, height: geo.size.height)
-                    // Turned past the last page, the book is finished, so this arrow is always there.
+                    // Turned past the last page, the book's end shows at the foot, so this arrow is always there.
                     // It stops where the page does, so a note's mark at the page's right edge takes its own clicks.
                     TurnZone(dir: 1, model: model, shown: pointing)
                         .frame(width: side - 12, height: geo.size.height).offset(x: geo.size.width - side + 12)
@@ -91,14 +91,18 @@ struct PageArea: View {
                 // page's foot stands on: off the window's edge, and in the margin under the words.
                 CheckOffer(model: model)
                     .position(x: geo.size.width / 2, y: geo.size.height - 40)
-                // Turned on past the last page: the book is finished. It stays while he's on that page, so it takes
-                // the page number's place, as the offer to check does. Still Reading is the way back, for a look at
-                // the end that wasn't the end.
+                // Turned on past the last page: the book is finished if he read it, and Still Reading is the way back.
+                // Skimmed to, it's only the end, and he can say it's finished. It stays while he's on that page, so it
+                // takes the page number's place, as the offer to check does.
                 if model.endAt != nil, model.invite == nil, model.removed == nil, model.said == nil {
                     HStack(spacing: 8) {
-                        Image(systemName: "checkmark.circle.fill").font(.system(size: 14)).foregroundStyle(Color.coral)
-                        Text("You\u{2019}ve finished the book").font(.system(size: 13, weight: .medium))
-                        Button("Still Reading") { model.keepReading() }
+                        if model.finished {
+                            Image(systemName: "checkmark.circle.fill").font(.system(size: 14)).foregroundStyle(Color.coral)
+                        }
+                        Text(model.finished ? "You\u{2019}ve finished the book" : "The end of the book").font(.system(size: 13, weight: .medium))
+                        Button(model.finished ? "Still Reading" : "Mark as Finished") {
+                            if model.finished { model.keepReading() } else { model.markFinished() }
+                        }
                             .buttonStyle(.coralLink).font(.system(size: 13, weight: .semibold))
                             .padding(.leading, 4)
                         if !model.holes.isEmpty {

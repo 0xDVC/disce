@@ -210,7 +210,7 @@ final class PagedPDFView: PDFView {
     /// Whether the model has been told the spread this slide lands on.
     private var told = false
 
-    private var perSpread: Int { displayMode == .twoUp || displayMode == .twoUpContinuous ? 2 : 1 }
+    var perSpread: Int { displayMode == .twoUp || displayMode == .twoUpContinuous ? 2 : 1 }
     private var content: NSView? { subviews.first { $0 !== stage } }
 
     private func firstOfCurrent() -> Int {
