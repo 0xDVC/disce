@@ -1,3 +1,4 @@
+import Compression
 import Foundation
 import PDFKit
 import SwiftUI
@@ -128,6 +129,28 @@ struct BookScriptTests {
 }
 
 struct EPUBTests {
+    /// A deflated file, and how long it says it is once inflated: its true length unless `claims` says otherwise.
+    private func deflated(_ body: [UInt8], claims: Int? = nil) -> Data {
+        var packed = [UInt8](repeating: 0, count: body.count + 1_000)
+        packed.removeLast(packed.count - compression_encode_buffer(&packed, packed.count, body, body.count, nil, COMPRESSION_ZLIB))
+        func u16(_ v: Int) -> [UInt8] { [UInt8(v & 0xFF), UInt8(v >> 8 & 0xFF)] }
+        func u32(_ v: Int) -> [UInt8] { u16(v & 0xFFFF) + u16(v >> 16) }
+        let sizes = u32(0) + u32(packed.count) + u32(claims ?? body.count) + u16(1) + u16(0)
+        let local = u32(0x0403_4B50) + u16(20) + u16(0) + u16(8) + u32(0) + sizes + [UInt8(ascii: "a")] + packed
+        let central = u32(0x0201_4B50) + u16(20) + u16(20) + u16(0) + u16(8) + u32(0) + sizes
+            + u16(0) + u16(0) + u16(0) + u32(0) + u32(0) + [UInt8(ascii: "a")]
+        let end = u32(0x0605_4B50) + u32(0) + u16(1) + u16(1) + u32(central.count) + u32(local.count) + u16(0)
+        return Data(local + central + end)
+    }
+
+    @Test func `a file that claims more than its bytes could hold is refused before memory is set aside for it`() throws {
+        // Zeros pack about as tightly as anything can, and still open.
+        let zeros = [UInt8](repeating: 0, count: 8_000_000)
+        #expect(try ZipArchive(data: deflated(zeros)).data("a") == Data(zeros))
+        let words = Array("Words of the book.".utf8)
+        #expect(throws: ZipArchive.Failure.corrupt("size of a")) { try ZipArchive(data: deflated(words, claims: 0xFFFF_FFF0)).data("a") }
+    }
+
     @Test func `reads metadata and reading order`() throws {
         let b = try EPUBBook(data: book())
         #expect(b.title == "Systems")

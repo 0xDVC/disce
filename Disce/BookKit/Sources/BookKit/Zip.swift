@@ -18,6 +18,11 @@ struct ZipArchive: Sendable {
         case unsupported(String)
     }
 
+    /// Deflate can't pack bytes tighter than this many to one.
+    private static let tightest = 1_032
+    /// The most one deflated file may unpack to, so a small book can't fill the Mac's memory.
+    private static let largest = 512 << 20
+
     private let bytes: [UInt8]
     let entries: [String: Entry]
 
@@ -74,6 +79,8 @@ struct ZipArchive: Sendable {
             return Data(bytes[start..<(start + e.compressedSize)])
         case 8:
             if e.size == 0 { return Data() }
+            // The size is only what the archive says: memory is set aside for it once its bytes could really hold it.
+            guard e.size <= e.compressedSize * Self.tightest, e.size <= Self.largest else { throw Failure.corrupt("size of \(path)") }
             var out = [UInt8](repeating: 0, count: e.size)
             let written = bytes.withUnsafeBufferPointer { src in
                 out.withUnsafeMutableBufferPointer { dst in

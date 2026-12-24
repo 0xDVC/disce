@@ -138,6 +138,8 @@ Unreleased to the version and date, and copy that section into the update's note
 - Opening a book's page no longer contacts any website. A book could load pictures, fonts and media from a server, which
   told it when you were reading, or swap the page for a website. A picture a book keeps online now stays blank; links
   you click still open in your browser.
+- A damaged or hostile EPUB can no longer make Disce set aside gigabytes of memory by lying about the size of a file
+  in it.
 
 ## [0.4] - 2026-12-22
 
