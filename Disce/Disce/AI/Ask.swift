@@ -189,6 +189,9 @@ extension Gateway {
         caption, if it has one. Read the figure as drawn: its parts, labels and arrows. Name what in it you mean (\u{201C}the arrow \
         from the cache to memory\u{201D}); a figure's own words can't be quoted, so the quotes still come from the text.
         Never praise and never say \u{201C}great question\u{201D}. Plain text, no markdown.
+        These rules call him "he", but your answer speaks to him: "you", never "he" or "the reader". Never remark that \
+        he asked before or is asking again; when his question repeats one under EARLIER, ABOUT THIS PASSAGE, just \
+        answer it from another side.
         """
 
     /// Connection failures worth one more try at once.
