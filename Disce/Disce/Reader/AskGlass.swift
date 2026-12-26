@@ -32,6 +32,7 @@ struct AskGlass: View {
     @State private var towards: CGRect = .zero
     @State private var dot: CGPoint?
     @State private var turned = Date.distantPast
+    @State private var laid = ""
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.accessibilityReduceTransparency) private var solid
 
@@ -56,7 +57,7 @@ struct AskGlass: View {
                         pebbles(place)
                     }
                     if case .answer(let id) = face, stage == .answer(id), shown, let last = model.talks[id]?.last,
-                       last.failed || !last.answer.isEmpty, model.thinking != id {
+                       last.failed || !last.answer.isEmpty, model.thinking != id, laid == pebbleKey {
                         answerPebbles(last)
                     }
                 }
@@ -76,6 +77,12 @@ struct AskGlass: View {
         .onAppear { change(from: .hidden, to: stage) }
         .onChange(of: stage) { old, new in change(from: old, to: new) }
         .onChange(of: goal?.rect) { remember(place) ; follow(goal) }
+        // An answer's pebbles wait for the glass to have measured it, then drop in where it will end, rather than
+        // appearing under the glass's old foot and riding down the page as it grows.
+        .task(id: pebbleKey) {
+            try? await Task.sleep(for: .seconds(0.12 * Self.k))
+            if !Task.isCancelled { laid = pebbleKey }
+        }
         .onChange(of: model.page) { turned = .now }
         .onChange(of: model.spine) { turned = .now }
     }
@@ -239,6 +246,12 @@ struct AskGlass: View {
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: corner, style: .continuous))
         .shadow(color: .black.opacity(0.12), radius: 20, y: 10)
         .animation(.easeOut(duration: (reduce ? 0.16 : 0.2) * Self.k), value: face)
+    }
+
+    /// What the answer's pebbles stand under: the face and its last turn, answered or not.
+    private var pebbleKey: String {
+        guard case .answer(let id) = face, let last = model.talks[id]?.last else { return "" }
+        return "\(id) \(last.id) \(last.answer.isEmpty) \(last.failed) \(model.thinking == id)"
     }
 
     private var busy: Bool {
