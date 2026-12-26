@@ -26,6 +26,9 @@ final class FigureStage: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
     private var waiting: (load: WKNavigation?, then: () -> Void)?
     /// The pane's size when it was last open, so a figure is laid out at it before the pane opens again.
     private var size = CGSize(width: 460, height: 760)
+    /// The rules that keep the page off the network are on the view. A figure's page has no address to reach, but a hint
+    /// such as `<link rel=preconnect>` still looked up any server the script named; only these rules stop that.
+    private var sealed = false
 
     init(model: ReaderModel) {
         self.model = model
@@ -39,13 +42,26 @@ final class FigureStage: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
         web.isInspectable = true
         #endif
         web.underPageBackgroundColor = .clear
-        // An empty page starts the view's process now, while he reads, instead of when he first opens a figure.
-        web.loadHTMLString("", baseURL: nil)
+        Task { [weak self] in
+            // An empty page starts the view's process now, while he reads, instead of when he first opens a figure.
+            if await self?.seal() == true { self?.web.loadHTMLString("", baseURL: nil) }
+        }
+    }
+
+    private func seal() async -> Bool {
+        guard !sealed, let rules = await BookSchemeHandler.offline.value else { return sealed }
+        if !sealed { web.configuration.userContentController.add(rules) }
+        sealed = true
+        return true
     }
 
     /// Puts a figure on the view, laid out at the pane's size, and calls `then` once it's there (or after half a
     /// second, so a slow load never leaves the click unanswered). Only the latest figure asked for calls back.
     func load(_ s: ShowMe, theme: String, then: @escaping () -> Void) {
+        guard sealed else {
+            Task { [weak self] in if await self?.seal() == true { self?.load(s, theme: theme, then: then) } }
+            return
+        }
         shown = s.id
         shownTheme = theme
         // The figure eases in only when it replaces another in the open pane; opening, the pane's slide is its entrance.

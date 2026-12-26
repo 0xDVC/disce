@@ -13,6 +13,8 @@ final class FigureCheck: NSObject, WKNavigationDelegate {
     static func problems(_ script: String, limit: TimeInterval = 10) async -> [String] {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        guard let rules = await BookSchemeHandler.offline.value else { return ["The check couldn\u{2019}t start."] }
+        config.userContentController.add(rules)
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 600, height: 400), configuration: config)
         let check = FigureCheck()
         web.navigationDelegate = check
@@ -80,6 +82,8 @@ final class FigureShots: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
     static func take(_ s: ShowMe) async -> Shots? {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        guard let rules = await BookSchemeHandler.offline.value else { return nil }
+        config.userContentController.add(rules)
         let shots = FigureShots()
         config.userContentController.add(shots, name: "showMe")
         config.userContentController.addUserScript(WKUserScript(source: still, injectionTime: .atDocumentStart, forMainFrameOnly: true))

@@ -220,8 +220,8 @@ Unreleased to the version and date, and copy that section into the update's note
   in it.
 - A link in a book or PDF opens only a web page or an email. A link of another kind could open System Settings, an
   app or a file on your Mac, or connect to someone's server, with one click.
-- A Show Me figure can no longer leave its own page. Its script could send the figure to a website, saying what you
-  were reading and when.
+- A Show Me figure can no longer leave its own page or reach a server at all. Its script could open a website, or
+  have your Mac look up one by name, telling it what you were reading and when.
 
 ## [0.4] - 2026-12-22
 
