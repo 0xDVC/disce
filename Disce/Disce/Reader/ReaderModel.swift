@@ -94,7 +94,13 @@ final class ReaderModel {
     }
     var dark: Bool { settings.theme == .night || systemDark }
     var paper: Color { settings.theme.background(dark: dark) }
-    var selection: PageSelection?
+    /// The words selected, which the page holds lit for the ask field beside them.
+    var selection: PageSelection? {
+        didSet {
+            guard pdf == nil, selection?.start != oldValue?.start || selection?.end != oldValue?.end else { return }
+            if let s = selection { call("hold", s.start, s.end) } else { call("letGo") }
+        }
+    }
     var openMark: MarkRef? {
         didSet {
             // Its card opens over the page, so a figure opened large makes way for it.

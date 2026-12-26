@@ -82,6 +82,8 @@ function sheet() {
      of running on over the next one's words. */
   body :is(div,figure,section,aside,blockquote,p){max-width:100%!important}
   ::selection{background:${S.sel}}
+  ::highlight(hl-lit){background-color:${S.sel}}
+  .disce-holding ::selection{background:transparent}
   .disce-bands,.disce-notes{position:absolute!important;left:0;top:0;width:0;height:0;margin:0;padding:0;pointer-events:none}
   .disce-bands{z-index:-1}
   .disce-bands>div{position:absolute!important;margin:0;padding:0;border-radius:3px}
@@ -773,7 +775,19 @@ document.addEventListener('click', e => {
   if (!b.classList.contains('coming')) post({type: 'showMe', id: b.dataset.id});
 }, true);
 T.reveal = id => { const h = hlRanges.find(x => x[0] === id); if (h) post({type: 'tapHighlight', id, rect: box(h[1])}); };
-T.clearSelection = () => getSelection().removeAllRanges();
+/* The words selected, painted as a highlight of their own, so they stay lit while the ask field beside them takes
+   the keys: WebKit paints no selection in a page that isn't focused. The page's own selection paints nothing
+   meanwhile, or the two would darken each other. A new drag lets go first. */
+let lit = null;
+if (window.Highlight && CSS.highlights) { lit = new Highlight(); CSS.highlights.set('hl-lit', lit); }
+T.hold = (a, b) => {
+  const r = lit && rangeFor(a, b);
+  if (!r) return;
+  lit.clear(); lit.add(r); document.documentElement.classList.add('disce-holding');
+};
+T.letGo = () => { if (lit) lit.clear(); document.documentElement.classList.remove('disce-holding'); };
+document.addEventListener('mousedown', e => { if (e.button === 0) T.letGo(); });
+T.clearSelection = () => { getSelection().removeAllRanges(); T.letGo(); };
 /* A key or a click turns a page on the same spring as a swipe that let go, from wherever the page is now and at
    its speed, so pressing again mid-slide carries straight on into the next page instead of restarting. */
 function turn(dir) {
