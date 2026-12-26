@@ -1,4 +1,5 @@
 import Foundation
+import WebKit
 
 /// The figure kit, the figure skill and its hand-made figures, bundled from `.agents/skills/drawing-disce-figures`:
 /// the same files an agent draws figures with are the model's instructions here.
@@ -58,6 +59,13 @@ nonisolated enum FigureKit {
             ```
             """
     }()
+
+    /// Only the figure's own page loads in a view that draws one. The page's policy stops it fetching anything, but not
+    /// going to another address, which a script the model wrote, maybe at a book's bidding, could do to tell a server
+    /// when and where the book is read.
+    @MainActor static func ownPage(_ action: WKNavigationAction) -> WKNavigationActionPolicy {
+        action.request.url?.scheme == "about" ? .allow : .cancel
+    }
 
     /// Nothing a figure's page holds can reach the network or another file: its script and the kit are all inline.
     private static let sealed = #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'unsafe-eval'; img-src data:">"#

@@ -122,7 +122,7 @@ struct BookWebView: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard action.navigationType == .linkActivated, let url = action.request.url else { return .allow }
-            if url.scheme == "book" { model.follow(url) } else { NSWorkspace.shared.open(url) }
+            if url.scheme == "book" { model.follow(url) } else if url.opensOutside { NSWorkspace.shared.open(url) }
             return .cancel
         }
     }

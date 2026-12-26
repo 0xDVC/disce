@@ -20,6 +20,7 @@ struct PDFPageView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSView {
         let view = PagedPDFView()
+        view.delegate = LinkGate.shared
         // PDFKit runs Vision's document recognition on every page it shows (Live Text, form fields), taking two to
         // three cores for seconds after each turn, though Disce takes no scanned books and fills no forms. The switch
         // is private, so it's set only where it exists. App Store Connect turns away builds that name a private
@@ -111,6 +112,15 @@ struct PDFPageView: NSViewRepresentable {
             if let here { view.go(to: here); view.opening = here }
         }
         view.tint(model.settings.theme, dark: model.dark)
+    }
+}
+
+/// Which of a PDF's links may open: left to PDFKit, a link of any kind would. An object of its own, since PDFKit passes
+/// the view's own delegate calls on to its delegate, and a view that was its own delegate looped until it crashed.
+final class LinkGate: NSObject, PDFViewDelegate {
+    static let shared = LinkGate()
+    func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
+        if url.opensOutside { NSWorkspace.shared.open(url) }
     }
 }
 

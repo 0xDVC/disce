@@ -96,7 +96,7 @@ final class FigureStage: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
 
     /// Only the figure's own page loads here.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        action.request.url?.scheme == "about" ? .allow : .cancel
+        FigureKit.ownPage(action)
     }
 }
 

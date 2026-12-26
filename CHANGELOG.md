@@ -217,6 +217,10 @@ Unreleased to the version and date, and copy that section into the update's note
   you click still open in your browser.
 - A damaged or hostile EPUB can no longer make Disce set aside gigabytes of memory by lying about the size of a file
   in it.
+- A link in a book or PDF opens only a web page or an email. A link of another kind could open System Settings, an
+  app or a file on your Mac, or connect to someone's server, with one click.
+- A Show Me figure can no longer leave its own page. Its script could send the figure to a website, saying what you
+  were reading and when.
 
 ## [0.4] - 2026-12-22
 

@@ -44,4 +44,8 @@ final class BookSchemeHandler: NSObject, WKURLSchemeHandler {
 extension URL {
     /// The file in the book a `book://local/<path>` URL names.
     var bookPath: String { String(path(percentEncoded: false).dropFirst()) }
+
+    /// Whether a link in a book or PDF may be handed to the Mac: a web page or an email. A book is a file from
+    /// anywhere, and one click on any other kind could open an app or a file on the Mac, or a share on someone's server.
+    var opensOutside: Bool { ["http", "https", "mailto"].contains(scheme?.lowercased()) }
 }

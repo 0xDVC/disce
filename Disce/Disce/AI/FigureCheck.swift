@@ -37,6 +37,9 @@ final class FigureCheck: NSObject, WKNavigationDelegate {
     }
 
     private func finished() { loaded?.resume(); loaded = nil }
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        FigureKit.ownPage(action)
+    }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finished() }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { finished() }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { finished() }
@@ -119,6 +122,9 @@ final class FigureShots: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded?.resume(); loaded = nil }
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        FigureKit.ownPage(action)
+    }
     /// The page tells its host about each answer; nobody here needs them.
     func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {}
 }
