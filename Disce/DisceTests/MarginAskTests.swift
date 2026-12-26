@@ -123,6 +123,45 @@ struct MarginAskTests {
         }
     }
 
+    @Test func askingFromTheMenuSavesNothing() async throws {
+        try await openedBook(Self.page) { model in
+            Self.select(model, 8, 18)
+            let before = model.askFocus
+            model.focusAsk()
+            #expect(model.marks.isEmpty)
+            #expect(model.askFocus == before + 1)
+            #expect(model.selection != nil)
+        }
+    }
+
+    @Test func aDotStillMarksWithoutAsking() async throws {
+        try await openedBook(Self.page) { model in
+            Self.select(model, 8, 18)
+            model.mark(.example)
+            #expect(model.marks.count == 1)
+            #expect(model.marks.first?.meaning == .example)
+            #expect(model.askStage == .hidden)
+        }
+    }
+
+    @Test func aHiddenGlassTakesNoClicks() async throws {
+        try await openedBook(Self.page) { model in
+            Self.select(model, 8, 18)
+            let host = LayerHost(rootView: PageLayer(model: model))
+            host.frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+            let box = NSView(frame: host.frame)
+            box.addSubview(host)
+            // The glass where it would stand, from the top as SwiftUI measures it.
+            host.rootView.hits.frames[.glass] = CGRect(x: 200, y: 278, width: 300, height: 44)
+            let inside = CGPoint(x: 300, y: 300)
+            #expect(host.frames[.glass] != nil)
+            model.putAwayAsk()
+            #expect(model.askStage == .hidden)
+            #expect(host.frames[.glass] == nil)
+            #expect(host.hitTest(inside) == nil)
+        }
+    }
+
     @Test func closingWhileThinkingKeepsTheAnswer() async throws {
         try await openedBook(Self.page) { model in
             let gate = Gate()

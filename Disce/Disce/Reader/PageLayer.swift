@@ -44,36 +44,15 @@ struct PageLayer: View {
             // Hosted by AppKit, so it doesn't inherit the reader's color scheme; it takes the reader's own.
             .environment(\.colorScheme, model.dark ? .dark : .light)
             .animation(.smooth(duration: 0.22), value: model.openMark)
-            .animation(.smooth(duration: 0.24), value: model.asking)
     }
 
     @ViewBuilder func layer(_ size: CGSize) -> some View {
-        if let s = model.selection {
-            // Above the words unless that would put it in the title bar, as over a PDF page's first line.
-            let h = SelectionCapsule.height, above = s.rect.minY - 8 - h > PageArea.bar
-            // It grows a little out of the words (above them or below) and fades in; it leaves with a plain fade.
-            // Kept barely there, as it shows on every selection. A new selection is a new capsule, not a slide; words
-            // growing or shrinking under the arrow keys keep the one they have.
-            SelectionCapsule(model: model, selection: s)
-                .hitFrame(hits, .capsule)
-                // The glass arrives as a material: growing out of the words, coming into focus as it does.
-                .transition(.asymmetric(
-                    insertion: .scale(scale: 0.92, anchor: above ? .bottom : .top).combined(with: .opacity)
-                        .combined(with: .modifier(active: Blurred(radius: 4), identity: Blurred(radius: 0)))
-                        .animation(.spring(duration: 0.22, bounce: 0)),
-                    removal: .scale(scale: 0.97, anchor: above ? .bottom : .top).combined(with: .opacity)
-                        .animation(.easeOut(duration: 0.1))))
-                .id(PageSelectionKey(s))
-                // Kept inside the layer: past its edge it would still draw, but take no clicks. Words that fill the
-                // page from top to foot get it over their last line.
-                .position(x: clamp(model.capsuleX, 150, size.width - 150),
-                          y: above ? s.rect.minY - 8 - h / 2 : min(s.rect.maxY + 8 + h / 2, size.height - h / 2 - 4))
-        }
-        if let ref = model.openMark, let h = model.mark(ref.id) {
+        // One piece of glass for asking, from the words selected to the answer, always there to move between them.
+        AskGlass(model: model, size: size, hits: hits)
+        if let ref = model.openMark, !model.asking, let h = model.mark(ref.id) {
             let r = model.markRect
-            let w: CGFloat = model.asking ? 400 : 364, need: CGFloat = model.asking ? 320 : 250
-            // Below the words when the card fits there, else on whichever side has more room; Ask and the note fit
-            // themselves to it.
+            let w: CGFloat = 364, need: CGFloat = 250
+            // Below the words when the card fits there, else on whichever side has more room; the note fits itself to it.
             // Above, it stops short of the title bar, which would cover its first lines.
             // Words that run from near the top to near the foot, as across two pages of a spread, leave room on
             // neither side: then the card stands at the foot of the page, over the words, rather than past the window.
@@ -81,9 +60,7 @@ struct PageLayer: View {
             let fits = under >= need || over >= need
             let below = fits && (under >= need || under >= over)
             let room = fits ? (below ? under : over) : size.height - PageArea.bar - 20
-            Group {
-                if model.asking { AskCard(model: model, mark: h, room: room) } else { NoteCard(model: model, mark: h, room: room) }
-            }
+            NoteCard(model: model, mark: h, room: room)
                 .frame(width: w)
                 .fixedSize(horizontal: false, vertical: true)
                 .hitFrame(hits, .card)
@@ -139,7 +116,7 @@ private struct NoteArrivalMark: View {
 
 /// Frames of the floating controls, so the layer above the web view takes clicks only on them.
 final class HitFrames {
-    enum Control: Hashable { case capsule, card, figure }
+    enum Control: Hashable { case glass, pebbles, card, figure }
     var frames: [Control: CGRect] = [:]
 }
 
@@ -154,12 +131,12 @@ extension View {
 final class LayerHost: NSHostingView<PageLayer> {
     /// Only the controls showing now. A card put away with its highlight (Remove Highlight in its ⋯ menu) left its frame
     /// behind as it faded, and words under where it had been could no longer be selected.
-    private var frames: [HitFrames.Control: CGRect] {
+    var frames: [HitFrames.Control: CGRect] {
         let m = rootView.model
         return rootView.hits.frames.filter { c, _ in
             switch c {
-            case .capsule: m.selection != nil
-            case .card: m.openMark != nil
+            case .glass, .pebbles: m.askStage != .hidden
+            case .card: m.openMark != nil && !m.asking
             case .figure: m.figure != nil
             }
         }
@@ -211,6 +188,7 @@ final class LayerHost: NSHostingView<PageLayer> {
     override func scrollWheel(with e: NSEvent) {
         var p = convert(e.locationInWindow, from: nil)
         if !isFlipped { p.y = bounds.height - p.y }
-        if frames[.card]?.contains(p) != true { super.scrollWheel(with: e) }
+        let held = frames.filter { [.card, .glass, .pebbles].contains($0.key) }.values
+        if !held.contains(where: { $0.contains(p) }) { super.scrollWheel(with: e) }
     }
 }

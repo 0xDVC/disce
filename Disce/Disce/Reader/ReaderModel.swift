@@ -94,11 +94,7 @@ final class ReaderModel {
     }
     var dark: Bool { settings.theme == .night || systemDark }
     var paper: Color { settings.theme.background(dark: dark) }
-    var selection: PageSelection? {
-        // Growing words keep their capsule where it came up; following their middle, it slid at every key.
-        didSet { if let s = selection, oldValue.map(PageSelectionKey.init) != PageSelectionKey(s) { capsuleX = s.rect.midX } }
-    }
-    private(set) var capsuleX: CGFloat = 0
+    var selection: PageSelection?
     var openMark: MarkRef? {
         didSet {
             // Its card opens over the page, so a figure opened large makes way for it.
@@ -1243,7 +1239,6 @@ final class ReaderModel {
         if asking, openMark != nil { markRect = words } else if var s = selection { s.rect = words; selection = s }
     }
 
-    /// The glass put away: an open exchange folds into its dot, and words only selected are let go.
     /// A new value puts the caret in the margin ask's field.
     private(set) var askFocus = 0
 
@@ -1253,6 +1248,7 @@ final class ReaderModel {
         askFocus += 1
     }
 
+    /// The glass put away: an open exchange folds into its dot, and words only selected are let go.
     func putAwayAsk() {
         if asking { openMark = nil } else { clearSelection() }
     }
@@ -2506,7 +2502,7 @@ final class ReaderModel {
             meanings({ [self] m in recolor(id, m) }, current: h.meaning)
             menu.addItem(.separator())
             item(h.note.isEmpty ? "Add Note" : "Edit Note", "note.text") { [self] in markRect = at; asking = false; openMark = MarkRef(id: id) }
-            item("Ask", "text.bubble") { [self] in markRect = at; asking = true; openMark = MarkRef(id: id) }
+            item("Ask", "text.bubble") { [self] in markRect = at; asking = true; openMark = MarkRef(id: id); focusAsk() }
             item("Show Me", "play.circle") { [self] in showMe(h) }
             if !h.wordless { item("Save for Later", "clock") { [self] in saveForLater(h) } }
         } else if let s = selection {
@@ -2514,7 +2510,8 @@ final class ReaderModel {
             meanings({ [self] m in mark(m) }, current: nil)
             menu.addItem(.separator())
             item("Add Note", "note.text") { [self] in mark(lastMeaning, openNote: true) }
-            item("Ask", "text.bubble") { [self] in mark(.question, ask: true) }
+            // Asking saves nothing until a question is sent: the glass beside the words takes it.
+            item("Ask", "text.bubble") { [self] in focusAsk() }
             item("Show Me", "play.circle") { [self] in showMe(s) }
             item("Save for Later", "clock") { [self] in saveForLater(s) }
         } else { return nil }
@@ -2549,7 +2546,7 @@ final class ReaderModel {
             menu.addItem(MeaningPalette.item(current: nil) { [self] m in selection = words; mark(m) })
             menu.addItem(.separator())
             menu.addItem(MenuAction("Add Note", symbol: "note.text") { [self] in selection = words; mark(lastMeaning, openNote: true) })
-            menu.addItem(MenuAction("Ask About Figure", symbol: "text.bubble") { [self] in selection = words; mark(.question, ask: true) })
+            menu.addItem(MenuAction("Ask About Figure", symbol: "text.bubble") { [self] in selection = words; focusAsk() })
             menu.addItem(MenuAction("Show Me", symbol: "play.circle") { [self] in showMe(probe) })
         }
         if let image {

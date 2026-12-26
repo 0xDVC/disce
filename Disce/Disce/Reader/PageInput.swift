@@ -3,12 +3,16 @@ import PDFKit
 
 /// The page keys, wherever focus is in the reader window (the page, the Contents list, a toolbar button): ← and →
 /// turn a page in every layout; Space, ↑ ↓ and Page Up/Down turn one in the paged layouts and scroll in Scroll; Esc
-/// closes an open figure or the Show Me pane. Typing in a field, a held modifier, the practice space and the Show Me
+/// puts away the margin ask, an open figure or the Show Me pane; letters typed over words selected start a question.
+/// Typing in a field, a held modifier, the practice space and the Show Me
 /// pane keep their keys.
 func pageKeys(_ model: ReaderModel, in view: NSView) -> Any? {
-    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view, weak model] e in
-        guard let view, let model, let w = view.window, e.window === w, !model.covered,
-              !(w.firstResponder is NSText) else { return e }
+    let ahead = TypedAhead()
+    return NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view, weak model] e in
+        guard let view, let model, let w = view.window, e.window === w, !model.covered else { return e }
+        // Keys typed while the margin ask's field is still taking the caret follow the one that opened it, in order.
+        if ahead.waiting { ahead.keys.append(e); return nil }
+        guard !(w.firstResponder is NSText) else { return e }
         let key = Key(rawValue: e.keyCode)
         let held = e.modifierFlags.intersection([.command, .option, .control, .shift])
         // ⇧ and an arrow change the words selected on a PDF page, with their capsule showing or closed by a scroll; the
@@ -16,13 +20,21 @@ func pageKeys(_ model: ReaderModel, in view: NSView) -> Any? {
         if held == .shift, let key, [.left, .right, .down, .up].contains(key), model.pdf != nil {
             return model.pdfExtend(e.keyCode) ? nil : e
         }
+        // Typing over words selected or a passage asked about goes to the margin ask's field: the key that opened it is
+        // its first letter, typed into it once it has the caret.
+        if case .field = model.askStage, startsQuestion(e.characters, e.modifierFlags) {
+            model.focusAsk()
+            ahead.start(e, in: w)
+            return nil
+        }
         guard held.isEmpty else { return e }
         // A popover (Aa, a footnote) never takes the keys from the window, so Esc comes here first: it closes the
         // popover, the thing in front, and not the Show Me pane behind it.
         if key == .escape, w.childWindows?.contains(where: { $0.isVisible && $0.className.hasSuffix("PopoverWindow") }) == true {
             return e
         }
-        // Esc puts away an open note, an open figure, then the Show Me pane.
+        // Esc puts away the margin ask, an open note, an open figure, then the Show Me pane.
+        if key == .escape, model.askStage != .hidden { model.putAwayAsk(); return nil }
         if key == .escape, model.openMark != nil { model.openMark = nil; return nil }
         if key == .escape, model.figure != nil { model.closeFigure(); return nil }
         if key == .escape, model.showing != nil { model.closeShowMe(); return nil }
@@ -50,6 +62,30 @@ func pageKeys(_ model: ReaderModel, in view: NSView) -> Any? {
         guard let dir else { return e }
         dir > 0 ? model.next() : model.previous()
         return nil
+    }
+}
+
+/// The keys typed over the page before the margin ask's field has the caret, handed to it in order once it has.
+@MainActor private final class TypedAhead {
+    var keys: [NSEvent] = []
+    var waiting: Bool { !keys.isEmpty }
+
+    func start(_ first: NSEvent, in window: NSWindow) {
+        keys = [first]
+        Task { [weak self, weak window] in
+            // The field takes the caret on SwiftUI's next update; a third of a second without it, the keys are let go.
+            for _ in 0..<30 {
+                try? await Task.sleep(for: .milliseconds(10))
+                guard let self, let window else { return }
+                if let field = window.firstResponder as? NSTextView {
+                    let keys = self.keys
+                    self.keys = []
+                    keys.forEach(field.keyDown)
+                    return
+                }
+            }
+            self?.keys = []
+        }
     }
 }
 

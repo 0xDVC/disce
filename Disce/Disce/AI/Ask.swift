@@ -14,8 +14,8 @@ nonisolated enum Depth: String, Codable, Sendable {
     var asked: String {
         switch self {
         case .question, .check: ""
-        case .simpler: "Walk me through a simple case"
-        case .hint: "Give me a hint"
+        case .simpler: "Give me a simpler case"
+        case .hint: "Just a hint"
         case .explain: "Explain it"
         case .deeper: "Go deeper"
         }
