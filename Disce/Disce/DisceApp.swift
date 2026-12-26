@@ -99,7 +99,7 @@ struct PracticeCommand: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("Practice") {
+        Button("Practice") { [weak model, openWindow] in
             if let model { model.startPractice() } else { Practice.begin { openWindow(value: $0) } }
         }
         .keyboardShortcut("p", modifiers: [.command, .shift])

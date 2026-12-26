@@ -68,6 +68,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- Closing a book's window gives back the memory it used. The last book closed stayed in memory, a PDF's pages and
+  all, until you opened another: over 100 MB for a long PDF.
 - ⌘V over words you selected starts a question with what you copied, as typing does. It did nothing.
 - Ask speaks to you. Asked something again, it could answer about you instead ("He asked this before, so…"); it now
   just answers from another side.

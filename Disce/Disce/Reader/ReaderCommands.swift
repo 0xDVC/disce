@@ -3,6 +3,8 @@ import SwiftUI
 extension FocusedValues {
     @Entry var sidebarPane: Binding<SidebarPane>?
     @Entry var sidebarColumns: Binding<NavigationSplitViewVisibility>?
+    /// The book in front. Every menu action takes it weakly: SwiftUI keeps the menu's last actions after a window closes,
+    /// and one holding the book kept the whole book, a PDF's pages and all, in memory until another book opened.
     @Entry var reader: ReaderModel?
 }
 
@@ -27,23 +29,21 @@ struct LayoutCommands: View {
 
     var body: some View {
         ForEach([(ReaderSettings.Layout.one, "1"), (.two, "2"), (.scroll, "3")], id: \.0) { l, key in
-            Toggle(l.label, isOn: Binding(get: { model?.settings.layout == l }, set: { if $0 { model?.settings.layout = l } }))
+            Toggle(l.label, isOn: Binding(get: { [weak model] in model?.settings.layout == l }, set: { [weak model] in if $0 { model?.settings.layout = l } }))
                 .keyboardShortcut(KeyEquivalent(Character(key)), modifiers: .command)
                 .disabled(model == nil)
         }
         Divider()
         // As in Books, the type grows and shrinks from the menu wherever focus is, not only with Aa open. A PDF zooms.
         // ⌘= is the same key as ⌘+ without Shift, so both make it bigger.
-        Button(model?.pdf != nil ? "Zoom In" : "Bigger") { size(1) }
+        Button(model?.pdf != nil ? "Zoom In" : "Bigger") { [weak model] in model?.resize(1) }
             .keyboardShortcut("+", modifiers: .command).disabled(!can(1))
-        Button("Bigger") { size(1) }
+        Button("Bigger") { [weak model] in model?.resize(1) }
             .keyboardShortcut("=", modifiers: .command).disabled(!can(1)).hidden()
-        Button(model?.pdf != nil ? "Zoom Out" : "Smaller") { size(-1) }
+        Button(model?.pdf != nil ? "Zoom Out" : "Smaller") { [weak model] in model?.resize(-1) }
             .keyboardShortcut("-", modifiers: .command).disabled(!can(-1))
         Divider()
     }
-
-    private func size(_ d: Int) { model?.resize(d) }
 
     private func can(_ d: Int) -> Bool { model?.canResize(d) == true }
 }
@@ -54,18 +54,21 @@ struct HighlightCommands: View {
     @FocusedValue(\.reader) private var model
 
     var body: some View {
+        // The submenu keeps its content, so the content is given only what it needs, not the book.
+        let last = model?.lastMeaning
+        let mark: (Meaning) -> Void = { [weak model] m in model?.mark(m) }
         Divider()
         Menu("Highlight") {
             ForEach(Meaning.allCases) { m in
-                Button { model?.mark(m) } label: {
+                Button { mark(m) } label: {
                     Label { Text(m.name) } icon: { Image(nsImage: .dot(m, size: 12)) }
                 }
                 .labelStyle(.titleAndIcon)
-                .keyboardShortcut(m == model?.lastMeaning ? KeyboardShortcut("h", modifiers: [.control, .command]) : nil)
+                .keyboardShortcut(m == last ? KeyboardShortcut("h", modifiers: [.control, .command]) : nil)
             }
         }
         .disabled(model?.selection == nil)
-        Button("Add Note") { model?.mark(model?.lastMeaning ?? .key, openNote: true) }
+        Button("Add Note") { [weak model] in model?.mark(model?.lastMeaning ?? .key, openNote: true) }
             .keyboardShortcut("n", modifiers: [.control, .command])
             .disabled(model?.selection == nil)
     }
@@ -76,9 +79,9 @@ struct FindCommands: View {
     @FocusedValue(\.reader) private var model
 
     var body: some View {
-        Button("Find in Book\u{2026}") { model?.beginSearch() }.keyboardShortcut("f").disabled(model == nil)
-        Button("Find Next") { model?.nextHit(1) }.keyboardShortcut("g").disabled(model?.hits.isEmpty ?? true)
-        Button("Find Previous") { model?.nextHit(-1) }.keyboardShortcut("g", modifiers: [.command, .shift]).disabled(model?.hits.isEmpty ?? true)
+        Button("Find in Book\u{2026}") { [weak model] in model?.beginSearch() }.keyboardShortcut("f").disabled(model == nil)
+        Button("Find Next") { [weak model] in model?.nextHit(1) }.keyboardShortcut("g").disabled(model?.hits.isEmpty ?? true)
+        Button("Find Previous") { [weak model] in model?.nextHit(-1) }.keyboardShortcut("g", modifiers: [.command, .shift]).disabled(model?.hits.isEmpty ?? true)
     }
 }
 
@@ -109,9 +112,9 @@ struct BookmarkCommand: View {
     @FocusedValue(\.reader) private var model
 
     var body: some View {
-        Button(model?.backName ?? "Back") { model?.goBack() }
+        Button(model?.backName ?? "Back") { [weak model] in model?.goBack() }
             .keyboardShortcut("[").disabled(model?.back == nil)
-        Button(model?.currentBookmark != nil ? "Remove Bookmark" : "Add Bookmark") { model?.toggleBookmark() }
+        Button(model?.currentBookmark != nil ? "Remove Bookmark" : "Add Bookmark") { [weak model] in model?.toggleBookmark() }
             // Practice or what he saved covers the page, as the toolbar's ribbon knows: there's no page to mark.
             .keyboardShortcut("d").disabled(model == nil || model?.covered == true)
     }
