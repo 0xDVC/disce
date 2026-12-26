@@ -136,7 +136,7 @@ final class PagedPDFView: PDFView {
 
     /// The Show Me marks, in the pages' own scrolling view, so a mark moves with its page in the same frame: laid over
     /// the view, they were placed again after each step of a scroll, and trailed the page by a line or more.
-    private var marks: [String: (view: NSHostingView<ShowMeMark>, mark: ShowMark)] = [:]
+    private var marks: [String: (view: MarkHost, mark: ShowMark)] = [:]
     private var markPaper: Color?
 
     func showMarks(_ list: [ShowMark], paper: Color, open: @escaping (String) -> Void) {
@@ -146,9 +146,11 @@ final class PagedPDFView: PDFView {
         markPaper = paper
         for m in list {
             guard let pg = pdf.page(at: m.page) else { continue }
-            let mark = ShowMeMark(mark: m, paper: paper) { open(m.id) }
-            let view = marks[m.id]?.view ?? NSHostingView(rootView: mark)
+            let old = marks[m.id]?.view
+            let mark = ShowMeMark(mark: m, paper: paper, hover: old?.rootView.hover ?? false) { open(m.id) }
+            let view = old ?? MarkHost(rootView: mark)
             view.sizingOptions = []
+            view.toolTip = m.coming ? "Show Me is drawing this" : "Show Me: \(m.title)"
             if recolour || marks[m.id].map({ $0.mark != m }) == true { view.rootView = mark }
             if view.superview !== doc { doc.addSubview(view) }
             let at = doc.convert(convert(m.at, from: pg), from: self)

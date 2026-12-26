@@ -104,36 +104,36 @@ final class FigureStage: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
 final class FigureWeb: WKWebView {}
 
 /// A figure's mark in a PDF page's margin: the coral disc with a play glyph that an EPUB page draws after its
-/// sentence. It grows in with one ring when its page comes up, and opens the figure in the pane.
+/// sentence. It grows in with one ring when its page comes up, and opens the figure in the pane. Its host, a
+/// `MarkHost`, takes the pointer: drawn inside the pages' magnified view, SwiftUI looked for a click in the wrong place,
+/// so a click on the disc did nothing until the page scrolled to where the two lined up.
 struct ShowMeMark: View {
     let mark: ShowMark
     let paper: Color
+    var hover = false
+    var pressed = false
     let open: () -> Void
-    @State private var hover = false
     @State private var ring = false
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
-        Button(action: open) {
-            ZStack {
-                if !mark.coming {
-                    Circle().stroke(Color.coralText, lineWidth: 1.5)
-                        .scaleEffect(ring ? 2.2 : 1).opacity(ring ? 0 : reduce ? 0 : 0.7)
-                }
-                Circle().fill(mark.coming ? Color.secondary : Color.coralText)
-                Image(systemName: "play.fill").font(.system(size: 8, weight: .black)).foregroundStyle(paper).offset(x: 0.7)
+        ZStack {
+            if !mark.coming {
+                Circle().stroke(Color.coralText, lineWidth: 1.5)
+                    .scaleEffect(ring ? 2.2 : 1).opacity(ring ? 0 : reduce ? 0 : 0.7)
             }
-            .frame(width: 18, height: 18)
-            .opacity(mark.coming ? 0.4 : 1)
-            .scaleEffect(hover && !mark.coming ? 1.12 : 1)
-            .frame(width: 30, height: 30)
-            .contentShape(Circle())
+            Circle().fill(mark.coming ? Color.secondary : Color.coralText)
+            Image(systemName: "play.fill").font(.system(size: 8, weight: .black)).foregroundStyle(paper).offset(x: 0.7)
         }
-        .buttonStyle(Pressed(scale: 0.92))
-        .disabled(mark.coming)
-        .onHover { h in withAnimation(h ? .easeOut(duration: 0.12) : .easeOut(duration: 0.2)) { hover = h } }
-        .help(mark.coming ? "Show Me is drawing this" : "Show Me: \(mark.title)")
+        .frame(width: 18, height: 18)
+        .opacity(mark.coming ? 0.4 : 1)
+        .scaleEffect(mark.coming ? 1 : pressed ? 0.92 : hover ? 1.12 : 1)
+        .animation(pressed ? .spring(duration: 0.2, bounce: 0) : hover ? .easeOut(duration: 0.12) : .easeOut(duration: 0.2), value: pressed || hover)
+        .frame(width: 30, height: 30)
+        .accessibilityElement()
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel(mark.coming ? "Show Me is drawing this" : "Show Me: \(mark.title)")
+        .accessibilityAction { if !mark.coming { open() } }
         .animation(.easeOut(duration: 0.25), value: mark.coming)
         // The ring says a figure is here, so it waits until one is.
         .onChange(of: mark.coming, initial: true) {
@@ -141,4 +141,33 @@ struct ShowMeMark: View {
             withAnimation(.settling(1.1).delay(0.26)) { ring = true }
         }
     }
+}
+
+/// Hosts a Show Me mark and answers the pointer itself, by the mark's frame: anywhere on the disc as drawn, at
+/// any zoom, a click opens the figure. A figure still being drawn takes the click and does nothing.
+final class MarkHost: NSHostingView<ShowMeMark> {
+    private var tracking: NSTrackingArea?
+
+    override func hitTest(_ point: NSPoint) -> NSView? { !isHidden && frame.contains(point) ? self : nil }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let t = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(t)
+        tracking = t
+    }
+
+    override func mouseEntered(with e: NSEvent) { rootView.hover = true }
+    override func mouseExited(with e: NSEvent) { rootView.hover = false; rootView.pressed = false }
+    override func mouseDown(with e: NSEvent) { if !rootView.mark.coming { rootView.pressed = true } }
+    override func mouseDragged(with e: NSEvent) { rootView.pressed = !rootView.mark.coming && inside(e) }
+    override func mouseUp(with e: NSEvent) {
+        let go = rootView.pressed && inside(e)
+        rootView.pressed = false
+        if go { rootView.open() }
+    }
+    private func inside(_ e: NSEvent) -> Bool { bounds.contains(convert(e.locationInWindow, from: nil)) }
 }
