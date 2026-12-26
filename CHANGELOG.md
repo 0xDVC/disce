@@ -75,6 +75,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- Back (⌘[) after a link in a PDF, such as a section number or a citation, returns to the page the link was on. It
+  went back past it, to wherever you were before your last jump.
 - Switching to Scroll on a chapter's first page shows the chapter from its top. Its heading sat cut off under the
   toolbar.
 - A note's marker that an EPUB 3 book tags but doesn't raise, such as a bare "4" after a word, shows in the link

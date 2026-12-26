@@ -544,5 +544,11 @@ final class PagedPDFView: PDFView {
 
     override func go(to page: PDFPage) { opening = nil; super.go(to: page) }
     override func go(to selection: PDFSelection) { opening = nil; super.go(to: selection) }
-    override func go(to destination: PDFDestination) { opening = nil; super.go(to: destination) }
+    /// Disce goes to pages and selections; only a link on the page goes to a destination. Back returns from it, as from
+    /// a link in a book: it went back past the page the link was on, to wherever the last jump had started.
+    override func go(to destination: PDFDestination) {
+        opening = nil
+        model?.followingLink()
+        super.go(to: destination)
+    }
 }

@@ -385,6 +385,9 @@ final class ReaderModel {
         focus = nil
     }
 
+    /// A PDF's own link is about to move the page.
+    func followingLink() { rememberForBack() }
+
     /// Keeps the page he is on for Back, just before a jump away from it.
     private func rememberForBack() {
         back = Position(spine: spine, offset: pdf == nil ? offset : page)
