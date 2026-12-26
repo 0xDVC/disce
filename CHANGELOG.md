@@ -39,6 +39,9 @@ Unreleased to the version and date, and copy that section into the update's note
   one sitting come back over a few days rather than all on one morning. Ideas you've already practised get new dates
   from your answers so far.
 - Answers in Ask are set in the book's type beside the page, without chat bubbles or the passage repeated.
+- Clicking a highlight opens your note on the same glass as Ask, with the colours and ⋯ under it and “Ask about this”
+  resting below. The passage is no longer repeated in it. Point at a colour and an empty note asks its question. It
+  saves as you type, so Done is gone; Esc, ⌘↩ or a click away puts it away.
 - Select words and one piece of glass opens beside them: type to ask, or pick a colour. Asking no longer opens a
   separate card, and the words are only highlighted once you send a question.
 - Test builds are named after the version they lead to: `v0.5~preview.12+273` is the twelfth preview of 0.5. Before, they

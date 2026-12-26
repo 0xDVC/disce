@@ -38,6 +38,7 @@ struct PageLayer: View {
     /// Where the controls are, for the AppKit view this is in.
     let hits = HitFrames()
     let pointer = Pointer()
+    @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
         GeometryReader { g in layer(g.size) }
@@ -62,7 +63,7 @@ struct PageLayer: View {
             .task(id: model.askStage) { await model.lightReading() }
         if let ref = model.openMark, !model.asking, let h = model.mark(ref.id) {
             let r = model.markRect
-            let w: CGFloat = 364, need: CGFloat = 250
+            let w = NoteCard.width, need: CGFloat = 190
             // Below the words when the card fits there, else on whichever side has more room; the note fits itself to it.
             // Above, it stops short of the title bar, which would cover its first lines.
             // Words that run from near the top to near the foot, as across two pages of a spread, leave room on
@@ -71,15 +72,17 @@ struct PageLayer: View {
             let fits = under >= need || over >= need
             let below = fits && (under >= need || under >= over)
             let room = fits ? (below ? under : over) : size.height - PageArea.bar - 20
-            NoteCard(model: model, mark: h, room: room)
+            NoteCard(model: model, mark: h, room: room, hits: hits)
                 .frame(width: w)
                 .fixedSize(horizontal: false, vertical: true)
-                .hitFrame(hits, .card)
                 .id(h.id)
                 .offset(x: clamp(r.midX, w / 2, size.width - w / 2) - w / 2,
                         y: below ? r.maxY + 10 : fits ? -(size.height - r.minY + 10) : -10)
                 .frame(width: size.width, height: size.height, alignment: below ? .topLeading : .bottomLeading)
-                .transition(.scale(scale: 0.96, anchor: below ? .top : .bottom).combined(with: .opacity))
+                // It arrives as the glass does, on one spring, from a little smaller and soft beside the words.
+                .transition(reduce ? .opacity : .modifier(active: Arriving(on: false, from: below ? .top : .bottom),
+                                                          identity: Arriving(on: true, from: below ? .top : .bottom))
+                    .animation(.spring(duration: 0.36 * AskTiming.k, bounce: 0)))
         }
         // A note is a system popover pointing at its marker, as in Books: it grows from the marker, flips above
         // when there's no room below, and closes on Esc or a click anywhere else.
@@ -103,6 +106,19 @@ struct PageLayer: View {
     }
 
     private func clamp(_ v: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat { max(lo, min(max(lo, hi), v)) }
+}
+
+/// A note card on its way in or out: soft and clear, a little towards the words it opens from. No scale: the card
+/// is placed inside a frame the size of the page, which would scale about the page's middle, not the words.
+private struct Arriving: ViewModifier {
+    let on: Bool
+    let from: UnitPoint
+    func body(content: Content) -> some View {
+        content
+            .offset(y: on ? 0 : from == .top ? -10 : 10)
+            .blur(radius: on ? 0 : 6)
+            .opacity(on ? 1 : 0)
+    }
 }
 
 /// A note's mark growing into a PDF page's margin with the note's first letter, drawn as the page paints it
@@ -157,7 +173,7 @@ extension View {
 
 /// Frames of the floating controls, so the layer above the web view takes clicks only on them.
 final class HitFrames {
-    enum Control: Hashable { case glass, pebbles, card, figure }
+    enum Control: Hashable { case glass, pebbles, card, cardPebble, figure }
     var frames: [Control: CGRect] = [:]
 }
 
@@ -177,7 +193,7 @@ final class LayerHost: NSHostingView<PageLayer> {
         return rootView.hits.frames.filter { c, _ in
             switch c {
             case .glass, .pebbles: m.askStage != .hidden
-            case .card: m.openMark != nil && !m.asking
+            case .card, .cardPebble: m.openMark != nil && !m.asking
             case .figure: m.figure != nil
             }
         }
@@ -238,7 +254,7 @@ final class LayerHost: NSHostingView<PageLayer> {
     override func scrollWheel(with e: NSEvent) {
         var p = convert(e.locationInWindow, from: nil)
         if !isFlipped { p.y = bounds.height - p.y }
-        let held = frames.filter { [.card, .glass, .pebbles].contains($0.key) }.values
+        let held = frames.filter { [.card, .cardPebble, .glass, .pebbles].contains($0.key) }.values
         if !held.contains(where: { $0.contains(p) }) { super.scrollWheel(with: e) }
     }
 }

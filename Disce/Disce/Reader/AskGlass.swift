@@ -480,7 +480,7 @@ struct AskGlass: View {
     }
 }
 
-private extension View {
+extension View {
     /// The page fades out under a pebble, as it does under the toolbar: the book's line it lands on peeked out between
     /// the pebbles and around them, half-readable beside their words. Feathered, so no edge of paper shows.
     func clearing(_ paper: Color) -> some View {
