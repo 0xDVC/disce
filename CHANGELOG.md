@@ -13,6 +13,8 @@ Unreleased to the version and date, and copy that section into the update's note
 
 ### Added
 - A blue dot beside a passage opens the questions you asked there.
+- While Ask thinks, light passes over the words you asked about; point at a page link under an answer and the words it
+  rests on light up.
 - When an answer in Ask turns on something easier to see than to read, a line under it offers to show you, such as
   "Show me how the queue grows when requests outpace the server". Nothing is drawn unless you click it, and later the
   same line opens the figure.

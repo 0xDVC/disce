@@ -35,13 +35,7 @@ struct AskGlass: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.accessibilityReduceTransparency) private var solid
 
-    /// Debug builds take `DISCE_ASK_SLOW=5` to slow every movement here, to compare with the design in slow motion.
-    private static let k: Double = {
-        #if DEBUG
-        if let s = ProcessInfo.processInfo.environment["DISCE_ASK_SLOW"], let k = Double(s), k > 0 { return k }
-        #endif
-        return 1
-    }()
+    private static var k: Double { AskTiming.k }
     private var spring: Animation? { reduce ? nil : .spring(duration: 0.36 * Self.k, bounce: 0) }
     private static let ghost = "\u{2014} Ask the Book"
     private static let font = NSFont.systemFont(ofSize: 16)
@@ -66,6 +60,14 @@ struct AskGlass: View {
                         answerPebbles(last)
                     }
                 }
+            }
+            // An answer on its way, the first or a follow-up: light turns round the glass's edge. Outside the glass,
+            // which would take its colour out as it does its own words'.
+            if busy, !reduce {
+                GlassEdgeLight(corner: corner)
+                    .frame(width: max(1, frame.width), height: max(1, frame.height))
+                    .position(x: frame.midX, y: frame.midY)
+                    .transition(.opacity.animation(.easeInOut(duration: 0.35 * Self.k)))
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
@@ -224,6 +226,8 @@ struct AskGlass: View {
             if case .thinking(let id) = face { layer(true) { thinkingFace(id) } }
             if case .answer(let id) = face { layer(true) { answerFace(id) } }
         }
+        // The glass is its frame, whatever the faces measure: the field, faded under his question, stayed its width.
+        .frame(width: max(1, frame.width), height: max(1, frame.height), alignment: .topLeading)
         .background {
             if solid {
                 model.paper
@@ -235,6 +239,13 @@ struct AskGlass: View {
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: corner, style: .continuous))
         .shadow(color: .black.opacity(0.12), radius: 20, y: 10)
         .animation(.easeOut(duration: (reduce ? 0.16 : 0.2) * Self.k), value: face)
+    }
+
+    private var busy: Bool {
+        switch face {
+        case .thinking(let id), .answer(let id): model.thinking == id
+        case .none, .field: false
+        }
     }
 
     /// A face of the glass: cross-fades with the others, blurring as it goes, unless motion is reduced.
@@ -283,7 +294,7 @@ struct AskGlass: View {
                                         .frame(width: 25, height: 44).contentShape(Rectangle())
                                 }
                                 .buttonStyle(Pressed()).accessibilityLabel(m.name)
-                                .onHover { hovered = $0 ? m : (hovered == m ? nil : hovered) }
+                                .onPointer { hovered = $0 ? m : (hovered == m ? nil : hovered) }
                             }
                         }
                         .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .trailing)).combined(with: .offset(x: 8)))

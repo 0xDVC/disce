@@ -645,6 +645,7 @@ final class ReaderModel {
         case "ready": pageReady()
         case "place": placed(m)
         case "scrolled":
+            clearLight()
             // In the scroll layout the words slide out from under the capsule and card, so they close, as in a PDF.
             if selection != nil { selection = nil }
             if openMark != nil { openMark = nil }
@@ -755,7 +756,8 @@ final class ReaderModel {
             if settings.layout == .scroll { reachedEnd() } else { Task { await finishIfRead() } }
         }
         revealPending()
-        if samePage, askStage != .hidden { Task { await followAskWords() } }
+        clearLight()
+        if samePage, askStage != .hidden { Task { await followAskWords(); await lightReading() } }
     }
 
     /// A turn past the first or last page of the file: on to the chapter that way.
@@ -1222,9 +1224,9 @@ final class ReaderModel {
     /// Where the words an answer quotes stand on screen; none when they aren't in view. Never moves the page.
     func quoteLines(_ cite: Cite) async -> [CGRect] {
         if let pdf {
-            guard let v = pdfView, let page = pdf.page(at: cite.spine), v.visiblePages.contains(page), let text = page.string,
-                  let r = relocate(cite.quote, prefix: nil, suffix: nil, near: cite.offset, in: text),
-                  let sel = page.selection(for: r) else { return [] }
+            // Found as a page link finds them, in the page's words with its formulas back in place.
+            guard let v = pdfView, let page = pdf.page(at: cite.spine), v.visiblePages.contains(page),
+                  let sel = Self.selection(cite.quote, near: cite.offset, on: page) else { return [] }
             return Self.lines(sel.selectionsByLine().map(pdfRect), in: CGRect(origin: .zero, size: v.bounds.size))
         }
         guard cite.spine == spine else { return [] }
@@ -1235,6 +1237,42 @@ final class ReaderModel {
         guard let web, let data = try? JSONSerialization.data(withJSONObject: args) else { return [] }
         let v = try? await web.evaluateJavaScript("window.disce ? disce.\(fn)(...\(String(decoding: data, as: UTF8.self))) : []")
         return (v as? [[Double]] ?? []).compactMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
+    }
+
+    /// Light on the page: the passage while its first question is answered, and the words a page link under an
+    /// answer rests on while it is pointed at. Both are in the page layer's coordinates.
+    private(set) var readingLines: [CGRect] = []
+    private(set) var litLines: [CGRect] = []
+    private(set) var quoteLit = false
+    @ObservationIgnored private var pointedAt: Cite?
+
+    /// The passage lit while his first question about it is answered; nothing at any other stage.
+    func lightReading() async {
+        guard case .thinking = askStage else { readingLines = []; return }
+        let lines = await askLines()
+        if case .thinking = askStage { readingLines = lines }
+    }
+
+    /// A page link pointed at, or let go: its words light where they stand, if they're in view. A reply that comes
+    /// after the pointer has left is dropped.
+    func light(_ cite: Cite, _ on: Bool) async {
+        guard on else {
+            if pointedAt == cite { pointedAt = nil; quoteLit = false }
+            return
+        }
+        pointedAt = cite
+        let lines = await quoteLines(cite)
+        guard pointedAt == cite, !lines.isEmpty else { return }
+        litLines = lines
+        quoteLit = true
+    }
+
+    /// The words moved under the light: a page turned, scrolled or laid out again.
+    private func clearLight() {
+        readingLines = []
+        litLines = []
+        quoteLit = false
+        pointedAt = nil
     }
 
     /// Lines in view, a line's pieces joined into one box.
@@ -2685,6 +2723,7 @@ final class ReaderModel {
             if abs(z - pdfZoom) > 0.01 { pdfZoom = z }
         }
         moved()
+        clearLight()
         if selection != nil { selection = nil }
         if openMark != nil { openMark = nil }
         placeShowMarks()

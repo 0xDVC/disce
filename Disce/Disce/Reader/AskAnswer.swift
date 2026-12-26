@@ -45,6 +45,7 @@ struct AskAnswer: View {
     private var busy: Bool { model.thinking == id }
     /// Questions he opened past their first three lines.
     @State private var whole: Set<UUID> = []
+    @FocusState private var pointed: Cite?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -95,6 +96,12 @@ struct AskAnswer: View {
         .frame(width: width, height: max(1, height), alignment: .top)
         .overlay(alignment: .topTrailing) { close }
         .animation(.settling(0.3), value: turns)
+        .onChange(of: pointed) { old, new in
+            Task {
+                if let old { await model.light(old, false) }
+                if let new { await model.light(new, true) }
+            }
+        }
         // The field takes the caret once the answer has settled, and again as each one arrives.
         .task {
             try? await Task.sleep(for: .seconds(0.4))
@@ -224,6 +231,9 @@ struct AskAnswer: View {
                     .font(.system(size: 13, weight: .medium))
                 }
                 .buttonStyle(.coralLink).help(c.quote)
+                // Pointed at or focused, the words it rests on light up on the page.
+                .onPointer { on in Task { await model.light(c, on) } }
+                .focused($pointed, equals: c)
             }
         }
         .padding(.top, 10)
@@ -307,7 +317,7 @@ private struct Row<Label: View>: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(Pressed(scale: 0.98))
-        .onHover { over = $0 }
+        .onPointer { over = $0 }
     }
 }
 

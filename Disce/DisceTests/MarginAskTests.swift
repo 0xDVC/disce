@@ -224,6 +224,30 @@ struct MarginAskTests {
         }
     }
 
+    @Test func aQuoteOnThePageIsLitWhereItStands() async throws {
+        try await openedBook(Self.page) { model in
+            let web = try #require(model.web)
+            // The words' own boxes, from the page itself rather than from the script under test.
+            let own = """
+                (() => { const t = document.querySelector('p').firstChild, r = document.createRange();
+                r.setStart(t, 8); r.setEnd(t, 23);
+                return [...r.getClientRects()].filter(q => q.width > 1).map(q => [q.left, q.top, q.width, q.height]); })()
+                """
+            let boxes = try #require(try await web.evaluateJavaScript(own) as? [[Double]]).map {
+                CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3])
+            }
+            let lines = await model.quoteLines(Cite(quote: "three four five", spine: model.spine, offset: 8, page: nil))
+            #expect(!lines.isEmpty)
+            for line in lines {
+                #expect(web.bounds.insetBy(dx: -1, dy: -1).contains(line), "\(line)")
+                #expect(boxes.contains { abs($0.minX - line.minX) < 2 && abs($0.minY - line.minY) < 2 && abs($0.maxX - line.maxX) < 2 },
+                        "\(line) \(boxes)")
+            }
+            let elsewhere = await model.quoteLines(Cite(quote: "three four five", spine: model.spine + 1, offset: 8, page: nil))
+            #expect(elsewhere.isEmpty)
+        }
+    }
+
     @Test func whatFollowsAnAnswer() {
         func after(_ d: Depth, beyond: String = "", failed: Bool = false) -> [AskPebble] {
             askPebbles(after: AskTurn(depth: d, question: "q", answer: failed ? "" : "a", beyond: beyond, failed: failed))

@@ -37,18 +37,29 @@ struct PageLayer: View {
     let model: ReaderModel
     /// Where the controls are, for the AppKit view this is in.
     let hits = HitFrames()
+    let pointer = Pointer()
 
     var body: some View {
         GeometryReader { g in layer(g.size) }
             .coordinateSpace(.named("layer"))
+            .environment(pointer)
             // Hosted by AppKit, so it doesn't inherit the reader's color scheme; it takes the reader's own.
             .environment(\.colorScheme, model.dark ? .dark : .light)
             .animation(.smooth(duration: 0.22), value: model.openMark)
     }
 
     @ViewBuilder func layer(_ size: CGSize) -> some View {
+        // Light on the book's lines, under the glass: the words he asked about while the book reads them, and the
+        // words a page link under the answer rests on.
+        if !model.readingLines.isEmpty {
+            PageLight(lines: model.readingLines, kind: .reading).transition(.opacity.animation(.easeOut(duration: 0.25)))
+        }
+        PageLight(lines: model.litLines, kind: .quote)
+            .opacity(model.quoteLit ? 1 : 0)
+            .animation(.easeOut(duration: 0.25), value: model.quoteLit)
         // One piece of glass for asking, from the words selected to the answer, always there to move between them.
         AskGlass(model: model, size: size, hits: hits)
+            .task(id: model.askStage) { await model.lightReading() }
         if let ref = model.openMark, !model.asking, let h = model.mark(ref.id) {
             let r = model.markRect
             let w: CGFloat = 364, need: CGFloat = 250
@@ -112,6 +123,36 @@ private struct NoteArrivalMark: View {
             .allowsHitTesting(false)
             .onAppear { withAnimation(.settling(0.18)) { here = true } }
     }
+}
+
+/// Where the pointer is over the page layer, in its coordinates; nil when it's elsewhere.
+@Observable final class Pointer {
+    var at: CGPoint?
+}
+
+/// Hover for a view on the page layer, worked out from its frame and the pointer `LayerHost` passes on.
+private struct PointerHover: ViewModifier {
+    let action: (Bool) -> Void
+    @Environment(Pointer.self) private var pointer: Pointer?
+    @State private var frame: CGRect = .null
+    @State private var over = false
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("layer")) } action: { frame = $0; update() }
+            .onChange(of: pointer?.at) { update() }
+            .onDisappear { if over { over = false; action(false) } }
+    }
+
+    private func update() {
+        let now = pointer?.at.map(frame.contains) ?? false
+        if now != over { over = now; action(now) }
+    }
+}
+
+extension View {
+    /// `onHover` for views on the page layer.
+    func onPointer(_ action: @escaping (Bool) -> Void) -> some View { modifier(PointerHover(action: action)) }
 }
 
 /// Frames of the floating controls, so the layer above the web view takes clicks only on them.
@@ -185,6 +226,15 @@ final class LayerHost: NSHostingView<PageLayer> {
 
     /// A scroll an open card has no use for, over its passage or its field, stays with the card. AppKit handed it on to
     /// the page, which moved in the Scroll layout and closed the card.
+    // SwiftUI's own hover never reaches the views on the glass, so the pointer is passed to them from here.
+    override func mouseMoved(with e: NSEvent) { point(e); super.mouseMoved(with: e) }
+    override func mouseEntered(with e: NSEvent) { point(e); super.mouseEntered(with: e) }
+    override func mouseExited(with e: NSEvent) { rootView.pointer.at = nil; super.mouseExited(with: e) }
+    private func point(_ e: NSEvent) {
+        var p = convert(e.locationInWindow, from: nil)
+        if !isFlipped { p.y = bounds.height - p.y }
+        rootView.pointer.at = p
+    }
     override func scrollWheel(with e: NSEvent) {
         var p = convert(e.locationInWindow, from: nil)
         if !isFlipped { p.y = bounds.height - p.y }
