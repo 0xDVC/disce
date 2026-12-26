@@ -124,6 +124,53 @@ struct MarginAskTests {
         }
     }
 
+    @Test func theDotOpensTheConversation() async throws {
+        try await openedBook(Self.page) { model in
+            let gate = Gate()
+            gate.open = true
+            Self.answering(model, gate)
+            Self.select(model, 8, 18)
+            #expect(model.askSelected(.question, "Why?"))
+            let id = try #require(model.marks.first?.id)
+            try await Self.until { model.askStage == .answer(id) }
+            let web = try #require(model.web)
+            let dot = "getComputedStyle(document.querySelector('.disce-ask')).visibility"
+            // Hidden while the glass is open on it, which folds into it.
+            #expect(try await web.evaluateJavaScript(dot) as? String == "hidden")
+            model.putAwayAsk()
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(model.askStage == .hidden)
+            #expect(try await web.evaluateJavaScript(dot) as? String == "visible")
+            _ = try await web.evaluateJavaScript("document.querySelector('.disce-ask').click(); 1")
+            try await Self.until { model.askStage == .answer(id) }
+            #expect(model.askStage == .answer(id))
+            #expect(model.markRect.width > 0)
+        }
+    }
+
+    @Test func resizingMovesTheGlassWithItsWords() async throws {
+        let words = (0..<60).map { "word\($0)" }.joined(separator: " ")
+        let page = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>\(words)</p></body></html>"
+        try await openedBook(page) { model in
+            let gate = Gate()
+            gate.open = true
+            Self.answering(model, gate)
+            let start = (words as NSString).range(of: "word40").location
+            model.receive(["type": "select", "text": "word40 word41", "start": start, "end": start + 13, "rect": [40.0, 60, 120, 20]])
+            #expect(model.askSelected(.question, "Why?"))
+            let id = try #require(model.marks.first?.id)
+            try await Self.until { model.askStage == .answer(id) }
+            let window = try #require(model.web?.window)
+            window.setContentSize(CGSize(width: 520, height: 500))
+            try await Task.sleep(for: .milliseconds(900))
+            let lines = await model.askLines()
+            let now = lines.reduce(CGRect.null) { $0.union($1) }
+            #expect(!lines.isEmpty)
+            #expect(abs(model.markRect.minX - now.minX) < 1 && abs(model.markRect.minY - now.minY) < 1, "\(model.markRect) \(now)")
+            #expect(model.askStage == .answer(id))
+        }
+    }
+
     @Test func puttingAwayTheFieldLeavesNoMark() async throws {
         try await openedBook(Self.page) { model in
             Self.select(model, 8, 18)

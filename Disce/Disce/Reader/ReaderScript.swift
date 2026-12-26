@@ -96,6 +96,13 @@ function sheet() {
   @keyframes disce-note-in{from{opacity:0;transform:scale(.6)}}
   @media (prefers-reduced-motion:reduce){@keyframes disce-note-in{from{opacity:0}}}
   .disce-note::after{content:'';width:5px;height:5px;border-radius:1.5px;background:#fff}
+  .disce-ask{all:unset;position:absolute!important;box-sizing:border-box;display:grid;place-items:center;width:15px;height:15px;
+    pointer-events:auto;cursor:default}
+  .disce-ask::before{content:'';position:absolute;inset:-4px}
+  .disce-ask::after{content:'';width:11px;height:11px;border-radius:50%;background:${S.dots.question};
+    box-shadow:0 0 0 1.5px ${S.bg},0 1px 3px rgba(0,0,0,.25);transition:transform 180ms cubic-bezier(.23,1,.32,1)}
+  .disce-ask:hover::after{transform:scale(1.35)}
+  .disce-ask.open{visibility:hidden}
   ::highlight(hl-find){background-color:rgba(255,149,0,.38)}
   html.paged{height:100vh!important;overflow:hidden!important}
   /* Layers of their own, so a page turned or followed under the fingers is moved, not painted again. */
@@ -461,12 +468,12 @@ function setHighlights(list) {
         .sort((a, b) => a[0] - b[0])[0]?.[1];
       if (!img) { gone.push(h.id); continue; }
       const r = document.createRange(); r.selectNode(img);
-      hlRanges.push([h.id, r]); marked.push({id: h.id, r, color: h.color, note: h.note, img});
+      hlRanges.push([h.id, r]); marked.push({id: h.id, r, color: h.color, note: h.note, asked: h.asked, img});
       continue;
     }
     if (!spots.has(h.id)) continue;
     const [a, b] = spots.get(h.id), r = rangeFor(a, b); if (!r) continue;
-    hlRanges.push([h.id, r]); marked.push({id: h.id, r, color: h.color, note: h.note});
+    hlRanges.push([h.id, r]); marked.push({id: h.id, r, color: h.color, note: h.note, asked: h.asked});
     // A highlight saved without a page learns its own, from where its words start.
     const label = h.page == null && labelAt(a);
     if (label) pages.push([h.id, label]);
@@ -551,7 +558,7 @@ function drawBands() {
         + `height:${ln.b - ln.t + 2 * ln.pad}px;background:${S.marks[m.color]}`;
       bands.appendChild(d);
     }
-    if (!m.note || !head) continue;
+    if (!(m.note || m.asked) || !head) continue;
     // In the margin right of the text, level with the first line, as Books marks a note.
     let right;
     if (paged()) {
@@ -561,11 +568,21 @@ function drawBands() {
       const n = m.img || m.r.startContainer, block = (n.nodeType === 1 ? n : n.parentElement).closest('p,li,dd,blockquote,div,section,body');
       right = block.getBoundingClientRect().right - o.left - parseFloat(getComputedStyle(block).paddingRight);
     }
-    const top = head.top - o.top + (head.height - 15) / 2;
-    const b = document.createElementNS(x, 'button');
-    b.className = 'disce-note'; b.dataset.id = m.id; b.title = 'Open Note'; b.setAttribute('aria-label', 'Open Note');
-    b.style.cssText = `left:${right + (paged() ? 6 : 10)}px;top:${top}px;background:${S.dots[m.color]}`;
-    notes.appendChild(b);
+    const top = head.top - o.top + (head.height - 15) / 2, left = right + (paged() ? 6 : 10);
+    if (m.note) {
+      const b = document.createElementNS(x, 'button');
+      b.className = 'disce-note'; b.dataset.id = m.id; b.title = 'Open Note'; b.setAttribute('aria-label', 'Open Note');
+      b.style.cssText = `left:${left}px;top:${top}px;background:${S.dots[m.color]}`;
+      notes.appendChild(b);
+    }
+    // A passage asked about: a dot in the question's blue, under the note's marker when it has one.
+    if (m.asked) {
+      const b = document.createElementNS(x, 'button');
+      b.className = 'disce-ask' + (m.id === askOpen ? ' open' : ''); b.dataset.id = m.id;
+      b.title = 'Open Your Question'; b.setAttribute('aria-label', 'Open Your Question');
+      b.style.cssText = `left:${left}px;top:${top + (m.note ? 18 : 0)}px`;
+      notes.appendChild(b);
+    }
   }
 }
 document.addEventListener('click', e => {
@@ -573,6 +590,38 @@ document.addEventListener('click', e => {
   e.preventDefault(); e.stopPropagation();
   T.reveal(b.dataset.id);
 }, true);
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('.disce-ask'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const h = hlRanges.find(x => x[0] === b.dataset.id);
+  if (h) post({type: 'tapAsk', id: b.dataset.id, rect: box(h[1])});
+}, true);
+/* The passage whose glass is open has no dot meanwhile: the glass folds into it as it closes. */
+let askOpen = null;
+T.askOpen = id => { askOpen = id; for (const b of notes.querySelectorAll('.disce-ask')) b.classList.toggle('open', b.dataset.id === id); };
+/* Words' lines on screen, one box a line: a line's pieces, as round a formula, are joined. */
+function lineBoxes(r) {
+  const out = [];
+  for (const q of r.getClientRects()) {
+    if (q.width <= 1 || q.height <= 1 || q.right <= 0 || q.left >= innerWidth || q.bottom <= 0 || q.top >= innerHeight) continue;
+    const l = out.find(b => Math.abs(b[1] - q.top) < 4 && q.left <= b[0] + b[2] + 30 && q.right >= b[0] - 30);
+    if (!l) { out.push([q.left, q.top, q.width, q.height]); continue; }
+    const x = Math.min(l[0], q.left), y = Math.min(l[1], q.top);
+    l[2] = Math.max(l[0] + l[2], q.right) - x; l[3] = Math.max(l[1] + l[3], q.bottom) - y; l[0] = x; l[1] = y;
+  }
+  return out;
+}
+/* The lines of a highlight, or of the words selected for null. */
+T.askLines = id => {
+  const h = id && hlRanges.find(x => x[0] === id), s = getSelection();
+  const r = h ? h[1] : s.rangeCount && !s.isCollapsed ? s.getRangeAt(0) : null;
+  return r ? lineBoxes(r) : [];
+};
+/* A quote's lines where they are on screen, found as T.spot finds them. It never moves the page. */
+T.quoteLines = (o, text) => {
+  const f = relocate(fullText(), {text, start: o, prefix: '', suffix: ''}), r = f && rangeFor(f[0], f[1]);
+  return r ? lineBoxes(r) : [];
+};
 /* A range's or an element's box, in the page's coordinates. */
 /* Where words sit on this page: the union of their line boxes, leaving out empty boxes and any on the pages either
    side (a triple-click's range runs on into the next page's first paragraph, laid out off screen). Words that run
@@ -1006,7 +1055,7 @@ document.addEventListener('mousedown', e => { dx = e.clientX; dy = e.clientY; })
 document.addEventListener('mouseup', e => {
   still = window.scrollY;
   if (e.button !== 0 || e.ctrlKey || noteLink(e.target) || (figureAt(e) && getSelection().isCollapsed)
-      || (e.target.closest && e.target.closest('.disce-show, .disce-note'))) return;
+      || (e.target.closest && e.target.closest('.disce-show, .disce-note, .disce-ask'))) return;
   mx = e.clientX; my = e.clientY;
   const tap = e.detail === 1 && !e.shiftKey && Math.hypot(mx - dx, my - dy) < 4;
   setTimeout(() => { if (tap) getSelection().removeAllRanges(); sel(true); }, 0);

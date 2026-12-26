@@ -481,7 +481,7 @@ final class PagedPDFView: PDFView {
         let p = convert(event.locationInWindow, from: nil)
         // Words selected inside a highlight come before the highlight around them.
         if model.selection != nil, model.pdfSelected(at: p) { return model.contextMenu(mark: nil, at: nil) }
-        if let (id, r) = model.pdfMark(at: p) { return model.contextMenu(mark: id, at: r) }
+        if let (id, r, _) = model.pdfMark(at: p) { return model.contextMenu(mark: id, at: r) }
         // Words selected elsewhere don't matter to a figure under the pointer; words selected in it do.
         if !model.pdfSelected(at: p), let menu = model.pdfFigureMenu(at: p) { return menu }
         if currentSelection == nil, model.pdfSelectListing(at: p) { return model.contextMenu(mark: nil, at: model.selection?.rect) }

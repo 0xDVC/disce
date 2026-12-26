@@ -59,8 +59,9 @@ nonisolated final class ThemedPage: PDFPage {
 /// view lays a highlight on itself, a square multiplied over the words even on a dark page, without asking this
 /// class, so it isn't shown.
 nonisolated final class MarkAnnotation: PDFAnnotation {
-    /// A line of a highlight, a note's marker beside it, or the frame round a figure highlighted itself.
-    enum Shape { case line, marker, frame }
+    /// A line of a highlight, a note's marker beside it, the frame round a figure highlighted itself, or the dot of a
+    /// passage asked about.
+    enum Shape { case line, marker, frame, asked }
     private(set) var shape = Shape.line
     /// A marker still growing into place, drawn over the page meanwhile (`ReaderModel.bringInNoteMark`).
     var waits = false
@@ -82,6 +83,13 @@ nonisolated final class MarkAnnotation: PDFAnnotation {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.setFillColor(color.cgColor)
+        if shape == .asked {
+            ctx.fillEllipse(in: bounds)
+            ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.15))
+            ctx.setLineWidth(0.4)
+            ctx.strokeEllipse(in: bounds.insetBy(dx: 0.2, dy: 0.2))
+            return
+        }
         if shape == .marker {
             ctx.fillEllipse(in: bounds)
             ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.15))

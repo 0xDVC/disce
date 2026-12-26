@@ -12,6 +12,7 @@ Unreleased to the version and date, and copy that section into the update's note
 ## [Unreleased]
 
 ### Added
+- A blue dot beside a passage opens the questions you asked there.
 - When an answer in Ask turns on something easier to see than to read, a line under it offers to show you, such as
   "Show me how the queue grows when requests outpace the server". Nothing is drawn unless you click it, and later the
   same line opens the figure.

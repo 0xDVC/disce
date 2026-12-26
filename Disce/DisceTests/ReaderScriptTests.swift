@@ -613,6 +613,67 @@ struct ReaderScriptTests {
         #expect(drawn == "question,key,question true")
     }
 
+    /// A passage asked about: its question's dot, and where its lines are.
+    static let askSettings = settings.replacingOccurrences(of: ##""dots":{}"##, with: ##""dots":{"question":"#95b9ff","key":"#efd039"}"##)
+    static func asked(_ id: String, _ a: Int, _ b: Int, _ text: String, note: Bool = false, asked: Bool = true) -> String {
+        "{id: '\(id)', start: \(a), end: \(b), color: 'question', text: '\(text)', prefix: null, suffix: null, note: \(note), asked: \(asked), page: '1', figure: null}"
+    }
+
+    @Test func aPassageAskedAboutHasADotLevelWithItsFirstLine() async throws {
+        let page = await Page("<html><body><p>The unit of a network is a node.</p></body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.askSettings), anchors: [], target: {kind: 'start'}, highlights: [\(Self.asked("q", 4, 8, "unit"))]})")
+        try await Task.sleep(for: .milliseconds(300))
+        let got = try #require(try await page.web.evaluateJavaScript("""
+            (() => { const d = document.querySelectorAll('.disce-ask'), t = document.querySelector('p').firstChild, r = document.createRange();
+              r.setStart(t, 4); r.setEnd(t, 8); const l = r.getClientRects()[0], b = d[0].getBoundingClientRect();
+              return [d.length, Math.abs((b.top + b.bottom) / 2 - (l.top + l.bottom) / 2)]; })()
+            """) as? [Double])
+        #expect(got[0] == 1)
+        #expect(got[1] < 2, "\(got[1]) off")
+    }
+
+    @Test func aNoteAndAQuestionDontOverlap() async throws {
+        let page = await Page("<html><body><p>The unit of a network is a node.</p></body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.askSettings), anchors: [], target: {kind: 'start'}, highlights: [\(Self.asked("q", 4, 8, "unit", note: true))]})")
+        try await Task.sleep(for: .milliseconds(300))
+        let apart = try await page.web.evaluateJavaScript("""
+            (() => { const n = document.querySelector('.disce-note'), a = document.querySelector('.disce-ask');
+              if (!n || !a) return 'missing'; const p = n.getBoundingClientRect(), q = a.getBoundingClientRect();
+              return p.bottom <= q.top || q.bottom <= p.top || p.right <= q.left || q.right <= p.left ? 'apart' : 'overlap'; })()
+            """) as? String
+        #expect(apart == "apart")
+    }
+
+    @Test func openAskHidesItsDot() async throws {
+        let page = await Page("<html><body><p>The unit of a network is a node.</p></body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.askSettings), anchors: [], target: {kind: 'start'}, highlights: [\(Self.asked("q", 4, 8, "unit"))]})")
+        try await Task.sleep(for: .milliseconds(300))
+        let shown = "getComputedStyle(document.querySelector('.disce-ask')).visibility"
+        #expect(try await page.web.evaluateJavaScript("disce.askOpen('q'); \(shown)") as? String == "hidden")
+        // Drawn again while open, it stays hidden.
+        #expect(try await page.web.evaluateJavaScript("disce.highlights([\(Self.asked("q", 4, 8, "unit"))]); \(shown)") as? String == "hidden")
+        #expect(try await page.web.evaluateJavaScript("disce.askOpen(null); \(shown)") as? String == "visible")
+    }
+
+    @Test func quoteLinesDontMoveThePage() async throws {
+        let page = await Page("<html><body>\(Self.body)</body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        try await Task.sleep(for: .milliseconds(300))
+        let place = page.place, at = "[scrollX, scrollY, document.scrollingElement.scrollLeft].join()"
+        let before = try await page.web.evaluateJavaScript(at) as? String
+        let here = try #require(try await page.web.evaluateJavaScript("disce.quoteLines(0, '1. Elizabeth walked on alone')") as? [[Double]])
+        let away = try #require(try await page.web.evaluateJavaScript("disce.quoteLines(60000, '399. Elizabeth walked on alone')") as? [[Double]])
+        #expect(here.count == 1 && here[0][0] >= 0 && here[0][0] + here[0][2] <= 900)
+        #expect(away.isEmpty)
+        #expect(try await page.web.evaluateJavaScript(at) as? String == before)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(page.place == place)
+    }
+
     /// A cover in the Library opens its book on one click, so a double-click's second click lands on the page.
     @Test func aDoubleClickBegunInAnotherWindowIsLeftAlone() {
         let gap = NSEvent.doubleClickInterval / 2

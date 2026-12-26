@@ -116,11 +116,11 @@ final class ReaderModel {
                 }
             }
             if oldValue != nil, openMark != oldValue { noting = nil }
-            if openMark != oldValue { noteAtOpen = openMark.flatMap { mark($0.id)?.note }; asking = false }
+            if openMark != oldValue { noteAtOpen = openMark.flatMap { mark($0.id)?.note }; asking = false; showAskDots() }
         }
     }
     /// The open card shows Ask instead of the note. Any way the card closes ends it.
-    var asking = false
+    var asking = false { didSet { if asking != oldValue { showAskDots() } } }
 
     /// What the margin ask is about: words selected and not yet kept, or a highlight.
     enum AskTarget: Equatable { case words(PageSelectionKey), mark(UUID) }
@@ -647,6 +647,9 @@ final class ReaderModel {
             markRect = rect(m["rect"])
             openMark = MarkRef(id: id)
         case "note": openNote(m)
+        case "tapAsk":
+            guard let s = m["id"] as? String, let id = UUID(uuidString: s) else { return }
+            openAsk(id, at: rect(m["rect"]))
         case "figure": openFigure(m)
         case "anchors": reanchor(m)
         case "showMe":
@@ -702,6 +705,7 @@ final class ReaderModel {
     /// The page in front changed, or was laid out again.
     private func placed(_ m: [String: Any]) {
         let newPage = m["page"] as? Int ?? 0
+        let samePage = newPage == page
         let was = library.record(record.id)?.position
         // The card and capsule belong to words on this page; a page turn closes them.
         if newPage != page { openMark = nil; selection = nil; footnote = nil; figure = nil; figureOpen = false }
@@ -734,6 +738,7 @@ final class ReaderModel {
             if settings.layout == .scroll { reachedEnd() } else { Task { await finishIfRead() } }
         }
         revealPending()
+        if samePage, askStage != .hidden { Task { await followAskWords() } }
     }
 
     /// A turn past the first or last page of the file: on to the chapter that way.
@@ -1149,6 +1154,95 @@ final class ReaderModel {
         return true
     }
 
+    /// Where the glass goes in a page layer of `size`, for the words selected or the open passage.
+    func askPlace(in size: CGSize) -> AskPlace? {
+        let words: CGRect, last: Int?
+        if asking, let ref = openMark, let h = mark(ref.id) { words = markRect; last = h.lastSpine }
+        else if openMark == nil, let s = selection { words = s.rect; last = s.endSpine ?? s.spine }
+        else { return nil }
+        guard !words.isEmpty else { return nil }
+        if let pdf {
+            // The column is the page's own text, as for a note's marker, on the page the words end on.
+            var column = 0...size.width
+            if let page = last.flatMap(pdf.page(at:)), let text = page.selection(for: page.bounds(for: .cropBox))?.bounds(for: page) {
+                let r = pdfRect(text, on: page)
+                if r.width > 0 { column = r.minX...r.maxX }
+            }
+            return AskPlace(size: size, top: PageArea.bar, words: words, column: column)
+        }
+        let paged = settings.layout != .scroll
+        return AskPlace(size: size, top: paged ? 0 : PageArea.bar, words: words,
+                        column: AskPlace.bookColumn(words: words, width: size.width, layout: settings.layout, type: settings.size))
+    }
+
+    /// The middle of a passage's question dot, which the glass folds into; nil when it isn't on this page.
+    func askDot(_ id: UUID, in size: CGSize) -> CGPoint? {
+        guard let h = mark(id) else { return nil }
+        if pdf != nil {
+            let dot = pdfMarks[id]?.first { ($0 as? MarkAnnotation)?.shape == .asked }
+            return dot.map { let r = pdfRect($0); return CGPoint(x: r.midX, y: r.midY) }
+        }
+        guard h.spine == spine, openMark?.id == id, let place = askPlace(in: size) else { return nil }
+        let words = place.words, line = min(words.height, settings.size * 1.2)
+        return CGPoint(x: place.column.upperBound + (settings.layout == .scroll ? 17.5 : 13.5),
+                       y: words.minY + line / 2 + (h.note.isEmpty ? 0 : 18))
+    }
+
+    /// The lines of the open passage, else of the words selected, on screen in the page layer's coordinates.
+    func askLines() async -> [CGRect] {
+        if pdf != nil {
+            guard let v = pdfView else { return [] }
+            let lines: [CGRect] = if let id = openMark?.id {
+                (pdfMarks[id] ?? []).compactMap { ($0 as? MarkAnnotation)?.shape == .line ? pdfRect($0) : nil }
+            } else {
+                v.currentSelection?.selectionsByLine().map(pdfRect) ?? []
+            }
+            return Self.lines(lines, in: CGRect(origin: .zero, size: v.bounds.size))
+        }
+        return await scriptLines("askLines", openMark?.id.uuidString ?? NSNull())
+    }
+
+    /// Where the words an answer quotes stand on screen; none when they aren't in view. Never moves the page.
+    func quoteLines(_ cite: Cite) async -> [CGRect] {
+        if let pdf {
+            guard let v = pdfView, let page = pdf.page(at: cite.spine), v.visiblePages.contains(page), let text = page.string,
+                  let r = relocate(cite.quote, prefix: nil, suffix: nil, near: cite.offset, in: text),
+                  let sel = page.selection(for: r) else { return [] }
+            return Self.lines(sel.selectionsByLine().map(pdfRect), in: CGRect(origin: .zero, size: v.bounds.size))
+        }
+        guard cite.spine == spine else { return [] }
+        return await scriptLines("quoteLines", cite.offset, cite.quote)
+    }
+
+    private func scriptLines(_ fn: String, _ args: Any...) async -> [CGRect] {
+        guard let web, let data = try? JSONSerialization.data(withJSONObject: args) else { return [] }
+        let v = try? await web.evaluateJavaScript("window.disce ? disce.\(fn)(...\(String(decoding: data, as: UTF8.self))) : []")
+        return (v as? [[Double]] ?? []).compactMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
+    }
+
+    /// Lines in view, a line's pieces joined into one box.
+    nonisolated static func lines(_ boxes: [CGRect], in view: CGRect) -> [CGRect] {
+        var out: [CGRect] = []
+        for b in boxes where b.width > 1 && b.intersects(view) {
+            if let i = out.firstIndex(where: { abs($0.minY - b.minY) < 4 && b.minX <= $0.maxX + 30 && b.maxX >= $0.minX - 30 }) {
+                out[i] = out[i].union(b)
+            } else { out.append(b) }
+        }
+        return out
+    }
+
+    /// The page laid out again with the glass open, as when the window or sidebar changes size: the glass follows its
+    /// words to where they are now, keeping to the column the last of them is in.
+    private func followAskWords() async {
+        let lines = await askLines()
+        guard let last = lines.last, askStage != .hidden else { return }
+        let width = web?.bounds.width ?? 0
+        let column = settings.layout == .scroll ? CGFloat.infinity : (width + 64) / CGFloat(max(1, sideBySide))
+        func on(_ r: CGRect) -> Int { column.isFinite ? Int((r.midX / column).rounded(.down)) : 0 }
+        let words = lines.filter { on($0) == on(last) }.reduce(CGRect.null) { $0.union($1) }
+        if asking, openMark != nil { markRect = words } else if var s = selection { s.rect = words; selection = s }
+    }
+
     /// The glass put away: an open exchange folds into its dot, and words only selected are let go.
     func putAwayAsk() {
         if asking { openMark = nil } else { clearSelection() }
@@ -1163,6 +1257,8 @@ final class ReaderModel {
         let before = talks[h.id] ?? []
         talks[h.id, default: []].append(AskTurn(depth: depth, question: q))
         thinking = h.id
+        // Its dot is drawn now, so the glass has somewhere to fold into however soon it closes.
+        if before.isEmpty { call("highlights", marksJSON); drawPDFMarks() }
         let around = context(h)
         let outline = outline(at: h.spine)
         let index = searchIndex()
@@ -2181,6 +2277,13 @@ final class ReaderModel {
                     drawn.append(a)
                 }
             }
+            // A passage asked about has a dot in the margin, under its note's marker when it has one. Drawn before
+            // the marker, which a new note's arrival looks for last.
+            if talks[h.id]?.isEmpty == false, let first = drawn.first, let page = first.page {
+                let a = askMark(h, beside: first.bounds, top: first.bounds.midY - (h.note.isEmpty ? 0 : 16), on: page)
+                page.addAnnotation(a)
+                drawn.append(a)
+            }
             // A highlight with a note is marked in the margin right of the page's text, level with its first line,
             // as Books marks a note.
             if !h.note.isEmpty, let first = drawn.first, let page = first.page {
@@ -2199,6 +2302,38 @@ final class ReaderModel {
         let right = page.selection(for: page.bounds(for: .cropBox))?.bounds(for: page).maxX ?? box.maxX
         return MarkAnnotation(CGRect(x: max(right, box.maxX) + 8, y: top - d / 2, width: d, height: d),
                               color: h.meaning.nsColor, shape: .marker)
+    }
+
+    /// A passage's question dot, in the margin where its note's marker goes, its middle at `top`.
+    private func askMark(_ h: Highlight, beside box: CGRect, top: CGFloat, on page: PDFPage) -> MarkAnnotation {
+        let d: CGFloat = 11, note = noteMark(h, beside: box, top: top, on: page).bounds
+        let a = MarkAnnotation(CGRect(x: note.midX - d / 2, y: top - d / 2, width: d, height: d), color: Meaning.question.nsColor, shape: .asked)
+        a.waits = asking && openMark?.id == h.id
+        return a
+    }
+
+    /// The open passage's dot goes while its glass is open, which folds into it as it closes.
+    private func showAskDots() {
+        let open = asking ? openMark?.id : nil
+        call("askOpen", open?.uuidString ?? NSNull())
+        guard pdf != nil else { return }
+        var changed = false
+        for (id, drawn) in pdfMarks {
+            for case let a as MarkAnnotation in drawn where a.shape == .asked && a.waits != (id == open) {
+                a.waits = id == open
+                changed = true
+            }
+        }
+        if changed { (pdfView as? PagedPDFView)?.repaint() }
+    }
+
+    /// A passage's question dot clicked: its conversation opens, beside the words.
+    func openAsk(_ id: UUID, at r: CGRect) {
+        clearSelection()
+        markRect = r
+        openMark = MarkRef(id: id)
+        // After the mark: opening one resets this.
+        asking = true
     }
 
     /// Whether the letters either side of a PDF highlight are the ones it was saved between: the same place in the same
@@ -2246,11 +2381,12 @@ final class ReaderModel {
         guard let v = pdfView else { return }
         if let picked = v.currentSelection, take(picked) { return }
         selection = nil
-        guard let (id, r) = pdfMark(at: p) else {
+        guard let (id, r, shape) = pdfMark(at: p) else {
             openMark = nil
             if let f = pdfFigure(at: p) { figureOpen = false; figure = f }
             return
         }
+        if shape == .asked { return openAsk(id, at: r) }
         // The card hangs from the line clicked, which matters when a highlight runs over two pages.
         markRect = r
         openMark = MarkRef(id: id)
@@ -2319,7 +2455,7 @@ final class ReaderModel {
     }
 
     /// The highlight under a point in the PDF view, and the line of it there.
-    func pdfMark(at p: NSPoint) -> (UUID, CGRect)? {
+    func pdfMark(at p: NSPoint) -> (UUID, CGRect, MarkAnnotation.Shape)? {
         guard let v = pdfView, let page = v.page(for: p, nearest: false) else { return nil }
         // Looked up here: PDFKit doesn't find annotations it doesn't show, and it shows none of these.
         let q = v.convert(p, to: page)
@@ -2329,10 +2465,16 @@ final class ReaderModel {
                 let shape = (a as? MarkAnnotation)?.shape
                 // A framed figure stays a figure to the mouse: a click opens it large, a right click its own menu.
                 if shape == .frame { return false }
-                let slack: CGFloat = shape == .marker ? -6 : 0
+                let slack: CGFloat = shape == .marker || shape == .asked ? -6 : 0
                 return a.page === page && a.bounds.insetBy(dx: slack, dy: slack).contains(q)
             }
-            if let hit { return (id, pdfRect(hit)) }
+            if let hit, let shape = (hit as? MarkAnnotation)?.shape {
+                // A dot opens the conversation beside the passage's own lines, not beside the dot.
+                if shape == .asked, let line = drawn.first(where: { ($0 as? MarkAnnotation)?.shape == .line }) {
+                    return (id, pdfRect(line), shape)
+                }
+                return (id, pdfRect(hit), shape)
+            }
         }
         return nil
     }
@@ -2573,7 +2715,8 @@ final class ReaderModel {
         marks.filter { $0.spine == spine }.map {
             ["id": $0.id.uuidString, "start": $0.start, "end": $0.end, "color": $0.meaning.rawValue, "text": $0.text,
              "prefix": $0.prefix ?? NSNull(), "suffix": $0.suffix ?? NSNull(), "note": !$0.note.isEmpty,
-             "page": $0.page ?? NSNull(), "figure": ($0.wordless ? $0.figure : nil) ?? NSNull()]
+             "page": $0.page ?? NSNull(), "figure": ($0.wordless ? $0.figure : nil) ?? NSNull(),
+             "asked": !(talks[$0.id]?.isEmpty ?? true)]
         }
     }
 
