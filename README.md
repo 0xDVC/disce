@@ -12,7 +12,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/screenshot-dark.webp">
-    <img src=".github/screenshot.webp" width="930" alt="Disce open at Tree Recursion in a book, with its contents beside the page. A phrase is highlighted in blue, and a card under it answers the question “Why does that make a tree?”">
+    <img src=".github/screenshot.webp" width="930" alt="Disce open at Tree Recursion in a book, with its contents beside the page. “Tree recursion” is selected, and glass under it answers “Why is it called a tree?”, quoting the book in yellow, with A Simpler Case, Go Deeper and Fold Away below">
   </picture>
 </p>
 
