@@ -282,6 +282,14 @@ struct EPUBTests {
         let typo = await index.search("feedbak ")
         #expect(typo.correction == "feedback" && typo.hits.count == 4)
         #expect(await index.search("zebra ").hits.isEmpty)
+
+        // A whole word typed is that word, in any form, not the start of others: "going" stems to "go", and searched as
+        // "go…" it found "good" and "gopher". Half typed, "goo" still finds "good".
+        let go = SearchIndex([p(0, 0, "We are going home."), p(1, 0, "A good gopher digs."), p(2, 0, "Go now.")])
+        #expect(await go.search("going").hits.map(\.match).sorted() == ["Go", "going"])
+        #expect(await go.search("goo").hits.map(\.match) == ["good"])
+        // On its way to "going", "goi" finds it, though the index keeps only its stem, "go".
+        #expect(await go.search("goi").hits.map(\.match).sorted() == ["Go", "going"])
     }
 
     @Test func `Ask reads earlier chapters he has read, and only points to a later one that shares the question`() async {

@@ -75,6 +75,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- Search finds the word you typed, not every word that starts like it: "going" found "good" and "gopher". A word
+  half typed, such as "goi", finds the words it starts, where it found nothing.
 - Back (⌘[) after a link in a PDF, such as a section number or a citation, returns to the page the link was on. It
   went back past it, to wherever you were before your last jump.
 - Switching to Scroll on a chapter's first page shows the chapter from its top. Its heading sat cut off under the

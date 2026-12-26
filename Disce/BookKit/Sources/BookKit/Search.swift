@@ -174,7 +174,9 @@ public actor SearchIndex {
     public func search(_ query: String, limit: Int = 200) -> SearchResults {
         let terms = Self.terms(query)
         guard !terms.isEmpty else { return SearchResults() }
-        let prefix = !(query.last?.isWhitespace ?? true)
+        // The last word is taken as half typed only while it isn't a word the book has whole. Stemmed, "going" is "go",
+        // and as a prefix it found every word starting "go".
+        let prefix = !(query.last?.isWhitespace ?? true) && words[terms[terms.count - 1]] == nil
         var rows = match(terms, prefix: prefix)
         var correction: String?
         if rows.isEmpty {
@@ -309,7 +311,13 @@ public actor SearchIndex {
     ]
 
     private func match(_ terms: [String], prefix: Bool) -> [(row: Int, marked: String, score: Double)] {
-        let q = terms.enumerated().map { i, t in "\"\(t)\"" + (prefix && i == terms.count - 1 ? "*" : "") }.joined(separator: " ")
+        // A half-typed last word is also the book's words it begins, whole: the index keeps stems, and "goi", on its way
+        // to "going", began none of them ("go"), so typing it emptied the results.
+        let q = terms.enumerated().map { i, t in
+            guard prefix, i == terms.count - 1 else { return "\"\(t)\"" }
+            let whole = words.filter { $0.key.hasPrefix(t) }.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(20).map { "\"\($0.key)\"" }
+            return "(" + (["\"\(t)\"*"] + whole).joined(separator: " OR ") + ")"
+        }.joined(separator: " ")
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, "SELECT rowid, highlight(p, 0, char(1), char(2)), bm25(p) FROM p WHERE p MATCH ? ORDER BY rank LIMIT 1000",
                                  -1, &stmt, nil) == SQLITE_OK else { return [] }
