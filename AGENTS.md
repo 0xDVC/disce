@@ -1,6 +1,6 @@
 # Disce
 
-- Before adding a sheet, alert or other modal, ask why it has to be one (modalzmodalzmodalz.com). Prefer a card or
+- Before adding a sheet, alert or other modal, ask why it has to be one. Prefer a card or
   row inline, a popover or side pane, or acting at once with Undo instead of asking "Are you sure?". Never open one
   the reader didn't ask for, and never one from another or one with steps. A modal that remains does one thing, is
   short, and closes with Escape and a labelled button.
