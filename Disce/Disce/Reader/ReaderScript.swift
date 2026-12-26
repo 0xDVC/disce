@@ -871,7 +871,8 @@ function springHome(v) {
     now: () => { const t = (plays[0].currentTime || 0) / 1000; return [at(t), speed(t)]; },
     stop: () => { sliding = null; clearTimeout(landing); for (const p of plays) p.cancel(); },
   };
-  plays[0].onfinish = () => { if (sliding !== me) return; me.stop(); if (told !== page) report(); };
+  // Measured again at rest: on a page still moving, the first word can come out a letter or two on.
+  plays[0].onfinish = () => { if (sliding !== me) return; me.stop(); report(); };
 }
 /* Stops the page where it is on its way home, and says how fast it was going. */
 function catchPage() {
