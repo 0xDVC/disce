@@ -21,8 +21,8 @@ struct Connected {
 }
 
 /// Practice's opening step after a chapter read to its end: he explains the chapter in his own words with the book
-/// gone, ticks off its key ideas in the author's words, then answers one case where two of them work together (the
-/// socratic-tutor skill's integrative final check). A check is a test, so the case gets no tutor: what he missed is
+/// gone, ticks off its key ideas in the author's words, then answers one case where two of them work together.
+/// A check is a test, so the case gets no tutor: what he missed is
 /// in the cards. `done` gets nil words when he puts it off for the cards.
 struct ChapterCheckStep: View {
     let check: ChapterCheck

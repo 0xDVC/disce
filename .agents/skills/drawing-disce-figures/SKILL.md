@@ -1,17 +1,17 @@
 ---
 name: drawing-disce-figures
-description: "Draws Disce's Show Me figures: interactive explainers that turn one mechanism from a book into a small working model the reader predicts, runs or steps through, and changes, such as Kurose's caravan or a Diffie-Hellman key exchange. Use when building, redrawing, critiquing or prototyping a figure, explainer, visual, simulation or chapter map for a book in Disce. Not for the app's own screens, practice UI or icon."
+description: "Draws Disce's Show Me figures: interactive explainers that turn one mechanism from a book into a small working model the reader predicts, runs or steps through, and changes, such as a caravan of cars through tollbooths or a Diffie-Hellman key exchange. Use when building, redrawing, critiquing or prototyping a figure, explainer, visual, simulation or chapter map for a book in Disce. Not for the app's own screens, practice UI or icon."
 ---
 
 # Drawing Disce figures
 
 A Show Me figure is one mechanism from the section the reader just finished, built as a small machine they can work. The reader sees the setting, predicts what happens in a case the book didn't work through (with a hint and one more try if the first answer is wrong), then watches the model play it out or steps through it, reads why their answer was right or wrong with the book's own sentence, and changes one value to see what moves. Seeing a mechanism work is the point, so the drawing has to read as the real thing at a glance, and everything around it has to stay quiet.
 
-The first Kurose figures were rejected as vibecoded: labelled boxes, coral on everything, text all over the drawing, and a different quiz form under each one. A second pass was still too noisy: two readouts, a big verdict heading, answers left on screen after they stopped mattering, and a say-back box nobody would read. The first figures Disce wrote itself put a 30-word caption, a 26-word question and 10-word choices around a drawing 30 px tall, laid names on top of parts, and gave hints that set sums. This skill and its kit exist so none of that happens again. Use the kit; don't write a figure's page from scratch.
+A figure fails when it reads as a form: labelled boxes, accent colour on everything, text all over the drawing, a new quiz layout each time, readouts and verdicts that stay after they stop mattering, long captions around a tiny drawing, names laid over parts, and hints that set sums. The kit exists to rule those out. Use it; don't write a figure's page from scratch.
 
 ## What gets a figure
 
-Build a figure where the text describes something that changes: a mechanism, a protocol, a process, or a result that depends on a value. Pick from the text, not from the book's figures. Kurose has no figure for Diffie-Hellman, only two sentences and homework problem P9, and it makes one of the best figures in the book. Definitions, history and lists stay as reading.
+Build a figure where the text describes something that changes: a mechanism, a protocol, a process, or a result that depends on a value. Pick from the text, not from the book's figures. A networking textbook may give Diffie-Hellman no figure, only two sentences and a homework problem, and it makes one of the best figures in the book. Definitions, history and lists stay as reading.
 
 Choose the shape from the mechanism:
 
@@ -20,7 +20,7 @@ Choose the shape from the mechanism:
 
 **Never do the book's exercises for the reader.** When the book sets a problem on the mechanism, the figure uses other numbers: P9 asks for p = 11 and g = 2 by hand, so the Diffie-Hellman figure uses p = 23 and g = 5.
 
-**Open on the flaw the mechanism fixes.** Most mechanisms exist because a simpler one fails: one parity bit says a bit flipped but not which, and a key sent in the clear goes straight to Trudy. When the book names that simpler way, the figure's first state or step shows it failing, so the reader knows what the mechanism is for before it arrives.
+**Open on the flaw the mechanism fixes.** Most mechanisms exist because a simpler one fails: one parity bit says a bit flipped but not which, and a key sent in the clear goes straight to Eve. When the book names that simpler way, the figure's first state or step shows it failing, so the reader knows what the mechanism is for before it arrives.
 
 **Play with the model before writing the question.** Build `draw` and `try` first, move the value through its whole range, and ask about the case that surprised you. The best question comes from what the model does, not from the section's summary.
 
@@ -39,8 +39,8 @@ When a figure needs an object the library lacks, add it to `parts.js` in the sam
 
 `mount` reads these fields. The examples set every one between them.
 
-- `source` (`'Kurose and Ross · Section 1.4.1 · Figure 1.17'`), `title`, and `width`, the design width in drawing units. Below it the drawing scales down whole instead of rearranging. As the reader widens the pane, the drawing grows with the words around it, so `draw` is never handed more than 443 units, or `width` when that's more.
-- `ask: { t, say }`: the model time to show with the question, and the caption naming the setting. **The drawing shows everything the question names**, because the reader can't reason about a value they can't see: the Diffie-Hellman figure asks at the end of step 3, with the four values Trudy copied on screen, and the parity figure asks over the finished grid. When the question changes a value, the caption gives the value it starts from, as in "The bucket holds three tokens" before "Now it holds six". The run then starts from the beginning, and the stage fades back to it.
+- `source` (`'Computer Networking · Section 1.4.1 · Figure 1.17'`), `title`, and `width`, the design width in drawing units. Below it the drawing scales down whole instead of rearranging. As the reader widens the pane, the drawing grows with the words around it, so `draw` is never handed more than 443 units, or `width` when that's more.
+- `ask: { t, say }`: the model time to show with the question, and the caption naming the setting. **The drawing shows everything the question names**, because the reader can't reason about a value they can't see: the Diffie-Hellman figure asks at the end of step 3, with the four values Eve copied on screen, and the parity figure asks over the finished grid. When the question changes a value, the caption gives the value it starts from, as in "The bucket holds three tokens" before "Now it holds six". The run then starts from the beginning, and the stage fades back to it.
 - `prompt`: one question about a case the book didn't work through. `choices`: three answers, where the wrong ones are the mistakes readers really make. `right`: the index of the right one.
 - `hint`: one per choice, `null` for the right one. A wrong first answer gets its hint after **Not quite.**, before anything runs, and one more pick. The hint is a question that points at the part of the drawing, or the step of the reasoning, that the wrong answer misses, and never names the right answer: "Alice makes the key without ever learning Bob’s secret. How many secrets does it take, then?"
 - `why`: one explanation per choice, in terms of the model, without the verdict word (the runtime writes **Right.** or **Not quite.**). `lesson`: the sentence that names the book's terms.
@@ -55,7 +55,7 @@ When a figure needs an object the library lacks, add it to `parts.js` in the sam
 
 ## Drawing rules
 
-- **Draw the book's own objects and cast.** Kurose draws tollbooths, cars, routers as pucks and Alice, Bob and Trudy at laptops. A part the reader can name at a glance does the explaining. A labelled rectangle explains nothing.
+- **Draw the book's own objects and cast.** A networking book draws tollbooths, cars, routers as pucks and Alice and Bob at laptops. A part the reader can name at a glance does the explaining. A labelled rectangle explains nothing.
 - **One lit part.** Exactly one thing in the drawing is coral: the part the question is about, such as the caravan's last car or the shared key S. When two linked views show that same quantity, such as a queue in the drawing and its point on the delay curve beside it, it is coral in both, because the shared colour is what tells the reader they're one thing. The only other coral on the panel is the primary button and the page link.
 - **No words in the drawing except values.** No labels, leader lines, legends, dimension lines or gauges in the SVG. A chip may carry a value in the book's notation, because the value is the part. A graph names its two axes in small text at their ends, since an unnamed axis can't be read. Names go in `marks`, one number goes in the meter, and what is happening goes in the caption.
 - **Show a number only when the reader uses it.** A value goes on screen when the mechanism moves it or the question turns on it. The link's length in km, the bit rate and the packet size as three chips over a question about where the bits are is noise: draw the packet long and the link short instead.
@@ -94,7 +94,7 @@ The runtime already does each of these; don't undo them in a figure.
 - **Everything drawn is a function of model time.** `draw` takes `t` and nothing else changes the picture. The runtime moves `t`, so the motion is the model's.
 - Timed: pick `speed` so a run takes 5 to 12 seconds, hold 1.3 to 2.6 seconds on each moment that matters, and give each hold a caption that states the number. A held caption shows only while the run holds on its moment, and fades when the model moves on, so write it about that moment. `runSay` shows from the start until the first hold, so it says what happens first. Stepped: 3 to 6 steps, each with one caption sentence that states what happened, with its numbers when the mechanism moves numbers.
 - **Every number on screen comes from the model.** Compute captions and `doneSay` from the same functions `draw` uses, as the caravan's `where()` and the key exchange's `vals()` do. Never type a result into a sentence. A caption and the drawing show the same moment: when a caption says a value, the drawing shows that value, not the state a step later, such as a counter already moved on. Write a count under ten as a word in a sentence ("two slots are free"), with a small helper, since a digit at the start of a sentence reads as a readout.
-- **Verify the quote and page against the book file** before using them, and give the printed page, not the PDF's page index. Kurose's 8th edition PDF runs 28 pages ahead of its printed numbers.
+- **Verify the quote and page against the book file** before using them, and give the printed page, not the PDF's page index. A textbook's PDF can run dozens of pages ahead of its printed numbers.
 - UI motion belongs to the kit (120 to 260 ms on its ease curve, with a caption crossfade); reduced motion jumps straight to each state.
 
 ## Check it

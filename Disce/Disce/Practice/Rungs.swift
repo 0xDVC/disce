@@ -22,7 +22,7 @@ nonisolated struct Rung: Equatable, Sendable {
 }
 
 /// Every concept's rung, and where a book's unanswered concepts start, rebuilt from the answers in the event log.
-/// Fixed rules, no model, after the socratic-tutor skill's: a level is earned, not given, by two independent checks.
+/// Fixed rules, no model: a level is earned, not given, by two independent checks.
 /// A rung goes up only when two unhelped answers in a row, on different days, both showed more than it: to the lower of
 /// the two. The second is then recall a day on, not what the book or the tutor had just told him. A concept's first
 /// unhelped answer is the first check, from where its book starts; a miss drops it one rung and the checks start over.

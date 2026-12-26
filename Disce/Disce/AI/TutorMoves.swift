@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the tutor does when an answer falls short, in the socratic-tutor skill's order. It never starts with the
+/// What the tutor does when an answer falls short. It never starts with the
 /// answer: first a narrower question at what's missing, then the same idea in a world he knows, then the explanation,
 /// which he can also ask for at any question, and straight after it one question that tests the idea from another
 /// angle.

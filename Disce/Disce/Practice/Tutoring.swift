@@ -1,13 +1,12 @@
 import Foundation
 
 /// What the tutor does after each answer, decided by code from the grade and the turns so far, never by the model.
-/// The socratic-tutor skill's order is a ladder of help: questions at what's missing, then the idea in a world he
-/// knows, then the explanation. What moves him up it is whether his replies are getting anywhere, not how many there
-/// have been. Struggle that makes progress is where the learning is (productive failure, Kapur; help faded by the
-/// quality of his explanations, Salden and colleagues), so the tutor keeps asking while each reply gets closer. A reply
-/// that gets him no closer is the start of wheel-spinning (Beck and Gong), and the same kind of help again rarely
-/// shifts it, so after `patience` of them the tutor goes one rung up, as AutoTutor's hints did. The explanation always
-/// comes in the end: struggle teaches only when one follows it.
+/// The order is a ladder of help: questions at what's missing, then the idea in a world he knows, then the
+/// explanation. What moves him up it is whether his replies are getting anywhere, not how many there have been.
+/// Struggle that makes progress is where the learning is, so the tutor keeps asking while each reply gets closer. A
+/// reply that gets him no closer is the start of wheel-spinning, and the same kind of help again rarely shifts it, so
+/// after `patience` of them the tutor goes one rung up. The explanation always comes in the end: struggle teaches only
+/// when one follows it.
 nonisolated enum Tutoring {
     enum Step: Equatable {
         /// The book's words come up, and he rates himself.

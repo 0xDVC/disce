@@ -2,7 +2,7 @@ import BookKit
 import Foundation
 
 /// Something he met while reading and wants to look into, saved so he can read on: a plan for when to come back to it
-/// is what lets it go (Masicampo and Baumeister, 2011). It is offered when he finishes a section, never before.
+/// is what lets it go. It is offered when he finishes a section, never before.
 nonisolated struct RabbitHole: Codable, Identifiable, Equatable, Sendable {
     /// The words he saved and their place, kept as the highlight they become once he says what he found.
     var at: Highlight

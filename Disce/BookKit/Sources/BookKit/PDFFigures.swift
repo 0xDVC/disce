@@ -9,7 +9,7 @@ public struct PDFFigure: Equatable {
     public let caption: String
 }
 
-/// Finds a page's figures from their captions, as PDFFigures 2.0 does (Clark and Divvala, 2016). A PDF draws a
+/// Finds a page's figures from their captions, as PDFFigures 2.0 does. A PDF draws a
 /// figure as lines, shapes and words like any others, so nothing marks one; its caption does. So: the captions
 /// first, by how they start ("Figure 1.2", "Fig. 3"); then the page's running text, told from the short, scattered
 /// words inside figures by its full lines in paragraphs; then, beside each caption, whatever is drawn between it and

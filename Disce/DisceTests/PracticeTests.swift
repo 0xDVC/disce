@@ -207,7 +207,7 @@ struct RungTests {
         l.level(card, book: book, memory: nil, at: t0)
     }
 
-    /// The socratic-tutor skill's rule: a level is earned by two independent checks, one of them recall later on.
+    /// The rule: a level is earned by two independent checks, one of them recall later on.
     @Test func `a rung takes two unhelped answers on different days, so one right answer earns nothing yet`() {
         let once = Ladder([said("a", .gotIt, day: 0), said("b", .partly, day: 0), said("c", .missed, day: 0)], calendar: utc)
         #expect(level(once, "a") == 0)

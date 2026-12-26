@@ -148,8 +148,8 @@ extension Gateway {
              "question": {"type": "string", "description": "One open question, asked before the learner has the book's words."}}}}}}
         """.utf8))
 
-    /// The question rules come from the socratic-tutor skill: one question, open, asked cold, never giving the answer.
-    /// A mechanism's question sits on the middle rung of Pearl's ladder of causation, doing: what happens when
+    /// The question rules: one question, open, asked cold, never giving the answer.
+    /// A mechanism's question sits on the middle rung of the ladder of causation, doing: what happens when
     /// something changes takes a working model of it, where what goes with what (seeing) can be passed from memory.
     /// Imagining, whether it would have happened had one thing been different, waits for the what-ifs of rung 3.
     nonisolated static let conceptRules = """

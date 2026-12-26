@@ -64,7 +64,7 @@ extension Gateway {
            "closer": {"type": "boolean", "description": "Whether his LATEST REPLY got him closer to the idea than what he wrote before it."}}}
         """.utf8))
 
-    /// The rules come from the socratic-tutor skill: label only what he wrote, never more, and never praise.
+    /// The rules: label only what he wrote, never more, and never praise.
     nonisolated static let labelRules = """
         You read one learner's answer against one passage from the book he is studying, and record what the answer \
         shows about the concept. You do not teach, hint or praise.

@@ -157,7 +157,7 @@ extension Gateway {
            "quote": {"type": "string", "description": "For an explanation, words copied exactly from the PASSAGE it rests on. Otherwise empty."}}}
         """.utf8))
 
-    /// The rules are the socratic-tutor skill's: one question at a time, a narrower question rather than the answer,
+    /// The rules: one question at a time, a narrower question rather than the answer,
     /// no praise, and the book first.
     nonisolated static let tutorRules = """
         You are a Socratic tutor helping one learner understand one idea from the book he is reading. He answered a \

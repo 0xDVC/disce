@@ -10,7 +10,7 @@ Disce runs the script before anyone sees it, laid out in a pane 380 and 760 poin
 
 ## The setting
 
-You can't see the figure, so lay it out by its numbers: work out where each part, chip and mark sits and how wide it is, and keep each clear of the others and of the stage's edges. Draw the book's own objects when the book has them, as Kurose's caravan does. When the book explains the mechanism only in abstract terms, set it in an everyday situation where the same mechanism really works the same way, such as a kitchen for a schedule of tasks, and keep the mapping exact: every part of the setting stands for one part of the mechanism, and every number comes from the model. A setting that only looks like the idea teaches the wrong model. Either way, the `lesson` names the general mechanism by the book's name for it, because transfer comes from seeing the idea apart from any one setting.
+You can't see the figure, so lay it out by its numbers: work out where each part, chip and mark sits and how wide it is, and keep each clear of the others and of the stage's edges. Draw the book's own objects when the book has them, as a networking book's cars and tollbooths do. When the book explains the mechanism only in abstract terms, set it in an everyday situation where the same mechanism really works the same way, such as a kitchen for a schedule of tasks, and keep the mapping exact: every part of the setting stands for one part of the mechanism, and every number comes from the model. A setting that only looks like the idea teaches the wrong model. Either way, the `lesson` names the general mechanism by the book's name for it, because transfer comes from seeing the idea apart from any one setting.
 
 ## The learner
 

@@ -17,7 +17,7 @@ nonisolated struct Reading: Sendable {
     /// A page of an EPUB holds about this many characters: a spell's last position is where its last page starts.
     static let page = 2_500
     /// Faster than this is turning pages, not reading them: about 600 words a minute, past which comprehension
-    /// falls away (Rayner et al., 2016).
+    /// falls away.
     static let fastest = 60.0  // characters a second
     /// For a PDF spell logged without its pages' characters: under this many seconds a page on average is skimming.
     /// A page holds about 1,500 characters, 25 seconds at the fastest.

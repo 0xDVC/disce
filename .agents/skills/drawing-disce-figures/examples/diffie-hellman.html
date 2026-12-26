@@ -41,10 +41,10 @@
 		// gives both the same key S. P9 asks the reader to work out p = 11 and g = 2 by hand, so this uses other numbers.
 		const p = 23, g = 5, sb = 15
 		const dh = {
-			source: 'Example after Kurose and Ross · Section 8.2.2',
+			source: 'Example · Section 8.2.2',
 			title: 'Diffie-Hellman key exchange',
 			width: 440,
-			prompt: 'Trudy copied every number that crossed the network. What else does she need to work out their key?',
+			prompt: 'Eve copied every number that crossed the network. What else does she need to work out their key?',
 			choices: [
 				'Nothing more: she can work it out',
 				'Just one of their secret numbers',
@@ -64,7 +64,7 @@
 			lesson: 'That’s Diffie-Hellman: a shared session key built from public values, safe because working back to a secret takes far too long at real sizes.',
 			quote: 'Diffie-Hellman doesn’t encrypt the messages themselves: it agrees a shared session key, and that key encrypts them.',
 			page: null,
-			ask: { t: 3, say: 'Alice and Bob each kept a secret and sent a public number. Trudy copied everything sent.' },
+			ask: { t: 3, say: 'Alice and Bob each kept a secret and sent a public number. Eve copied everything sent.' },
 			stepMs: 1500,
 			try: { label: 'Alice’s secret number', min: 1, max: p - 2, step: 1, value: 6, out: (v) => `${v}` },
 
@@ -75,9 +75,9 @@
 			get steps() {
 				const { sa, ta, tb, sAlice, sBob } = this.vals()
 				return [
-					{ say: `Alice and Bob agree in the open on p = ${p} and g = ${g}. Trudy sees both.`, ms: 900 },
-					{ say: `Alice keeps a secret, ${sa}, and sends ${g}${sup(sa)} mod ${p} = ${ta}. Trudy copies it on the way.` },
-					{ say: `Bob picks his own secret, ${sb}, and sends ${g}${sup(sb)} mod ${p} = ${tb}. Trudy copies that too.` },
+					{ say: `Alice and Bob agree in the open on p = ${p} and g = ${g}. Eve sees both.`, ms: 900 },
+					{ say: `Alice keeps a secret, ${sa}, and sends ${g}${sup(sa)} mod ${p} = ${ta}. Eve copies it on the way.` },
+					{ say: `Bob picks his own secret, ${sb}, and sends ${g}${sup(sb)} mod ${p} = ${tb}. Eve copies that too.` },
 					{ say: `Alice works out ${tb}${sup(sa)} mod ${p} and Bob ${ta}${sup(sb)} mod ${p}: both get ${sAlice}, a key that never crossed.`, ms: 900 },
 				]
 			},
@@ -95,21 +95,21 @@
 				return [
 					{ x: xA, y: yG + 6, text: 'Alice', v: 'below' },
 					{ x: xB, y: yG + 6, text: 'Bob', v: 'below' },
-					{ x: xT, y: yT - 36, text: 'Trudy', v: 'above' },
+					{ x: xT, y: yT - 36, text: 'Eve', v: 'above' },
 				]
 			},
 			draw(w, t) {
 				const { sa, ta, tb, sAlice, sBob } = this.vals()
 				const { xA, xB, xT, yG, yT, wire, x0, x1, keep, key, h } = this.layout(w)
 				const step = (k) => clamp(t - (k - 1))
-				// The wire between Alice and Bob, and Trudy's tap on it, land on the laptops' bases.
+				// The wire between Alice and Bob, and Eve's tap on it, land on the laptops' bases.
 				let out = P.cable(x0, wire, x1, wire) + P.cable(xT, wire, xT, yT)
 				out += P.laptop(xA, yG) + P.laptop(xB, yG) + P.laptop(xT, yT)
 				// Step 1: the public numbers, out in the open under the wire.
 				const a1 = ease(step(1))
 				out += P.chip(xT - 34, wire + 24, 'p', p, 'struct', a1) + P.chip(xT + 34, wire + 24, 'g', g, 'struct', a1)
 
-				// A public value leaves its sender along the wire, lifts off beside the receiver, and Trudy's copy rises
+				// A public value leaves its sender along the wire, lifts off beside the receiver, and Eve's copy rises
 				// up the tap to her side. Its secret appears first, over the sender's head.
 				const send = (u, from, to, sign, name, value) => {
 					const v = clamp((u - 0.3) / 0.55), e = ease(v), lift = ease(clamp((u - 0.85) / 0.15))

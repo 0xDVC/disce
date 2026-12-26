@@ -402,7 +402,7 @@ struct GatewayTests {
                                                                            world: "building software", before: []) == named)
     }
 
-    /// The socratic-tutor skill's final check ends on one problem that takes several ideas at once: at a chapter's end,
+    /// The final check ends on one problem that takes several ideas at once: at a chapter's end,
     /// a case where two of the ideas he read are at work, picked by their numbers, naming and copying neither.
     @Test func `a chapter's connecting case takes two of its ideas by number, and his answer is read for both`() async throws {
         func idea(_ n: Int, _ name: String?, _ words: String, _ section: String) -> Card {
@@ -776,7 +776,7 @@ struct GatewayTests {
         #expect(ConceptWriter.concepts(folder, book: "kurose").first?.card(book: "kurose").passage == paragraphText)
     }
 
-    /// Pearl's ladder: a mechanism is first asked what happens when something changes (doing); why it happened
+    /// The ladder of causation: a mechanism is first asked what happens when something changes (doing); why it happened
     /// (imagining) waits for the what-ifs. Ideas that aren't cause and effect have no what-ifs to climb to.
     @Test func `a mechanism is asked what happens when something changes, and only a mechanism climbs to what-ifs`() async throws {
         let fake = Fake(org: "org-zdr", reply: ["concepts": [

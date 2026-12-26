@@ -361,7 +361,7 @@ struct PracticeSpace: View {
 }
 
 /// Show Answer on a blank card, held rather than clicked. Trying to recall before seeing the answer helps it stick
-/// even when the try fails (Kornell, Hays and Bjork, 2009; Richland, Kornell and Kao, 2009), and a click is too easy
+/// even when the try fails, and a click is too easy
 /// to make instead of trying. At rest it is the same tinted capsule as Check. The press is answered at once: the
 /// capsule gives a little and a lighter fill sweeps across it toward the end, so the first press already shows what
 /// holding does. Let go early and the fill springs back from where it got to; held to the end, the trackpad clicks

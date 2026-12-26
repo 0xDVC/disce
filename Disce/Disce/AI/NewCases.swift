@@ -61,8 +61,7 @@ nonisolated struct Connection: Sendable, Equatable {
 }
 
 extension Gateway {
-    /// Transfer, the top rung: the idea at work somewhere the book never goes. From the socratic-tutor skill's
-    /// \u{201C}apply it to a new case\u{201D} check, and Barnett and Ceci's near-to-far transfer.
+    /// Transfer, the top rung: the idea at work somewhere the book never goes.
     nonisolated static let caseRules = """
         One learner already explains an idea from his book in the book's terms. Write ONE transfer question: a \
         concrete situation the book does not describe, set in the WORLD given, where this idea is what explains what \
@@ -72,18 +71,18 @@ extension Gateway {
         "say" is the situation and question, plain text. "quote" is empty.
         """
 
-    /// Interleaving (Rohrer and Taylor): once he has had a case of an idea on its own, the next is set among the
-    /// ideas near it that he also has, so the case no longer says which idea it is about. Telling them apart is the
-    /// part blocked practice never asks for.
+    /// Interleaving: once he has had a case of an idea on its own, the next is set among the ideas near it that he
+    /// also has, so the case no longer says which idea it is about. Telling them apart is the part blocked practice
+    /// never asks for.
     nonisolated static let mixedRules = """
         He has also learned the OTHER IDEAS listed, from the same book. Set the situation among them: one where a \
         learner who mixes them up could reach for one of them, but where THIS idea, and none of them, is what \
         explains what happens. Never name any of them either.
         """
 
-    /// The rung above transfer: the socratic-tutor skill's \u{201C}can teach it / handle edge cases\u{201D}, asked as the
-    /// top of Pearl's ladder of causation, imagining. Whether the outcome would still happen had one thing been
-    /// different takes knowing what the idea depends on and what it doesn't, which is what teaching it needs.
+    /// The rung above transfer, teaching it, asked as the top of the ladder of causation: imagining. Whether the
+    /// outcome would still happen had one thing been different takes knowing what the idea depends on and what it
+    /// doesn't, which is what teaching it needs.
     nonisolated static func whatIfRules(_ change: WhatIf) -> String {
         let which = switch change {
         case .undoes: "Change something this idea depends on, so that what happened would not have happened."
@@ -147,7 +146,7 @@ extension Gateway {
            "question": {"type": "string", "description": "One open question, asked with the PASSAGE out of sight."}}}
         """.utf8))
 
-    /// The socratic-tutor skill's first question on something he marked himself. Like a concept's, it is cold: he
+    /// The first question on something he marked himself. Like a concept's, it is cold: he
     /// can't see the passage, so it has to carry what he needs to start.
     nonisolated static let openingRules = """
         A learner marked a PASSAGE in the book he is studying. Write the ONE question that opens a Socratic session on \
@@ -234,8 +233,8 @@ extension Gateway {
            "say": {"type": "string", "description": "The situation and the question, plain text."}}}
         """.utf8))
 
-    /// The socratic-tutor skill's final mixed check ends on one integrative problem. Retrieving single facts didn't
-    /// help on higher-order questions in Agarwal (2019); practising higher-order questions did.
+    /// A chapter's mixed check ends on one problem that takes several ideas at once: recalling single facts doesn't
+    /// help with questions like that, and practising them does.
     nonisolated static let connectRules = """
         A learner has just read to the end of a chapter. From its numbered IDEAS, pick the two that do the most \
         together: one drives, limits, feeds or trades off against the other, so that a situation with both at work \

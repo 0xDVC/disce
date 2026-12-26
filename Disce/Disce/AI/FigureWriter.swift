@@ -17,7 +17,7 @@ actor FigureWriter {
     nonisolated static let key = "showMeFigures"
     nonisolated static var on: Bool { UserDefaults.standard.bool(forKey: key) }
     /// How far past the start of his section figures are written, in characters: about a quarter of an hour of
-    /// reading at the 240 words a minute adults read non-fiction (Brysbaert, 2019), longer for a dense book. A figure
+    /// reading at the 240 words a minute adults read non-fiction, longer for a dense book. A figure
     /// takes two to four minutes to write, so a shorter reach is often passed before its figure is ready. Each figure
     /// costs about 45 cents, so the reach is also what's paid for ahead of him, and lost if he stops reading the book.
     nonisolated static let reach = 20_000
