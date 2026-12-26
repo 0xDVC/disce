@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Disce margin ask</title>
+<meta name="claude:search" content="Interactive prototype of a book reader where selecting words opens a small glass ask field in the page margin. The field turns into a thinking pill, then an answer panel, then folds into a dot beside the passage. White page, serif text, coral light.">
+<style>
+@property --a{syntax:"<angle>";inherits:false;initial-value:0deg}
+:root{color-scheme:light dark;--k:1;
+--paper:light-dark(#fff,#19191b);--ink:light-dark(#151515,#ececee);--soft:light-dark(#62626a,#a3a3ab);
+--coral:light-dark(#da5f4c,#f28e78);--fill:light-dark(#c64f3c,#e0634e);--link:light-dark(#b8442f,#f28e78);
+--sel:light-dark(rgba(218,95,76,.17),rgba(242,142,120,.24));
+--g1:light-dark(rgba(255,255,255,.97),rgba(30,30,33,.97));--g2:light-dark(rgba(248,247,248,.7),rgba(66,64,70,.66));
+--rim:light-dark(rgba(20,20,30,.11),rgba(255,255,255,.17));--top:light-dark(#fff,rgba(255,255,255,.24));
+--shade:light-dark(rgba(25,22,40,.17),rgba(0,0,0,.55));--well:light-dark(rgba(20,20,30,.055),rgba(255,255,255,.09));
+--key:light-dark(#f6df6d,#7c5c08);--question:light-dark(#c3d7ff,#2c4b88);--example:light-dark(#c3ecb4,#2f6318);--disagree:light-dark(#ffc9d6,#7a3854)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:default}
+:focus-visible{outline:2px solid var(--coral);outline-offset:2px}
+header{position:sticky;top:0;z-index:5;height:54px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:500;color:var(--soft);background:linear-gradient(var(--paper) 45%,transparent)}
+#stage{position:relative;max-width:1180px;margin:auto;padding:36px 32px 190px}
+article{position:relative;width:min(600px,100%);font:19px/1.62 "New York","Iowan Old Style",Charter,Georgia,serif;z-index:1}
+h1{font-size:40px;line-height:1.08;letter-spacing:-.018em;font-weight:600;margin:0 0 30px;text-wrap:balance}
+article p{margin:0 0 1.15em;cursor:text}article ::selection{background:var(--sel)}
+figure{margin:34px 0 0;width:min(1116px,calc(100vw - 64px));user-select:none}
+figure svg{display:block;width:100%;height:auto;overflow:visible}figcaption{font:13px/1.4 -apple-system,system-ui,sans-serif;color:var(--soft);margin-top:10px}
+#marks{position:absolute;inset:0;pointer-events:none;z-index:0}
+#marks i{position:absolute;border-radius:5px;transition:opacity calc(.25s*var(--k))}
+#marks i.sel{background:var(--sel)}
+#marks i.read::after{content:"";position:absolute;inset:0;border-radius:5px;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--coral) 42%,transparent),transparent) no-repeat;background-size:45% 100%;animation:read calc(1.25s*var(--k)) linear infinite;animation-delay:calc(var(--n)*.12s*var(--k))}
+@keyframes read{from{background-position:-90% 0}to{background-position:190% 0}}
+.dot{position:absolute;z-index:3;width:32px;height:32px;margin:-16px;display:grid;place-items:center}
+.dot::before{content:"";width:11px;height:11px;border-radius:50%;background:#7ba4f7;box-shadow:0 1px 3px var(--shade);transition:transform .18s cubic-bezier(.23,1,.32,1)}.dot:hover::before{transform:scale(1.35)}
+
+/* one piece of glass, every state */
+#glass{position:absolute;left:0;top:0;z-index:4;overflow:hidden;background:linear-gradient(var(--g1),var(--g2));-webkit-backdrop-filter:blur(26px) saturate(1.8);backdrop-filter:blur(26px) saturate(1.8);
+box-shadow:inset 0 1px 0 var(--top),inset 0 0 0 .5px var(--rim),0 0 0 .5px var(--rim),0 2px 6px color-mix(in srgb,var(--shade) 45%,transparent),0 18px 44px -8px var(--shade);opacity:0;pointer-events:none;transition:opacity calc(.16s*var(--k)) ease-out}
+#glass.on{opacity:1;pointer-events:auto}
+#glass::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.6px;pointer-events:none;opacity:0;transition:opacity calc(.35s*var(--k));
+background:conic-gradient(from var(--a),transparent 0 52%,#ffd9a8 66%,var(--coral) 78%,#ff9bb4 88%,transparent 97%);
+-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+#glass.busy::after{opacity:1;animation:turn calc(1.7s*var(--k)) linear infinite}@keyframes turn{to{--a:360deg}}
+.layer{position:absolute;left:0;top:0;opacity:0;filter:blur(7px);pointer-events:none;visibility:hidden;transition:opacity calc(.2s*var(--k)) ease-out,filter calc(.24s*var(--k)) ease-out,visibility 0s calc(.24s*var(--k))}
+.layer.on{opacity:1;filter:none;pointer-events:auto;visibility:visible;transition-delay:0s}
+
+.line{position:relative;display:flex;align-items:center;height:44px;padding:0 7px 0 18px}
+.type{position:relative;flex:1;height:100%;overflow:hidden;margin:0 36px 0 -6px;padding-left:6px}
+.type input{position:absolute;inset:0;width:100%;padding:0 0 0 6px;border:0;background:none;color:inherit;font:16px/1 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;letter-spacing:-.006em;outline:0;caret-color:transparent}
+.hint,.ghost{position:absolute;top:0;line-height:44px;font-size:16px;letter-spacing:-.006em;color:var(--soft);white-space:nowrap;pointer-events:none}.hint{left:9px}
+.ghost{opacity:.75}
+.caret{position:absolute;left:0;top:12px;width:2px;height:20px;border-radius:2px;background:var(--coral);opacity:0;pointer-events:none;
+box-shadow:0 0 5px 1px color-mix(in srgb,#ffb46b 75%,transparent),0 0 13px 4px color-mix(in srgb,var(--coral) 42%,transparent)}
+.type:focus-within .caret{opacity:1;animation:beat 1.15s ease-in-out infinite}.type.still .caret{animation:none!important}
+@keyframes beat{0%,45%{opacity:1}72%{opacity:.18}100%{opacity:1}}
+.inks{position:absolute;right:9px;display:flex;transition:opacity calc(.16s*var(--k)),transform calc(.22s*var(--k)) cubic-bezier(.23,1,.32,1)}
+.inks button{width:25px;height:44px;display:grid;place-items:center}.inks i{width:15px;height:15px;border-radius:50%;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.2);transition:transform .14s ease-out}.inks button:hover i{transform:scale(1.25)}.inks button:active i{transform:scale(.9)}
+.send{width:30px;height:30px;border-radius:50%;background:var(--fill);color:#fff;display:grid;place-items:center;position:absolute;right:7px;top:7px;opacity:0;transform:scale(.5);filter:blur(3px);pointer-events:none;transition:opacity calc(.16s*var(--k)),transform calc(.22s*var(--k)) cubic-bezier(.23,1,.32,1),filter calc(.2s*var(--k))}
+.has .send{opacity:1;transform:none;filter:none;pointer-events:auto}.has .send:active{transform:scale(.9)}.has .inks{opacity:0;transform:scale(.8) translateX(8px);pointer-events:none}
+.send svg,.x svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#think{height:44px;line-height:44px;padding:0 20px;font-size:16px;letter-spacing:-.006em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+#scroll{overflow-y:auto;scrollbar-width:none;padding:18px 22px 10px;-webkit-mask:linear-gradient(transparent,#000 16px,#000 calc(100% - 18px),transparent);mask:linear-gradient(transparent,#000 16px,#000 calc(100% - 18px),transparent)}
+.turn+.turn{margin-top:26px}.ask{font-size:14px;color:var(--soft);padding-right:38px;margin-bottom:9px}
+.ans{font:17.5px/1.52 "New York","Iowan Old Style",Charter,Georgia,serif}
+.ans span{display:inline-block;white-space:pre;animation:rise calc(.75s*var(--k)) cubic-bezier(.16,1,.3,1) both}
+.ans .q{background:color-mix(in srgb,var(--key) 72%,transparent)}
+@keyframes rise{from{opacity:0;filter:blur(6px);transform:translateY(.32em)}}
+.cite{color:var(--link);font-size:13px;font-weight:500;margin-top:10px;padding:4px 0;animation:rise calc(.5s*var(--k)) calc(.55s*var(--k)) both}.cite:hover{text-decoration:underline;text-underline-offset:3px}
+.wait{color:var(--soft);font-size:14px}
+.x{position:absolute;right:11px;top:11px;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--well);color:var(--soft);z-index:2}.x:hover{color:var(--ink)}.x:active{transform:scale(.92)}.x svg{width:11px;height:11px}
+#comp{margin:2px 10px 10px;border-radius:22px;background:var(--well);padding-left:16px}
+
+.pebs{position:absolute;left:0;top:0;z-index:3;display:flex;gap:7px;flex-wrap:wrap;pointer-events:none}
+#pa{flex-direction:column;align-items:flex-start}
+.peb{height:32px;padding:0 13px;border-radius:16px;font-size:14px;font-weight:500;white-space:nowrap;background:linear-gradient(var(--g1),var(--g2));-webkit-backdrop-filter:blur(18px) saturate(1.7);backdrop-filter:blur(18px) saturate(1.7);box-shadow:inset 0 1px 0 var(--top),0 0 0 .5px var(--rim),0 5px 16px -4px var(--shade);
+opacity:0;filter:blur(5px);transform:translateY(-16px) scale(.9);transform-origin:0 0;transition:opacity calc(.13s*var(--k)),filter calc(.13s*var(--k)),transform calc(.16s*var(--k)) ease-out}
+.pebs.on .peb{opacity:1;filter:none;transform:none;pointer-events:auto;transition:opacity calc(.26s*var(--k)),filter calc(.3s*var(--k)),transform calc(.42s*var(--k)) cubic-bezier(.23,1,.32,1);transition-delay:calc(var(--i)*.045s*var(--k))}
+.pebs.on .peb:hover{color:var(--link)}.pebs.on .peb:active{transform:scale(.96);transition:transform .08s}
+#dock{position:fixed;z-index:9;left:50%;bottom:18px;translate:-50% 0;display:flex;align-items:center;font-size:13px;border-radius:22px;background:var(--ink);color:var(--paper);padding:0 6px;white-space:nowrap}
+#dock button{height:44px;padding:0 13px;font-weight:500}#dock [aria-pressed=true]{color:light-dark(#ffab98,#b8442f)}#dock span{opacity:.72;padding:0 12px 0 6px}
+@media(max-width:620px){#stage{padding-inline:20px}h1{font-size:33px}figure{width:calc(100vw - 40px)}#dock span{display:none}}
+@media(prefers-reduced-motion:reduce){*,*::after{animation:none!important}.layer,.peb,.send{filter:none!important;transform:none!important}}
+@media(prefers-reduced-transparency:reduce){#glass,.peb{background:var(--paper);backdrop-filter:none;-webkit-backdrop-filter:none}}
+</style></head><body>
+<header>How Networks Share &nbsp;·&nbsp; Page 42</header>
+<main id="stage">
+<div id="marks"></div>
+<article id="book"><h1>When the road is full</h1>
+<p>A sender cannot see the network. It has no map of the links ahead and no gauge for how full they are. All it learns comes back to it in small receipts, one for each packet that arrives, and from the silence where a receipt should have been.</p>
+<p>So it probes. With every round of receipts it sends a little more than before, one packet more, then one more again, until something is lost. A loss is taken as the sign that a queue somewhere has overflowed, and the sender cuts its window in half.</p>
+<p>The shape this makes over time is a sawtooth: a slow climb, a sudden drop, a slow climb again. It looks wasteful, but many senders doing this on one link drift towards equal shares, because halving takes more from the one who has more.</p>
+<figure><svg viewBox="0 0 1116 210" role="img" aria-label="Sawtooth: the sending window climbs slowly and halves at each loss"><path d="M0 200 0 150 210 40 210 120 420 20 420 110 640 34 640 117 860 14 860 107 1060 30 1060 115 1116 90 1116 200Z" fill="var(--coral)" opacity=".13"/><path d="M0 150 210 40 210 120 420 20 420 110 640 34 640 117 860 14 860 107 1060 30 1060 115 1116 90" fill="none" stroke="var(--coral)" stroke-width="3.5" stroke-linejoin="round"/><path d="M0 200H1116" stroke="var(--rim)"/></svg><figcaption>The window grows by one each round and halves at each loss.</figcaption></figure>
+</article>
+<div id="dots"></div>
+<div id="pa" class="pebs"></div><div id="pb" class="pebs"></div>
+<section id="glass" aria-label="Ask about the selected words">
+ <div class="layer" id="field"><form class="line" id="f1"><div class="type"><span class="hint">Ask about this</span><input id="q1" aria-label="Ask about this" autocomplete="off"><span class="ghost"></span><b class="caret"></b></div><div class="inks"></div><button class="send" aria-label="Ask"><svg viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button></form></div>
+ <div class="layer" id="think"></div>
+ <div class="layer" id="answer"><button class="x" aria-label="Fold into the margin"><svg viewBox="0 0 12 12"><path d="M2 2l8 8M10 2 2 10"/></svg></button><div id="scroll" aria-live="polite"></div>
+ <form class="line" id="comp"><div class="type"><span class="hint">Ask, or say it your way</span><input id="q2" aria-label="Ask a follow-up" autocomplete="off"><span class="ghost"></span><b class="caret"></b></div><button class="send" aria-label="Ask"><svg viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button></form></div>
+</section></main>
+<div id="dock"><button id="replay">Replay</button><button id="slow" aria-pressed="false">Slow motion</button><span>Select any words. Answers are samples.</span></div>
+<script>{
+const $=s=>document.querySelector(s),stage=$('#stage'),ps=[...document.querySelectorAll('#book p')],glass=$('#glass'),layers={ask:$('#field'),think:$('#think'),answer:$('#answer')},pa=$('#pa'),pb=$('#pb'),scroll=$('#scroll'),q1=$('#q1'),q2=$('#q2');
+const calm=matchMedia('(prefers-reduced-motion:reduce)');let slow=1,state='off',cur=null,marks=[],run=0,cited=null;
+const INK=[['key','Key Idea'],['question','Question'],['example','Example'],['disagree','Disagree']];
+const START=[['simpler','Give me a simpler case'],['hint','Just a hint'],['explain','Explain it']];
+// quoted words are the book's own; [paragraph] says where they stand
+const A=[
+{simpler:['Think of posting letters to a friend abroad. You never see the post office. You only know one arrived when they write back, and you worry when they don’t. The sender is in the same place: it has “no map of the links ahead”.',0],hint:['Ask what the sender would have to be told to know a link is full, and who could tell it. Then look at what does come back.',0],explain:['Everything the sender knows is second-hand. A receipt says a packet got through; “the silence where a receipt should have been” says one probably didn’t. Those two signals are all it has to choose its speed.',0],deeper:['Silence is a poor messenger. It arrives late, since the sender has to wait before deciding a receipt isn’t coming, and it can’t say why. That is the weakness of learning from “small receipts” alone.',0]},
+{simpler:['Picture filling a glass in the dark. You pour a little faster each time until you feel it spill, then ease right off. The spill is the only way you learn how big the glass was. Here the spill is a packet lost when “a queue somewhere has overflowed”.',1],hint:['Compare how it speeds up with how it slows down. One is a small step, the other isn’t. What would go wrong if both were small?',1],explain:['Halving is a fast retreat. By the time a loss is noticed the queue is already full, so easing off by one packet would leave it full and lose more. The sender “cuts its window in half” to let the queue drain, then climbs again.',1],deeper:['The two moves are unequal on purpose. Going up by “one packet more” each round risks little. Coming down by half clears the queue quickly. That mix is also what makes the shares even out on the next page.',1]},
+{simpler:['Two people share a pizza. One has six slices, the other two. Each time it runs short, both give up half: one loses three, the other loses one. Do it a few times and they’re nearly even, because “halving takes more from the one who has more”.',2],hint:['Take two senders, one at 80 and one at 20. Add ten to each, then halve both. Watch the gap between them, not the totals.',2],explain:['Climbing adds the same amount to everyone, so it leaves the gap between two senders as it was. Halving cuts the gap in half too. Repeat that and they “drift towards equal shares” with nobody in charge.',2],deeper:['It only works if everyone follows the rule. A sender that never halves keeps what the others give up, so “equal shares” rests on good manners, not enforcement.',2]}];
+const words={simpler:'Give me a simpler case',hint:'Just a hint',explain:'Explain it',deeper:'Go deeper'};
+
+// springs: critically damped, always from the live value, velocity kept when the target changes
+const S={x:0,y:0,w:44,h:44,r:22},V={x:0,y:0,w:0,h:0,r:0},T={...S};let last=0,raf=0;
+function paint(){glass.style.cssText=`transform:translate(${S.x}px,${S.y}px);width:${Math.max(S.w,1)}px;height:${Math.max(S.h,1)}px;border-radius:${S.r}px`;for(const p of[pa,pb])p.style.transform=`translate(${S.x+6}px,${S.y+S.h+9}px)`}
+function tick(t){let dt=Math.min((t-last)/1000,.032)/slow,live=false;last=t;const om=2*Math.PI/.36;for(let n=0;n<4;n++)for(const k in S){const d=dt/4;V[k]+=(om*om*(T[k]-S[k])-2*om*V[k])*d;S[k]+=V[k]*d}
+for(const k in S)if(Math.abs(T[k]-S[k])>.15||Math.abs(V[k])>2)live=true;if(!live)Object.assign(S,T);paint();raf=live?requestAnimationFrame(tick):0}
+function go(t,jump){Object.assign(T,t);if(jump||calm.matches){Object.assign(S,T);for(const k in V)V[k]=0;paint();return}if(!raf){last=performance.now();raf=requestAnimationFrame(tick)}}
+const wait=ms=>new Promise(r=>setTimeout(r,ms*slow));
+
+// where the words are
+function rects(m){const r=document.createRange(),n=ps[m.p].firstChild,o=stage.getBoundingClientRect(),out=[];r.setStart(n,m.a);r.setEnd(n,m.b);for(const c of r.getClientRects()){const b={x:c.left-o.left,y:c.top-o.top,w:c.width,h:c.height},l=out.at(-1);if(l&&Math.abs(l.y-b.y)<4)l.w=b.x+b.w-l.x;else if(b.w>1)out.push(b)}return out}
+function draw(){const box=$('#marks'),dots=$('#dots');box.textContent='';dots.textContent='';
+const put=(m,cls,col)=>rects(m).forEach((r,i)=>{const e=document.createElement('i');e.className=cls;e.style.cssText=`left:${r.x-3}px;top:${r.y-1}px;width:${r.w+6}px;height:${r.h+2}px;--n:${i};${col?`background:var(--${col})`:''}`;box.append(e)});
+for(const m of marks)put(m,'',m.ink);if(cur&&!marks.includes(cur))put(cur,'sel'+(state==='think'?' read':''));else if(cur&&state==='think')put(cur,'read');if(cited)put(cited,'','key');
+for(const m of marks)if(m.turns.length&&!(m===cur&&state!=='off')){const r=home(m),b=document.createElement('button');b.className='dot';b.ariaLabel='Open your question here';b.style.cssText=`left:${r.x}px;top:${r.y}px`;b.onclick=()=>open(m,1);dots.append(b)}}
+const col=()=>$('#book').offsetLeft+$('#book').offsetWidth;
+function home(m){const r=rects(m)[0];return{x:Math.min(col()+20,stage.clientWidth-12),y:r.y+r.h/2}}
+const wide=()=>stage.clientWidth-col()>=390;
+function spot(m,w){const r=rects(m),l=r.at(-1);return wide()?{x:col()+34,y:r[0].y-7}:{x:Math.max(12,Math.min(r.length>1?col()-$('#book').offsetWidth:l.x,stage.clientWidth-w-12)),y:l.y+l.h+12}}
+const W=n=>Math.min(n,stage.clientWidth-24);
+
+function show(s){state=s;glass.classList.toggle('on',s!=='off');for(const k in layers)layers[k].classList.toggle('on',k===s);pa.classList.toggle('on',s==='ask'&&!q1.value);pb.classList.toggle('on',s==='answer'&&!glass.classList.contains('busy'));draw()}
+const ruler=document.createElement('canvas').getContext('2d');
+const measure=t=>{ruler.font=getComputedStyle(q1).font;return ruler.measureText(t).width-.096*t.length};
+function caret(inp,label){const box=inp.parentElement,form=inp.form,ghost=box.querySelector('.ghost'),hint=box.querySelector('.hint'),c=box.querySelector('.caret');let t;
+const f=()=>{const v=inp.value;if(inp===q1&&state==="ask"){const w=W(Math.max(300,Math.min(400,measure(v)+measure(label)+90)));layers.ask.style.width=w+"px";go({w});pa.classList.toggle("on",!v)}const x=6+measure(v.slice(0,inp.selectionStart))-inp.scrollLeft;c.style.transform=`translateX(${x}px)`;form.classList.toggle('has',!!v.trim());hint.style.opacity=v?0:1;const end=6+measure(v);ghost.textContent=label;ghost.style.left=end+7+'px';ghost.style.opacity=v&&end+measure(label)+8<box.clientWidth?'':0;box.classList.add('still');clearTimeout(t);t=setTimeout(()=>box.classList.remove('still'),500);};
+for(const e of['input','keyup','click','focus','scroll'])inp.addEventListener(e,f);return f}
+const f1=caret(q1,'— Ask the book'),f2=caret(q2,'');
+
+function fromWords(m){const r=rects(m).at(-1),p=spot(m,W(300));return wide()?{x:p.x-22,y:p.y+4,w:W(300)*.86,h:36,r:18}:{x:p.x+12,y:p.y-12,w:W(300)*.86,h:36,r:18}}
+function select(m){run++;cited=null;cur=m;q1.value='';glass.classList.remove('busy');const was=state!=='off';if(!was)go(fromWords(m),1);layers.ask.style.width=W(300)+'px';show('ask');go({...spot(m,W(300)),w:W(300),h:44,r:22});q1.focus({preventScroll:true});f1()}
+function build(m,fresh){scroll.textContent='';m.turns.forEach((t,i)=>{const d=document.createElement('div');d.className='turn';const a=document.createElement('div');a.className='ask';a.textContent=t.q;d.append(a);
+if(!t.a){const w=document.createElement('div');w.className='wait';w.textContent='Reading the section…';d.append(w)}else{const an=document.createElement('div');an.className='ans';let q=false,n=0;for(const w of t.a[0].match(/\S+\s*/g)){const s=document.createElement('span');if(w.includes('“'))q=true;const endq=w.includes("”");s.textContent=endq?w.trimEnd():w;if(q)s.className="q";if(endq)q=false;s.style.animationDelay=fresh&&i===m.turns.length-1?`${.05*slow+n++*.011*slow}s`:'-9s';an.append(s);if(endq)an.append(" ")}d.append(an);
+const quote=t.a[0].match(/“(.+?)”/);if(quote){const c=document.createElement('button');c.className='cite';c.textContent='Page 42';const at=ps[t.a[1]].textContent.indexOf(quote[1]);const lit=on=>{cited=on&&at>=0?{p:t.a[1],a:at,b:at+quote[1].length}:null;draw()};c.onpointerenter=()=>lit(1);c.onpointerleave=()=>lit(0);c.onfocus=()=>lit(1);c.onblur=()=>lit(0);d.append(c)}}scroll.append(d)})}
+function fit(m){const w=W(384);layers.answer.style.width=w+'px';scroll.style.maxHeight='none';const h=Math.min(scroll.scrollHeight,Math.max(230,innerHeight*.52));scroll.style.maxHeight=scroll.style.height='';scroll.style.maxHeight=h+'px';go({...spot(m,w),w,h:layers.answer.offsetHeight,r:28});const l=scroll.lastElementChild;scroll.scrollTo({top:l&&m.turns.length>1?l.offsetTop-14:0,behavior:calm.matches?'auto':'smooth'})}
+function reveal(){const b=stage.getBoundingClientRect().top+T.y+T.h+128;if(b>innerHeight)scrollBy({top:b-innerHeight+12,behavior:calm.matches?'auto':'smooth'})}
+function guess(v){v=v.toLowerCase();return/simpl|example|like/.test(v)?'simpler':/hint/.test(v)?'hint':'explain'}
+async function ask(kind,text){const m=cur,id=++run;if(!m||!text.trim())return;m.ink='question';if(!marks.includes(m))marks.push(m);const first=!m.turns.length,t={q:text.trim(),a:null};m.turns.push(t);glass.classList.add('busy');
+if(first){const w=W(Math.min(384,Math.max(130,measure(t.q)+42)));layers.think.style.width=w+'px';layers.think.textContent=t.q;show('think');go({...spot(m,w),w,h:44,r:22})}else{build(m);show('answer');q2.value='';f2();fit(m)}
+await wait(1900);t.a=A[m.p][kind];if(id!==run){glass.classList.toggle('busy',marks.some(x=>x===cur&&x.turns.some(y=>!y.a)));return}
+await wait(first?400:0);if(id!==run)return;glass.classList.remove('busy');build(m,1);show('answer');fit(m);reveal();q2.focus({preventScroll:true});f2()}
+function open(m){run++;cur=m;cited=null;m.turns.forEach(t=>t.a||(t.a=A[m.p].explain));const h=home(m);if(state==='off')go({x:h.x-7,y:h.y-7,w:14,h:14,r:7},1);glass.classList.remove('busy');build(m);show('answer');fit(m);q2.focus({preventScroll:true});f2()}
+async function close(){if(state==='off')return;const m=cur,id=++run,kept=m&&m.turns.length;m.turns.forEach(t=>t.a||(t.a=A[m.p].explain));cited=null;glass.classList.remove('busy');document.activeElement?.blur?.();
+for(const k in layers)layers[k].classList.remove('on');pa.classList.remove('on');pb.classList.remove('on');
+if(kept){const h=home(m);go({x:h.x-6,y:h.y-6,w:12,h:12,r:6});await wait(calm.matches?0:270)}else go(fromWords(m));if(id!==run)return;cur=null;show('off')}
+
+INK.forEach(([k,n])=>{const b=document.createElement('button');b.type='button';b.ariaLabel=n;b.innerHTML=`<i style="background:${{key:"#efd039",question:"#95b9ff",example:"#99dc82",disagree:"#ff9bb4"}[k]}"></i>`;const h=$('#f1 .hint');b.onpointerenter=()=>h.textContent=n;b.onpointerleave=()=>h.textContent='Ask about this';b.onclick=()=>{h.textContent='Ask about this';cur.ink=k;if(!marks.includes(cur))marks.push(cur);close()};$('.inks').append(b)});
+const pebble=(box,i,label,f)=>{const b=document.createElement('button');b.className='peb';b.style.setProperty('--i',i);b.textContent=label;b.onclick=f;box.append(b)};
+START.forEach(([k,l],i)=>pebble(pa,i,l,()=>ask(k,l)));
+[['deeper','Go deeper'],['simpler','A simpler case']].forEach(([k,l],i)=>pebble(pb,i,l,()=>ask(k,words[k])));pebble(pb,2,'Fold away',close);
+$('#f1').onsubmit=e=>{e.preventDefault();ask(guess(q1.value),q1.value)};$('#comp').onsubmit=e=>{e.preventDefault();if(!glass.classList.contains('busy'))ask(/deep|why/i.test(q2.value)?'deeper':guess(q2.value),q2.value)};
+$('.x').onclick=close;addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+
+$('#book').addEventListener('pointerup',()=>setTimeout(()=>{const s=getSelection();if(!s.rangeCount||s.isCollapsed)return;const r=s.getRangeAt(0),p=ps.findIndex(x=>x.contains(r.startContainer));if(p<0)return;const t=ps[p].textContent;let a=r.startOffset,b=r.endContainer===r.startContainer?r.endOffset:t.length;while(a<b&&/\s/.test(t[a]))a++;while(b>a&&/\s/.test(t[b-1]))b--;while(a>0&&/\S/.test(t[a-1]))a--;while(b<t.length&&/\S/.test(t[b]))b++;s.removeAllRanges();if(b>a)select({p,a,b,turns:[]})}));
+addEventListener('pointerdown',e=>{if(state!=='off'&&!e.target.closest('#glass,.pebs,#dock,.dot'))close()});
+addEventListener('resize',()=>{draw();if(!cur)return;if(state==='answer')fit(cur);else if(state!=='off')go(spot(cur,T.w),1)});
+$('#slow').onclick=e=>{slow=slow===1?5:1;document.documentElement.style.setProperty('--k',slow);e.currentTarget.ariaPressed=slow>1};
+const demo=()=>{const t=ps[1].textContent,s='the sender cuts its window in half';return{p:1,a:t.indexOf(s),b:t.indexOf(s)+s.length,turns:[]}};
+$('#replay').onclick=async()=>{run++;marks=[];cur=null;show('off');scrollTo({top:0});await wait(250);select(demo());const id=run,say='Why half, and not a little?';await wait(900);for(const c of say){if(run!==id||state!=='ask')return;q1.value+=c;f1();await wait(38)}await wait(500);if(run===id)ask('explain',say)};
+(document.fonts?.ready||Promise.resolve()).then(()=>select(demo()));
+}</script></body></html>
