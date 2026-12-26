@@ -452,6 +452,28 @@ struct ReaderScriptTests {
         #expect(still == true)
     }
 
+    /// A link to an anchor in the same file is scrolled to by WebKit itself, before Swift turns the link down. The
+    /// page then goes back, as Back does: before, the words stayed that far off, and the page seemed stuck.
+    @Test func goingBackAfterALinkInTheSameFileShowsThePage() async throws {
+        let page = await Page("<html><body><p id='first'>First words.</p>\(Self.body)<p id='deep'>Deep.</p>\(Self.body)</body></html>",
+                              size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        try await Task.sleep(for: .milliseconds(200))
+        await page.js("document.getElementById('deep').scrollIntoView(); disce.goTo({kind: 'id', value: 'deep'}, null)")
+        try await Task.sleep(for: .milliseconds(200))
+        let deep = try await page.web.evaluateJavaScript("""
+            (() => { const r = document.getElementById('deep').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })()
+            """) as? Bool
+        #expect(deep == true)
+        await page.js("disce.goTo({kind: 'offset', value: 0}, null)")
+        try await Task.sleep(for: .milliseconds(200))
+        let first = try await page.web.evaluateJavaScript("""
+            (() => { const r = document.getElementById('first').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })()
+            """) as? Bool
+        #expect(first == true)
+    }
+
     /// A figure a book embeds as a drawing, sized wider than its column, shrinks to it in proportion instead of
     /// running over the next column's words.
     @Test func anEmbeddedDrawingStaysInItsColumn() async throws {

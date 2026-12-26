@@ -239,6 +239,9 @@ function show(animate) {
   if (!paged()) return;
   page = Math.max(0, Math.min(pages - 1, page));
   sx = 0; told = -1;
+  // Paged, the page moves only by `page`. WebKit scrolls to a link's anchor in the same file itself, before Swift can
+  // turn the link down, and the words sat that far off every page after: the page seemed stuck, and Back did nothing.
+  if (scrollX || scrollY) window.scrollTo(0, 0);
   place(`translateX(${-page * step()}px)`, animate ? 'transform 200ms cubic-bezier(.23,1,.32,1)' : 'none');
 }
 /* A table whose cells can't fit its column, such as SICP's eight figure numbers a row, is drawn smaller to fit:
@@ -265,7 +268,7 @@ function apply() {
 }
 function scrollPage(y) { window.scrollTo(0, y); still = window.scrollY; }
 function goRect(r) {
-  if (paged()) { page = Math.floor((r.left + page * step() + 1) / step()); show(false); }
+  if (paged()) { page = Math.floor((r.left + scrollX + page * step() + 1) / step()); show(false); }
   else scrollPage(Math.max(0, r.top + window.scrollY - 72));
 }
 function goOffset(o) {
@@ -817,7 +820,8 @@ window.addEventListener('resize', () => { if (!started) return; if (paged()) ref
 let scrollT;
 /* The reader scrolling moves the words out from under the capsule and card, so Swift closes them, once a scroll. */
 window.addEventListener('scroll', () => {
-  if (!started || paged()) return;
+  if (!started) return;
+  if (paged()) { if (scrollX || scrollY) window.scrollTo(0, 0); return; }
   if (!scrolling && window.scrollY !== still) { scrolling = true; post({type: 'scrolled'}); }
   pin = null; clearTimeout(scrollT); scrollT = setTimeout(() => { scrolling = false; report(); }, 150);
 });

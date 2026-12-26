@@ -75,6 +75,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- After a link to another place in the same chapter, the page turns again and Back returns. The page seemed stuck:
+  arrows and Back did nothing until you went to another chapter.
 - Closing a book's window gives back the memory it used. The last book closed stayed in memory, a PDF's pages and
   all, until you opened another: over 100 MB for a long PDF.
 - ⌘V over words you selected starts a question with what you copied, as typing does. It did nothing.
