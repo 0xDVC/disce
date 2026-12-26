@@ -781,7 +781,7 @@ T.reveal = id => { const h = hlRanges.find(x => x[0] === id); if (h) post({type:
    meanwhile, or the two would darken each other. A new drag lets go first. */
 let lit = null;
 if (window.Highlight && CSS.highlights) { lit = new Highlight(); CSS.highlights.set('hl-lit', lit); }
-T.hold = (a, b) => {
+T.keepLit = (a, b) => {
   const r = lit && rangeFor(a, b);
   if (!r) return;
   lit.clear(); lit.add(r); document.documentElement.classList.add('disce-holding');

@@ -688,4 +688,15 @@ struct ReaderScriptTests {
         let late = page.down(count: 2, at: 400)
         #expect(lone && late && page.stray)
     }
+
+    /// Swift gives each call into the page a name, and a second `T.name =` quietly replaces the first: Margin Ask's
+    /// `T.hold` once took over the one that keeps a figure's sentence in view while the Show Me pane opens.
+    @Test func everyCallIntoThePageHasOneMeaning() {
+        let names = readerScript.split(separator: "\n").compactMap { line in
+            line.firstMatch(of: /^T\.(\w+) =/).map { String($0.1) }
+        }
+        let twice = Dictionary(grouping: names, by: { $0 }).filter { $0.value.count > 1 }.keys.sorted()
+        #expect(!names.isEmpty)
+        #expect(twice.isEmpty, "defined more than once: \(twice)")
+    }
 }

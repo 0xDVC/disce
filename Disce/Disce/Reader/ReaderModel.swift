@@ -98,7 +98,7 @@ final class ReaderModel {
     var selection: PageSelection? {
         didSet {
             guard pdf == nil, selection?.start != oldValue?.start || selection?.end != oldValue?.end else { return }
-            if let s = selection { call("hold", s.start, s.end) } else { call("letGo") }
+            if let s = selection { call("keepLit", s.start, s.end) } else { call("letGo") }
         }
     }
     var openMark: MarkRef? {
