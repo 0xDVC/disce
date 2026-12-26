@@ -206,6 +206,35 @@ struct PDFTextTests {
         #expect(pdfLines(sel).count == 4)
     }
 
+    @Test func `a PDF's contents leave out a blank entry and read a broken title as one line`() throws {
+        let data = NSMutableData()
+        var media = CGRect(x: 0, y: 0, width: 400, height: 600)
+        let ctx = CGContext(consumer: CGDataConsumer(data: data)!, mediaBox: &media, nil)!
+        for _ in 0..<3 { ctx.beginPDFPage(nil); ctx.endPDFPage() }
+        ctx.closePDF()
+        let doc = try #require(PDFDocument(data: data as Data))
+        Self.open.append(doc)
+        func item(_ label: String, _ page: Int?, in parent: PDFOutline) -> PDFOutline {
+            let o = PDFOutline()
+            o.label = label
+            if let page { o.destination = PDFDestination(page: doc.page(at: page)!, at: .zero) }
+            parent.insertChild(o, at: parent.numberOfChildren)
+            return o
+        }
+        let root = PDFOutline()
+        _ = item("Preface", 0, in: root)
+        _ = item("   ", 1, in: root)
+        // A heading with no page of its own still holds its sections, which keep their place in the list.
+        let part = item("Part Two", nil, in: root)
+        _ = item("The Long\nRoad  Home", 2, in: part)
+        doc.outlineRoot = root
+        let rows = pdfContents(doc, labels: ["i", "1", "2"])
+        #expect(rows.map(\.title) == ["Preface", "The Long Road Home"])
+        #expect(rows.map(\.depth) == [0, 0])
+        #expect(rows.map(\.page) == ["i", "2"])
+        #expect(rows.map(\.id) == [0, 1])
+    }
+
     @Test func `a right click in a PDF's code takes the listing and no prose round it`() throws {
         let p = page([("Times-Roman", 50, "For example, here is a function that counts down:"),
                       ("Courier", 50, "def countdown(n):"), ("Courier", 74, "if n <= 0:"), ("Courier", 98, "print('Blastoff!')"),

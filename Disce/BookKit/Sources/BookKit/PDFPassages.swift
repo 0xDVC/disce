@@ -39,17 +39,18 @@ public func pdfPassages(_ pdf: PDFDocument, title: String, pages range: Range<In
     }
 }
 
-/// A PDF's own outline as a contents list, each row with the page number `labels` gives its page.
+/// A PDF's own outline as a contents list, each row with the page number `labels` gives its page. A title broken
+/// over lines reads as one line, and an entry with no title is left out, as a blank row would be.
 public func pdfContents(_ doc: PDFDocument, labels: [String?]) -> [ContentsEntry] {
     var out: [ContentsEntry] = []
     func walk(_ o: PDFOutline, _ depth: Int) {
         for i in 0..<o.numberOfChildren {
             guard let c = o.child(at: i) else { continue }
-            if let page = c.destination?.page {
-                let (number, title) = EPUBBook.splitNumber(c.label ?? "")
-                out.append(ContentsEntry(id: out.count, depth: depth, number: number, title: title,
-                                         spine: doc.index(for: page), target: .start, page: labels[doc.index(for: page)]))
-            }
+            let label = (c.label ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            guard let page = c.destination?.page, !label.isEmpty else { walk(c, depth); continue }
+            let (number, title) = EPUBBook.splitNumber(label)
+            out.append(ContentsEntry(id: out.count, depth: depth, number: number, title: title,
+                                     spine: doc.index(for: page), target: .start, page: labels[doc.index(for: page)]))
             walk(c, depth + 1)
         }
     }
