@@ -20,7 +20,11 @@ struct AskGlass: View {
     @State private var hovered: Meaning?
     /// The field's words, measured, so the glass grows a line at a time.
     @State private var typed: CGFloat = 19
+    /// The exchange at its full height, and the answer's pebbles' row, measured.
     @State private var answered: CGFloat = 120
+    @State private var row: CGFloat = 32
+    /// Answers whose Beyond the Book he opened.
+    @State private var wider: Set<UUID> = []
     @State private var hold: Task<Void, Never>?
     /// Where the glass would start from beside the words, and where its dot is: the model has let go of the words
     /// by the time the glass folds, so the view keeps them.
@@ -56,6 +60,10 @@ struct AskGlass: View {
                     if face == .field, stage != .hidden, text.isEmpty, shown, let place {
                         pebbles(place)
                     }
+                    if case .answer(let id) = face, stage == .answer(id), shown, let last = model.talks[id]?.last,
+                       last.failed || !last.answer.isEmpty, model.thinking != id {
+                        answerPebbles(last)
+                    }
                 }
             }
         }
@@ -88,8 +96,16 @@ struct AskGlass: View {
     /// The pebbles' room under the glass: a column beside the words, a row under or over them. Kept while he types and
     /// they're hidden, so the field doesn't drop at the foot of the page.
     private func reserve(_ place: AskPlace) -> CGFloat {
-        guard face == .field else { return 0 }
-        return [.right, .left].contains(place.side) ? 119 : 41
+        switch face {
+        case .field: [.right, .left].contains(place.side) ? 119 : 41
+        // Kept while an answer is coming and its pebbles are away, so the glass doesn't jump.
+        case .answer: row + 9
+        case .none, .thinking: 0
+        }
+    }
+
+    private func answerHeight(_ place: AskPlace) -> CGFloat {
+        min(answered, place.maxHeight(reserve: reserve(place)))
     }
 
     private func goal(for face: Face, in place: AskPlace) -> Goal {
@@ -97,7 +113,7 @@ struct AskGlass: View {
         let (w, h, c): (CGFloat, CGFloat, CGFloat) = switch face {
         case .none, .field: (fieldWidth, fieldHeight, 22)
         case .thinking(let id): (thinkWidth(id), 44, 22)
-        case .answer: (AskPlace.answerWidth, min(answered, place.maxHeight(reserve: 0)), 28)
+        case .answer: (AskPlace.answerWidth, answerHeight(place), 28)
         }
         return Goal(rect: place.frame(CGSize(width: min(w, widest), height: h), reserve: reserve(place)), corner: c)
     }
@@ -355,39 +371,63 @@ struct AskGlass: View {
             .frame(width: thinkWidth(id), height: 44, alignment: .leading)
     }
 
-    /// The exchange, as plain words until it gets its own design.
     private func answerFace(_ id: UUID) -> some View {
-        let turns = model.talks[id] ?? []
-        return ZStack(alignment: .topTrailing) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
-                    ForEach(turns) { t in
-                        VStack(alignment: .leading, spacing: 9) {
-                            if !t.question.isEmpty {
-                                Text(t.question).font(.system(size: 14)).foregroundStyle(.secondary).padding(.trailing, 38)
-                            }
-                            Text(t.failed ? (t.why ?? t.trouble ?? "Disce couldn\u{2019}t answer that.") : t.answer.isEmpty ? "\u{2026}" : t.answer)
-                                .font(.system(size: 17.5, design: .serif)).lineSpacing(4)
-                                .foregroundStyle(t.failed ? .secondary : .primary)
-                                .textSelection(.enabled)
-                        }
-                    }
+        let height = model.askPlace(in: size).map(answerHeight) ?? frame.height
+        return AskAnswer(model: model, id: id, height: height, wider: wider, natural: $answered)
+    }
+
+    /// Under an answer, what can follow it: each its own small glass, in a row that wraps under the panel.
+    private func answerPebbles(_ last: AskTurn) -> some View {
+        PebbleRows {
+            ForEach(Array(askPebbles(after: last).enumerated()), id: \.element) { i, p in
+                Button { take(p, after: last) } label: {
+                    Text(title(p, after: last)).font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(on(p, after: last) ? Color.coral : .primary)
+                        .padding(.horizontal, 14).frame(height: 32).contentShape(Capsule())
+                        .contentTransition(.opacity)
                 }
-                .padding(.horizontal, 22).padding(.vertical, 18)
-                .frame(width: AskPlace.answerWidth, alignment: .leading)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { answered = $0 }
+                .buttonStyle(Pressed(scale: 0.96))
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .transition(.asymmetric(
+                    insertion: .modifier(active: PebbleIn(on: false, reduce: reduce), identity: PebbleIn(on: true, reduce: reduce))
+                        .animation(.settling(0.42 * Self.k).delay(Double(i) * 0.045 * Self.k)),
+                    removal: .opacity.animation(.easeOut(duration: 0.13 * Self.k))))
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollIndicators(.never)
-            Button { model.putAwayAsk() } label: {
-                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                    .frame(width: 30, height: 30).background(Circle().fill(.primary.opacity(0.06))).contentShape(Circle())
-            }
-            .buttonStyle(Pressed(scale: 0.92))
-            .help("Fold Into the Margin").accessibilityLabel("Fold Into the Margin")
-            .padding(.top, 11).padding(.trailing, 11)
         }
-        .frame(width: AskPlace.answerWidth, height: max(1, frame.height), alignment: .topLeading)
+        .frame(width: AskPlace.answerWidth, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { row = max(32, $0) }
+        .hitFrame(hits, .pebbles)
+        .offset(x: frame.minX, y: frame.maxY + 9)
+    }
+
+    private func title(_ p: AskPebble, after t: AskTurn) -> String {
+        switch p {
+        case .explain: "Explain It"
+        case .simpler: "A Simpler Case"
+        case .deeper: "Go Deeper"
+        case .beyond: "Beyond the Book"
+        case .keep: kept(t) ? "In Your Note" : "Keep as Note"
+        case .foldAway: "Fold Away"
+        }
+    }
+
+    /// Beyond the Book open, or his words already in the note.
+    private func on(_ p: AskPebble, after t: AskTurn) -> Bool {
+        p == .beyond ? wider.contains(t.id) : p == .keep && kept(t)
+    }
+
+    private func kept(_ t: AskTurn) -> Bool { model.openMark.flatMap { model.mark($0.id) }?.note.contains(t.question) == true }
+
+    private func take(_ p: AskPebble, after t: AskTurn) {
+        switch p {
+        case .explain: model.ask(.explain, Depth.explain.asked)
+        case .simpler: model.ask(.simpler, Depth.simpler.asked)
+        case .deeper: model.ask(.deeper, Depth.deeper.asked)
+        case .beyond:
+            withAnimation(.easeOut(duration: 0.2 * Self.k)) { if wider.contains(t.id) { wider.remove(t.id) } else { wider.insert(t.id) } }
+        case .keep: if !kept(t) { model.keep(t.question) }
+        case .foldAway: model.putAwayAsk()
+        }
     }
 }
 

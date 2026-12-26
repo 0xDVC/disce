@@ -32,6 +32,7 @@ Unreleased to the version and date, and copy that section into the update's note
   every idea.
 
 ### Changed
+- Answers in Ask are set in the book's type beside the page, without chat bubbles or the passage repeated.
 - Select words and one piece of glass opens beside them: type to ask, or pick a colour. Asking no longer opens a
   separate card, and the words are only highlighted once you send a question.
 - Test builds are named after the version they lead to: `v0.5~preview.12+273` is the twelfth preview of 0.5. Before, they

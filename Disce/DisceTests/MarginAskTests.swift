@@ -224,6 +224,18 @@ struct MarginAskTests {
         }
     }
 
+    @Test func whatFollowsAnAnswer() {
+        func after(_ d: Depth, beyond: String = "", failed: Bool = false) -> [AskPebble] {
+            askPebbles(after: AskTurn(depth: d, question: "q", answer: failed ? "" : "a", beyond: beyond, failed: failed))
+        }
+        #expect(after(.hint) == [.explain, .deeper, .foldAway])
+        #expect(after(.explain) == [.simpler, .deeper, .foldAway])
+        #expect(after(.question, beyond: "x") == [.simpler, .deeper, .beyond])
+        #expect(after(.deeper, beyond: "x") == [.simpler, .deeper, .foldAway])
+        #expect(after(.check, beyond: "x") == [.simpler, .deeper, .beyond, .keep])
+        #expect(after(.explain, failed: true) == [.foldAway])
+    }
+
     @Test func puttingAwayTheFieldLeavesNoMark() async throws {
         try await openedBook(Self.page) { model in
             Self.select(model, 8, 18)

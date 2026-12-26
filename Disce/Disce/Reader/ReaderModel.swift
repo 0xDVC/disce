@@ -247,18 +247,36 @@ final class ReaderModel {
         listen()
         #if DEBUG
         // The margin ask's design is reviewed with sample answers, without a key.
-        if ProcessInfo.processInfo.environment["DISCE_ASK_SAMPLE"] == "1" {
-            reply = { [weak self] depth, q in await self?.sampleAnswer(depth, q) }
+        if let sample = ProcessInfo.processInfo.environment["DISCE_ASK_SAMPLE"], ["1", "worst"].contains(sample) {
+            reply = { [weak self] depth, q in await self?.sampleAnswer(depth, q, worst: sample == "worst") }
         }
         #endif
     }
 
     #if DEBUG
     /// A made-up answer after 1.9 s, quoting the first eight words of the passage asked about, as a real one quotes.
-    private func sampleAnswer(_ depth: Depth, _ q: String) async -> AskTurn? {
+    /// A question with "fail" in it fails the first time, for Try Again. A question or a check has something from
+    /// beyond the book, and Explain It offers a figure, so every part of the answer can be seen.
+    /// `worst` gives the longest real answers have: page links from three chapters with long names, a long pointer
+    /// ahead, a long aside from beyond the book, a long figure idea and an address that can't wrap.
+    private func sampleAnswer(_ depth: Depth, _ q: String, worst: Bool = false) async -> AskTurn? {
         try? await Task.sleep(for: .seconds(1.9))
         guard let id = thinking, let h = mark(id) else { return nil }
+        if q.localizedCaseInsensitiveContains("fail"), !sampleFailed.contains(q) {
+            sampleFailed.insert(q)
+            return AskTurn(depth: depth, question: q, failed: true, trouble: "This Mac is offline.")
+        }
         let quote = h.text.split(whereSeparator: \.isWhitespace).prefix(8).joined(separator: " ")
+        if worst {
+            let chapters = ["Chapter 3 \u{00B7} The Surprising Persistence of Exponential Backoff in Distributed Consensus",
+                            "Chapter 11 \u{00B7} Benachrichtigungseinstellungen und Zustellgarantien", "Appendix B"]
+            return AskTurn(depth: depth, question: q,
+                           answer: "Each token\u{2019}s weights add up to one, so when there are thousands of them most must be tiny: \u{201C}\(quote)\u{201D}. The full derivation is at https://example.com/papers/attention-is-all-you-need/appendix-b/scaled-dot-product-derivation?version=v7#equation-4 if you want it, but the book\u{2019}s point is only that the sum is fixed.",
+                           cites: chapters.enumerated().map { i, c in Cite(quote: quote, spine: h.spine, offset: h.start, page: "\(212 + i * 97)", chapter: c) },
+                           beyond: "Practitioners sometimes call this attention dilution. With very long contexts, models are trained with tricks such as attention sinks or sparse patterns so that the few tokens that matter aren\u{2019}t drowned out by thousands of near-zero weights, but the book doesn\u{2019}t cover them.",
+                           ahead: Signpost(chapter: "Chapter 14 \u{00B7} Long Contexts, Sliding Windows and Why Memory Grows Quadratically", spine: h.spine, offset: h.start, page: "301"),
+                           show: "how a fixed total spreads thinner across ten, a hundred and ten thousand tokens")
+        }
         let lead = switch depth {
         case .hint: "Look at what the passage leaves to you, and ask what follows from it."
         case .simpler: "Take a small case first, one you could hold in your head."
@@ -266,8 +284,11 @@ final class ReaderModel {
         }
         return AskTurn(depth: depth, question: q,
                        answer: lead + " It rests on the book\u{2019}s own words, \u{201C}\(quote)\u{201D}, and says no more than they do.",
-                       cites: [Cite(quote: quote, spine: h.spine, offset: h.start, page: h.page)])
+                       cites: [Cite(quote: quote, spine: h.spine, offset: h.start, page: h.page)],
+                       beyond: [.question, .check].contains(depth) ? "Outside the book, this is a sample of what general knowledge would add, kept apart from its answer." : "",
+                       show: depth == .explain ? "how the weights spread as the text grows" : nil)
     }
+    @ObservationIgnored private var sampleFailed: Set<String> = []
     #endif
 
     /// Follows what the library, the writers and the Mac announce while the window is open.
@@ -1282,7 +1303,7 @@ final class ReaderModel {
                 await Gateway.shared.ask(depth, question: q, selected: h.wordless ? "" : h.text, around: around, earlier: earlier,
                                          outline: outline, before: before, figure: figure)
             }
-            t?.ahead = ahead.map { Signpost(chapter: $0.chapter, spine: $0.spine, offset: $0.start, page: $0.page) }
+            if let ahead { t?.ahead = Signpost(chapter: ahead.chapter, spine: ahead.spine, offset: ahead.start, page: ahead.page) }
             thinking = nil
             guard var turns = talks[h.id], !turns.isEmpty else { return }
             // The answer fills in the question waiting for it, as the same turn: a new one put in its place came in after
