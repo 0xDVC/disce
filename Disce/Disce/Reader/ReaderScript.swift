@@ -67,6 +67,9 @@ function sheet() {
   object.disce-lines{background:none!important;box-shadow:none;filter:invert(.88) hue-rotate(180deg)}` : ''}
   body a,body a *{color:inherit!important;text-decoration:none}
   body :is(sup,.en-ref,[role~="doc-noteref"]) a,body a[role~="doc-noteref"],body sup a *{color:${S.link}!important}
+  /* EPUB 3 marks a note's marker with epub:type alone, often a bare "4" after a word: in the text's colour it read as
+     part of the word, and a digit is a few points wide to click. Coloured, and given room around it to take a click. */
+  body a:is([*|type~="noteref"],[epub\\:type~="noteref"]){color:${S.link}!important;padding:.15em .25em;margin:-.15em -.25em;position:relative}
   /* A drawing is a page of its own, which would keep a click on it to itself. */
   object.disce-drawing{pointer-events:none}
   img,svg,video,object{max-width:100%!important;height:auto;max-height:${paged() ? 'calc(100vh - 2em)' : '80vh'}!important;object-fit:contain;break-inside:avoid}

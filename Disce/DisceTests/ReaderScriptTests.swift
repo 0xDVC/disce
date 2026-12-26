@@ -474,6 +474,26 @@ struct ReaderScriptTests {
         #expect(first == true)
     }
 
+    /// A note marker EPUB 3 marks only with epub:type, as a bare digit after a word, takes the link colour, as one in
+    /// `<sup>` does, whether the attribute came namespaced from an XHTML book or not. Before, it read as part of the word.
+    @Test func aMarkerTaggedNoterefTakesTheLinkColour() async throws {
+        let page = await Page("""
+            <html><body><p>Words<a id='m' epub:type='noteref' href='#n'>4</a> and <a id='plain' href='#n'>a link</a>.</p>
+            <p id='n'>4. The note.</p>\(Self.body)</body></html>
+            """, size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("""
+            const a = document.createElement('a'); a.id = 'ns'; a.href = '#n'; a.textContent = '5';
+            a.setAttributeNS('http://www.idpf.org/2007/ops', 'epub:type', 'noteref'); document.querySelector('p').append(a)
+            """)
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        try await Task.sleep(for: .milliseconds(200))
+        let colours = try #require(try await page.web.evaluateJavaScript("""
+            ['m', 'ns', 'plain'].map(id => getComputedStyle(document.getElementById(id)).color)
+            """) as? [String])
+        #expect(colours == ["rgb(198, 79, 60)", "rgb(198, 79, 60)", "rgb(17, 17, 17)"])
+    }
+
     /// A figure a book embeds as a drawing, sized wider than its column, shrinks to it in proportion instead of
     /// running over the next column's words.
     @Test func anEmbeddedDrawingStaysInItsColumn() async throws {
