@@ -247,10 +247,13 @@ struct AskGlass: View {
         // The glass is its frame, whatever the faces measure: the field, faded under his question, stayed its width.
         .frame(width: max(1, frame.width), height: max(1, frame.height), alignment: .topLeading)
         .background {
+            // A single line of glass, the field or a question being answered, sits on the book's own lines, which read
+            // through it, plainest on a dark page; it's all paper inside its rim.
             if solid {
                 model.paper
             } else {
-                LinearGradient(colors: [model.paper.opacity(0.97), model.paper.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: isAnswer ? [model.paper.opacity(0.97), model.paper.opacity(0.7)] : [model.paper, model.paper],
+                               startPoint: .top, endPoint: .bottom)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
@@ -258,6 +261,8 @@ struct AskGlass: View {
         .shadow(color: .black.opacity(0.12), radius: 20, y: 10)
         .animation(.easeOut(duration: (reduce ? 0.16 : 0.2) * Self.k), value: face)
     }
+
+    private var isAnswer: Bool { if case .answer = face { true } else { false } }
 
     /// What the answer's pebbles stand under: the face and its last turn, answered or not.
     private var pebbleKey: String {
@@ -382,6 +387,7 @@ struct AskGlass: View {
                 }
                 .buttonStyle(Pressed(scale: 0.96))
                 .glassEffect(.regular.interactive(), in: .capsule)
+                .clearing(model.paper)
                 .transition(.asymmetric(
                     insertion: .modifier(active: PebbleIn(on: false, reduce: reduce), identity: PebbleIn(on: true, reduce: reduce))
                         .animation(.settling(0.42 * Self.k).delay(Double(i) * 0.045 * Self.k)),
@@ -430,6 +436,7 @@ struct AskGlass: View {
                 }
                 .buttonStyle(Pressed(scale: 0.96))
                 .glassEffect(.regular.interactive(), in: .capsule)
+                .clearing(model.paper)
                 .transition(.asymmetric(
                     insertion: .modifier(active: PebbleIn(on: false, reduce: reduce), identity: PebbleIn(on: true, reduce: reduce))
                         .animation(.settling(0.42 * Self.k).delay(Double(i) * 0.045 * Self.k)),
@@ -470,6 +477,14 @@ struct AskGlass: View {
         case .keep: if !kept(t) { model.keep(t.question) }
         case .foldAway: model.putAwayAsk()
         }
+    }
+}
+
+private extension View {
+    /// The page fades out under a pebble, as it does under the toolbar: the book's line it lands on peeked out between
+    /// the pebbles and around them, half-readable beside their words. Feathered, so no edge of paper shows.
+    func clearing(_ paper: Color) -> some View {
+        background(Capsule().fill(paper).padding(.horizontal, -12).padding(.vertical, -4).blur(radius: 6).allowsHitTesting(false))
     }
 }
 

@@ -68,6 +68,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- The buttons under Ask and its empty field are easier to read: the book's line beneath them no longer shows through
+  the field or peeks out between the buttons, plainest on a dark page.
 - Show Me on a whole paragraph, picked by clicking it three times, puts its play button after the paragraph's last
   word. The button went into the gap after the paragraph, where it often didn't show at all.
 - A click on the page away from the Ask box beside words you selected puts the box and the selection away. The box
