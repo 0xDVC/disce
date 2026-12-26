@@ -76,7 +76,9 @@ struct AskGlass: View {
         .allowsHitTesting(shown && stage != .hidden)
         .onAppear { change(from: .hidden, to: stage) }
         .onChange(of: stage) { old, new in change(from: old, to: new) }
-        .onChange(of: goal?.rect) { remember(place) ; follow(goal) }
+        .onChange(of: goal?.rect) { refollow() }
+        // Its own change too: reopened from its dot, the answer measures itself only once the glass is up.
+        .onChange(of: answered) { refollow() }
         // An answer's pebbles wait for the glass to have measured it, then drop in where it will end, rather than
         // appearing under the glass's old foot and riding down the page as it grows.
         .task(id: pebbleKey) {
@@ -199,6 +201,13 @@ struct AskGlass: View {
     private func follow(_ g: Goal?) {
         guard let g, model.askStage != .hidden else { return }
         withAnimation(spring) { frame = g.rect; corner = g.corner }
+    }
+
+    /// Follows where the glass should be now, worked out afresh: a closure's captured goal can be a face behind.
+    private func refollow() {
+        let place = model.askPlace(in: size)
+        remember(place)
+        follow(place.map { goal(for: face, in: $0) })
     }
 
     private func remember(_ place: AskPlace?) {
