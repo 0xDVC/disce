@@ -68,6 +68,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- Show Me on a whole paragraph, picked by clicking it three times, puts its play button after the paragraph's last
+  word. The button went into the gap after the paragraph, where it often didn't show at all.
 - A click on the page away from the Ask box beside words you selected puts the box and the selection away. The box
   stayed, and while it showed no click on the page did anything.
 - A Project Gutenberg book ends where its story does: turning past its last page, or scrolling to its last words,

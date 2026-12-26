@@ -689,6 +689,22 @@ struct ReaderScriptTests {
         #expect(lone && late && page.stray)
     }
 
+    /// A triple-clicked paragraph's selection runs into the gap after it. Its figure's button still goes after its last
+    /// word, inside it: in the gap it fell outside the paragraph, at the foot of the page, where nothing drew it.
+    @Test func aWholeParagraphsButtonFollowsItsLastWord() async throws {
+        let html = "<html><body><p>One two three.</p>\n<p>Four five six.</p></body></html>"
+        let page = await Page(html, size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        try await Task.sleep(for: .milliseconds(300))
+        await page.js("disce.showMe([{id: 'a', at: 15, title: 'One'}])")
+        try await Task.sleep(for: .milliseconds(300))
+        let after = try await page.web.evaluateJavaScript(
+            "(b => b.parentElement.tagName + ':' + b.previousSibling.data)(document.querySelector('.disce-show'))"
+        ) as? String
+        #expect(after == "P:One two three.")
+    }
+
     /// Swift gives each call into the page a name, and a second `T.name =` quietly replaces the first: Margin Ask's
     /// `T.hold` once took over the one that keeps a figure's sentence in view while the Show Me pane opens.
     @Test func everyCallIntoThePageHasOneMeaning() {

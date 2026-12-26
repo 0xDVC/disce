@@ -754,7 +754,10 @@ function showMarks() {
   for (const b of document.querySelectorAll('.disce-show')) wanted.has(b.dataset.key) ? there.add(b.dataset.key) : b.remove();
   for (const s of showList) {
     if (there.has(key(s))) continue;
-    const p = nodeEnd(s.at); if (!p) continue;
+    let p = nodeEnd(s.at); if (!p) continue;
+    // A triple-clicked paragraph ends in the gap after it, outside it: the button goes after its last word instead.
+    const a = texts(); let i = a.indexOf(p[0]);
+    while (i > 0 && !p[0].data.slice(0, p[1]).trim()) { i--; p = [a[i], a[i].length]; }
     // After the sentence's own full stop or closing quote, which the saved place stops short of.
     while (p[1] < p[0].length && /[.?!,;:)\]"'\u201D\u2019]/.test(p[0].data[p[1]])) p[1]++;
     const b = document.createElementNS('http://www.w3.org/1999/xhtml', 'button');
