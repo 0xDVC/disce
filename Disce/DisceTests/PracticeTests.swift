@@ -107,21 +107,39 @@ struct PracticeTests {
         #expect(Deck.nearest(cards, to: Position(spine: 9, offset: 1_000)).map(\.id) == ["ch3-late", "ch3-early", "preface", "ahead", "ch4"])
     }
 
-    @Test func `a first answer schedules by how well it went, and later answers grow or shrink the memory`() {
-        // At 90% retention FSRS's interval equals its stability: Got It starts at 3.17 days, Missed at 0.4 (so tomorrow).
-        let got = FSRS.review(nil, .gotIt, at: t0)
-        #expect(FSRS.interval(got.stability) == 3)
-        #expect(FSRS.interval(FSRS.review(nil, .missed, at: t0).stability) == 1)
-        #expect(FSRS.interval(FSRS.review(nil, .partly, at: t0).stability) == 1)
+    @Test func `memories match py-fsrs 6 answer for answer, including a miss whose drop is capped`() {
+        // From py-fsrs 6.3.4 with no learning steps and no fuzz: hours after the first answer, the rating, then its
+        // stability, difficulty and days until it comes back. 65 hours counts as two days; 1004 and 1006 are the same
+        // day as 1001, and the pass at 1006 may not lower the memory.
+        let reference: [(Double, Rating, Double, Double, Int)] = [
+            (0, .gotIt, 2.3065, 2.118103970459016, 2),
+            (65, .gotIt, 10.964332335820698, 2.111214235785395, 11),
+            (281, .partly, 29.30715296754634, 4.748284761594571, 29),
+            (1001, .missed, 2.314285118711539, 8.259025282096594, 2),
+            (1004, .missed, 0.777527707302414, 9.412981818150069, 1),
+            (1006, .gotIt, 0.8306038185830088, 9.398797205628757, 1),
+            (1966, .gotIt, 4.671592811955006, 9.384626777719966, 5),
+        ]
+        func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) <= 1e-9 * max(1, abs(b)) }
+        var m: Memory?
+        for (hours, r, s, d, days) in reference {
+            m = FSRS.review(m, r, at: t0.addingTimeInterval(hours * 3_600), card: "c")
+            #expect(near(m!.stability, s) && near(m!.difficulty, d) && FSRS.interval(m!.stability) == days, "at \(hours)h")
+        }
+        // Missed, then missed again a year later: forgetting would leave 0.2112 days, but a miss may keep at most the
+        // old stability over e^(w17·w18), so 0.2018.
+        let first = FSRS.review(nil, .missed, at: t0, card: "c")
+        let year = FSRS.review(first, .missed, at: t0.addingTimeInterval(365 * day), card: "c")
+        #expect(near(year.stability, 0.20176633585888237) && near(year.difficulty, 8.806304468856837))
+    }
 
-        let later = t0.addingTimeInterval(3 * day)
-        let again = FSRS.review(got, .gotIt, at: later)
-        let partly = FSRS.review(got, .partly, at: later)
-        let missed = FSRS.review(got, .missed, at: later)
-        #expect(again.stability > partly.stability && partly.stability > got.stability)
-        #expect(missed.stability < got.stability)
-        #expect(missed.difficulty > got.difficulty && again.difficulty <= got.difficulty)
-        #expect(FSRS.due(got) == t0.addingTimeInterval(3 * day))
+    @Test func `cards learned together come back over a few days, the same days every time`() {
+        let got = (0..<200).map { FSRS.review(Memory(stability: 10, difficulty: 5, last: t0), .gotIt, at: t0 + 10 * day, card: "c\($0)") }
+        let days = Set(got.map(\.days)), plain = FSRS.interval(got[0].stability)
+        // py-fsrs's range for a 32-day interval is 28 to 36; under three days nothing moves.
+        #expect(plain == 32 && days.count >= 7 && days.allSatisfy { (28...36).contains($0) })
+        #expect(FSRS.fuzz(2, "c0") == 2 && FSRS.fuzz(32, "c0") == FSRS.fuzz(32, "c0"))
+        #expect(FSRS.due(got[0]) == t0.addingTimeInterval(Double(10 + got[0].days) * day))
     }
 
     @Test func `the session puts every due review first, most forgotten first, then new cards`() {
@@ -143,7 +161,7 @@ struct PracticeTests {
         for _ in 0..<3 {
             let round = Planner.plan(cards, memories: memories, now: t0).map(\.id)
             rounds.append(round)
-            for id in round { memories[id] = FSRS.review(nil, .missed, at: t0) }
+            for id in round { memories[id] = FSRS.review(nil, .missed, at: t0, card: id) }
         }
         #expect(rounds == [["n1", "n2", "n3", "n4", "n5", "n6"], ["n7", "n8", "n9"], []])
     }
@@ -304,9 +322,9 @@ struct RungTests {
 
     @Test func `a faded memory shows one rung lower`() {
         let l = Ladder([said("a", .gotIt, day: 0), said("a", .gotIt, day: 1)], calendar: utc)
-        let m = FSRS.review(nil, .gotIt, at: t0)   // about 3 days of stability
+        let m = FSRS.review(nil, .gotIt, at: t0, card: "a")   // about 2.3 days of stability
         #expect(l.level("a", book: "b", memory: m, at: t0.addingTimeInterval(day)) == 2)
-        #expect(l.level("a", book: "b", memory: m, at: t0.addingTimeInterval(20 * day)) == 1)
+        #expect(l.level("a", book: "b", memory: m, at: t0.addingTimeInterval(30 * day)) == 1)
     }
 
     @Test func `a book whose first five land at the terms starts the rest there, until he struggles`() {

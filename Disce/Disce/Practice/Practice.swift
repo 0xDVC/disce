@@ -366,7 +366,7 @@ final class Practice {
             data["retention"] = retention
         }
         log.add(.answered, book: c.book, at: c.position, ref: c.id, seconds: seconds.rounded(), data: data, time: now)
-        memories[c.id] = FSRS.review(memories[c.id], r, at: now)
+        memories[c.id] = FSRS.review(memories[c.id], r, at: now, card: c.id)
         answers.append(EventLog.Answer(at: now, book: c.book, card: c.id, rating: r, seconds: seconds.rounded(), help: help,
                                        asked: asked, opening: opening, whatIf: whatIf, label: label, caved: caved, skipped: skipped))
         ladder = Ladder(answers)
@@ -447,7 +447,7 @@ final class Practice {
     /// Days until a card would come back after each rating: shown on the rating buttons' help.
     func preview(_ r: Rating) -> Int? {
         guard let c = queue.first else { return nil }
-        return FSRS.interval(FSRS.review(memories[c.id], r, at: .now).stability)
+        return FSRS.review(memories[c.id], r, at: .now, card: c.id).days
     }
 
     /// Opens the card's book at its words; an open window goes there, a closed one opens there.

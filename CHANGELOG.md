@@ -34,6 +34,10 @@ Unreleased to the version and date, and copy that section into the update's note
   every idea.
 
 ### Changed
+- Practice schedules with FSRS-6, the scheduler Anki offers, and works it out exactly as its reference version does. A
+  question you missed a long while after learning it no longer keeps nearly all its strength, and questions learned in
+  one sitting come back over a few days rather than all on one morning. Ideas you've already practised get new dates
+  from your answers so far.
 - Answers in Ask are set in the book's type beside the page, without chat bubbles or the passage repeated.
 - Select words and one piece of glass opens beside them: type to ask, or pick a colour. Asking no longer opens a
   separate card, and the words are only highlighted once you send a question.
