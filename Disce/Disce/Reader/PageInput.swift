@@ -22,7 +22,7 @@ func pageKeys(_ model: ReaderModel, in view: NSView) -> Any? {
         }
         // Typing over words selected or a passage asked about goes to the margin ask's field: the key that opened it is
         // its first letter, typed into it once it has the caret.
-        if case .field = model.askStage, startsQuestion(e.characters, e.modifierFlags) {
+        if case .field = model.askStage, startsQuestion(e.characters, e.modifierFlags) || pastesText(e, held) {
             model.focusAsk()
             ahead.start(e, in: w)
             return nil
@@ -65,7 +65,13 @@ func pageKeys(_ model: ReaderModel, in view: NSView) -> Any? {
     }
 }
 
+/// ⌘V with text to paste: over words selected it starts a question with that text, as a typed letter does.
+private func pastesText(_ e: NSEvent, _ held: NSEvent.ModifierFlags) -> Bool {
+    held == .command && e.charactersIgnoringModifiers == "v" && NSPasteboard.general.string(forType: .string) != nil
+}
+
 /// The keys typed over the page before the margin ask's field has the caret, handed to it in order once it has.
+/// A ⌘V among them pastes: as a key alone it would go nowhere, since pasting is the Edit menu's.
 @MainActor private final class TypedAhead {
     var keys: [NSEvent] = []
     var waiting: Bool { !keys.isEmpty }
@@ -80,7 +86,9 @@ func pageKeys(_ model: ReaderModel, in view: NSView) -> Any? {
                 if let field = window.firstResponder as? NSTextView {
                     let keys = self.keys
                     self.keys = []
-                    keys.forEach(field.keyDown)
+                    for key in keys {
+                        if pastesText(key, key.modifierFlags.intersection([.command, .option, .control, .shift])) { field.paste(nil) } else { field.keyDown(with: key) }
+                    }
                     return
                 }
             }
