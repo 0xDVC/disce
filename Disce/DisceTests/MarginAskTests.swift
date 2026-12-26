@@ -162,6 +162,29 @@ struct MarginAskTests {
         }
     }
 
+    /// The glass beside words selected takes clicks on itself only: a click away on the page reaches the page, which
+    /// puts the selection and the glass away. The glass measured the whole layer as its own and took them all.
+    @Test func theGlassTakesOnlyItsOwnClicks() async throws {
+        try await openedBook(Self.page) { model in
+            Self.select(model, 8, 18)
+            let host = LayerHost(rootView: PageLayer(model: model))
+            let window = NSWindow(contentRect: CGRect(x: 40, y: 40, width: 800, height: 600), styleMask: [.borderless],
+                                  backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let box = NSView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+            host.frame = box.bounds
+            box.addSubview(host)
+            window.contentView = box
+            window.orderFrontRegardless()
+            try await Self.until { (host.frames[.glass]?.width ?? 0) > 1 }
+            let glass = try #require(host.frames[.glass])
+            #expect(glass.width < 600 && glass.height < 300)
+            // The page's far corner, well away from the words and their glass.
+            #expect(host.hitTest(CGPoint(x: 790, y: 10)) == nil)
+        }
+    }
+
     @Test func closingWhileThinkingKeepsTheAnswer() async throws {
         try await openedBook(Self.page) { model in
             let gate = Gate()

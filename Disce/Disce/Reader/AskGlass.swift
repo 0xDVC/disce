@@ -51,8 +51,10 @@ struct AskGlass: View {
                 ZStack(alignment: .topLeading) {
                     panel
                         .frame(width: max(1, frame.width), height: max(1, frame.height), alignment: .topLeading)
-                        .position(x: frame.midX, y: frame.midY)
+                        // Measured before it's placed: a placed view fills the layer, and the glass took every click
+                        // on the page, so a click away left the words selected and the glass up.
                         .hitFrame(hits, .glass)
+                        .position(x: frame.midX, y: frame.midY)
                     if face == .field, stage != .hidden, text.isEmpty, shown, let place {
                         pebbles(place)
                     }

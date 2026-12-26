@@ -68,6 +68,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A click on the page away from the Ask box beside words you selected puts the box and the selection away. The box
+  stayed, and while it showed no click on the page did anything.
 - A Project Gutenberg book ends where its story does: turning past its last page, or scrolling to its last words,
   says it's the end and can finish it, and the next turn goes on into Project Gutenberg's license. The book's end was
   the license's last page, which few readers reach.
