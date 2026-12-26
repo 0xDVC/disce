@@ -107,6 +107,26 @@ struct ReaderScriptTests {
         #expect(page.place == before)
     }
 
+    /// A turn says where it lands while the page is still sliding in, so the place is measured on a moving page. A second
+    /// turn catches the first mid-slide.
+    @Test func aTurnReportsThePlaceItLandsOn() async throws {
+        let page = await Page("<html><body>\(Self.body)</body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        for turns in [["next"], ["next", "next"], ["next", "prev"], ["prev"]] {
+            for (i, t) in turns.enumerated() {
+                if i > 0 { try await Task.sleep(for: .milliseconds(70)) }
+                await page.js("disce.\(t)()")
+            }
+            try await Task.sleep(for: .milliseconds(900))
+            let sliding = [page.page, page.place, page.end]
+            await page.js("disce.goTo({kind: 'offset', value: \(try #require(page.place))})")
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(sliding == [page.page, page.place, page.end], "after \(turns)")
+        }
+        #expect(page.page == 2)
+    }
+
     /// Switched from pages to Scroll, the page is one long page, the first of one: not the page it was on of many,
     /// which counted as reading past the end of the file and marked the book finished.
     @Test func switchingToScrollLeavesOnePage() async throws {

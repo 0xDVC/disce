@@ -27,7 +27,8 @@ let aim = -1;
 let anchorOffs = [], breaks = [], hlRanges = [];
 /* How far across the laid-out chapter reaches, in points from its first page's left edge. */
 let extent = 0;
-let anim = 0, sx = 0, raw = 0, vel = 0, told = -1;
+/* `sliding` while the page springs to rest: where it is, and how to stop it. */
+let sliding = null, sx = 0, raw = 0, told = -1;
 /* Where the scrolled page was last put by the page itself or let go by the mouse: a scroll that ends anywhere else
    is the reader's. */
 let still = -1, scrolling = false;
@@ -97,6 +98,8 @@ function sheet() {
   .disce-note::after{content:'';width:5px;height:5px;border-radius:1.5px;background:#fff}
   ::highlight(hl-find){background-color:rgba(255,149,0,.38)}
   html.paged{height:100vh!important;overflow:hidden!important}
+  /* Layers of their own, so a page turned or followed under the fingers is moved, not painted again. */
+  html.paged :is(body,.disce-bands,.disce-notes){will-change:transform}
   html.paged body{height:100vh!important;overflow:visible!important;box-sizing:border-box;padding:0!important;
     column-count:${cols};column-gap:${GAP}px;column-fill:auto}
   html.paged body>*{margin-right:${STRIP}px!important;max-width:calc(100% - ${STRIP}px)!important}
@@ -120,10 +123,14 @@ function sheet() {
     color:inherit;font:500 13px -apple-system,system-ui;opacity:.7;cursor:default}`;
 }
 
+const textsIn = e => { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), a = []; let n; while ((n = w.nextNode())) a.push(n); return a; };
+let held = null;
+/* The book's words, piece by piece. The few that aren't its own are found first: asking each piece what it sits in
+   took most of the time a page turn spends on finding the reader's place. */
 function texts() {
-  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT,
-    {acceptNode: n => n.parentElement && n.parentElement.closest('.disce-next,style,script,object') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT});
-  const a = []; let n; while ((n = w.nextNode())) a.push(n); return a;
+  if (held) return held;
+  const not = new Set([...document.body.querySelectorAll('.disce-next,style,script,object')].flatMap(textsIn));
+  return textsIn(document.body).filter(n => !not.has(n));
 }
 function nodeAt(o) {
   let t = 0; const a = texts();
@@ -202,23 +209,27 @@ function firstHidden(from, x = window.innerWidth) {
 
 /* The page and its highlights move as one. */
 function place(transform, transition) {
+  if (sliding) sliding.stop();
   for (const e of [document.body, bands, notes]) { e.style.transition = transition; e.style.transform = transform; }
 }
 function measure() {
   // Scrolled, the chapter is one page. The page it was on of many stayed behind, and Swift read page 20 of 1 as the
   // end of the book and marked it finished.
-  if (!paged()) { pages = 1; page = 0; place('', ''); return; }
+  if (!paged()) { pages = 1; page = 0; place('', ''); for (const e of [bands, notes]) e.style.width = e.style.height = ''; return; }
   place('none', 'none'); const b = document.body;
   const r = document.createRange(); r.selectNodeContents(b);
   let right = b.scrollWidth;
   for (const q of r.getClientRects()) right = Math.max(right, q.right);
   extent = right;
+  // As wide as the chapter, so some of each is always on screen: WebKit draws nothing of a layer that is wholly off it,
+  // and a highlight on the next page came in only once the page had stopped.
+  for (const e of [bands, notes]) { e.style.width = right + 'px'; e.style.height = '100vh'; }
   pages = Math.max(1, Math.ceil((right + GAP - 1) / step()));
 }
 function show(animate) {
   if (!paged()) return;
   page = Math.max(0, Math.min(pages - 1, page));
-  cancelAnimationFrame(anim); anim = 0; sx = 0; told = -1;
+  sx = 0; told = -1;
   place(`translateX(${-page * step()}px)`, animate ? 'transform 200ms cubic-bezier(.23,1,.32,1)' : 'none');
 }
 /* A table whose cells can't fit its column, such as SICP's eight figure numbers a row, is drawn smaller to fit:
@@ -291,6 +302,12 @@ function go(t) {
   }
 }
 function report() {
+  // The chapter's words are gathered once for all it works out, and mid-slide it measures from where the page is.
+  held = texts();
+  if (sliding) sx = bands.getBoundingClientRect().left + page * step();
+  try { tell(); } finally { held = null; if (sliding) sx = 0; }
+}
+function tell() {
   const off = firstVisible(), end = firstHidden(off); told = page;
   lastOffset = aim >= off && aim < end ? aim : off;
   // The section, the place saved for next time and a bookmark's are the kept word's: on a spread whose right-hand page starts a
@@ -713,7 +730,7 @@ T.clearSelection = () => getSelection().removeAllRanges();
 function turn(dir) {
   pin = null;
   if (!paged() || page + dir < 0 || page + dir >= pages) return post({type: 'edge', dir});
-  page += dir; sx += dir * step(); springHome(anim ? vel : 0);
+  const v = catchPage(); page += dir; sx += dir * step(); springHome(v);
 }
 T.next = () => turn(1);
 T.prev = () => turn(-1);
@@ -765,22 +782,39 @@ function limit(x) {
   if ((x > 0 && page === 0) || (x < 0 && page === pages - 1)) return rubber(x, w);
   return Math.max(-w, Math.min(w, x));
 }
-/* The contents marker moves once the new page is more than halfway in, while it is still arriving; the spring's
-   last half second of settling is too slight to see, and waiting for it made the marker lag behind the page. */
+/* The page springs home from where it is, at speed `v`. The whole way is worked out here and handed to WebKit to play:
+   moved by the script a frame at a time, the page was painted again for each. */
+const K = 2 * Math.PI / 0.3;
 function springHome(v) {
-  cancelAnimationFrame(anim);
-  const k = 2 * Math.PI / 0.3; let x = sx, last = performance.now();
-  vel = v;
-  const tick = now => {
-    const dt = Math.min(0.032, (now - last) / 1000); last = now;
-    vel += (-k * k * x - 2 * k * vel) * dt; x += vel * dt;
-    if (Math.abs(x) < 0.5 && Math.abs(vel) < 8) { anim = 0; vel = 0; slide(0); report(); return; }
-    slide(x); anim = requestAnimationFrame(tick);
-    if (told !== page && Math.abs(x) < step() / 2) report();
+  const from = sx, c = v + K * from;
+  const at = t => (from + c * t) * Math.exp(-K * t), speed = t => (c - K * (from + c * t)) * Math.exp(-K * t);
+  const rest = -page * step(), frames = [];
+  let end = 0, half = 0;
+  for (; end < 2; end += 1 / 60) {
+    const x = at(end);
+    if (Math.abs(x) < 0.5 && Math.abs(speed(end)) < 8) break;
+    if (Math.abs(x) >= step() / 2) half = end + 1 / 60;
+    frames.push({transform: `translateX(${rest + x}px)`});
+  }
+  slide(0);
+  if (!frames.length) { report(); return; }
+  frames.push({transform: `translateX(${rest}px)`});
+  const plays = [document.body, bands, notes].map(e => e.animate(frames, end * 1000));
+  // The contents marker moves once the new page is more than halfway in, while it is still arriving; the spring's
+  // last half second of settling is too slight to see, and waiting for it made the marker lag behind the page.
+  const landing = setTimeout(() => { if (told !== page) report(); }, half * 1000);
+  const me = sliding = {
+    now: () => { const t = (plays[0].currentTime || 0) / 1000; return [at(t), speed(t)]; },
+    stop: () => { sliding = null; clearTimeout(landing); for (const p of plays) p.cancel(); },
   };
-  anim = requestAnimationFrame(tick);
+  plays[0].onfinish = () => { if (sliding !== me) return; me.stop(); if (told !== page) report(); };
 }
-T.swipeBegin = () => { if (!paged()) return; cancelAnimationFrame(anim); anim = 0; raw = sx; };
+/* Stops the page where it is on its way home, and says how fast it was going. */
+function catchPage() {
+  if (!sliding) return 0;
+  const [x, v] = sliding.now(); slide(x); return v;
+}
+T.swipeBegin = () => { if (!paged()) return; catchPage(); raw = sx; };
 T.swipeMove = d => { if (!paged()) return; raw += d; slide(limit(raw)); };
 T.swipeEnd = v => {
   if (!paged()) return;
@@ -789,7 +823,7 @@ T.swipeEnd = v => {
   const flick = Math.abs(v) > 300 && Math.sign(v) === Math.sign(sx);
   const dir = Math.abs(aim) > w * 0.12 || flick ? (aim > 0 ? -1 : 1) : 0;
   // Past the chapter's edge the next chapter takes over from where the fingers left the page.
-  if (dir && (page + dir < 0 || page + dir >= pages)) { cancelAnimationFrame(anim); anim = 0; post({type: 'edge', dir}); return; }
+  if (dir && (page + dir < 0 || page + dir >= pages)) { post({type: 'edge', dir}); return; }
   if (dir) { pin = null; page += dir; sx += dir * w; }
   springHome(v);
 };
