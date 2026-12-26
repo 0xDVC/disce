@@ -335,13 +335,13 @@ struct ReaderScriptTests {
         #expect(page.place == 0)
     }
 
-    /// In Scroll a chapter ends with a Next Chapter button, but the book's last file has no chapter after it.
+    /// In Scroll a chapter ends with a Next Chapter button, but the story's last file has no chapter after it.
     @Test(arguments: [false, true]) func onlyTheBooksLastFileHasNoNextChapter(last: Bool) async throws {
         let scroll = Self.settings.replacingOccurrences(of: #""layout":"two""#, with: #""layout":"scroll""#)
         let page = await Page("<html><body><p>The end.</p></body></html>", size: CGSize(width: 900, height: 700))
         defer { page.close() }
         await page.js("disce.start({settings: \(scroll), anchors: [], highlights: [], target: {kind: 'start'}, last: \(last)})")
-        let shown = try await page.web.evaluateJavaScript("document.querySelector('.disce-next')?.offsetParent != null") as? Bool
+        let shown = try await page.web.evaluateJavaScript("getComputedStyle(document.querySelector('.disce-next')).visibility === 'visible'") as? Bool
         #expect(shown == !last)
     }
 

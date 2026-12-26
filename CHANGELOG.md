@@ -68,6 +68,9 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A Project Gutenberg book ends where its story does: turning past its last page, or scrolling to its last words,
+  says it's the end and can finish it, and the next turn goes on into Project Gutenberg's license. The book's end was
+  the license's last page, which few readers reach.
 - A Show Me button in a PDF's margin opens its figure wherever on the page it sits. On a zoomed page, a click on its
   middle did nothing until the page was scrolled to some other height.
 - In Scroll, the book's last chapter no longer ends with a Next Chapter button that the end of the book notice covered.

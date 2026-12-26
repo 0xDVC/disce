@@ -56,8 +56,8 @@ private let chapter1 = """
 <span id="pg_24"/><p class="H1"><samp>One-Stock Systems</samp></p><p class="TX">A stock.</p>
 <p class="B-head">Inflows</p><p class="TX">In.</p></body></html>
 """
-private func book(_ extra: [(String, String)] = []) -> Data {
-    zip([("mimetype", "application/epub+zip"), ("META-INF/container.xml", container), ("OEBPS/package.opf", opf),
+private func book(_ extra: [(String, String)] = [], package: String = opf) -> Data {
+    zip([("mimetype", "application/epub+zip"), ("META-INF/container.xml", container), ("OEBPS/package.opf", package),
          ("OEBPS/nav.xhtml", nav), ("OEBPS/xhtml/intro.xhtml", "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><span id=\"pg_1\"/><p>Hi</p></body></html>"),
          ("OEBPS/xhtml/chapter1.xhtml", chapter1),
          ("OEBPS/xhtml/chapter2.xhtml", "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><h2 id=\"s1\">Stocks</h2></body></html>")] + extra)
@@ -185,6 +185,14 @@ struct EPUBTests {
         #expect(b.title == "Systems")
         #expect(b.author == "D. Meadows")
         #expect(b.spine == ["OEBPS/xhtml/intro.xhtml", "OEBPS/xhtml/chapter1.xhtml", "OEBPS/xhtml/chapter2.xhtml"])
+    }
+
+    @Test func `a Project Gutenberg book's story ends before the license it adds as its last file`() throws {
+        #expect(try EPUBBook(data: book()).storyEnd == 2)
+        let gutenberg = opf.replacingOccurrences(of: "id=\"c2\"", with: "id=\"pg-footer\"")
+            .replacingOccurrences(of: "idref=\"c2\"", with: "idref=\"pg-footer\"")
+        let b = try EPUBBook(data: book(package: gutenberg))
+        #expect(b.spine.count == 3 && b.storyEnd == 1)
     }
 
     @Test func `contents come from the nav, with sections found under a chapter that lists none`() throws {

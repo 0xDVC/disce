@@ -47,6 +47,9 @@ public struct EPUBBook: Sendable {
     public let language: String?
     /// Paths of the files in reading order.
     public let spine: [String]
+    /// The spine file the book's own text ends in. Project Gutenberg puts its license after the story, in a last file
+    /// of its own, which a reader who stops at "THE END" never turns through.
+    public let storyEnd: Int
     public let contents: [ContentsEntry]
     public let coverPath: String?
     /// Print-page markers per spine file, in file order (from the EPUB page list).
@@ -82,9 +85,11 @@ public struct EPUBBook: Sendable {
                              properties: (i.attr("properties") ?? "").split(separator: " ").map(String.init))
         }
         let spineNode = opf.kid("spine")
-        let spine = (spineNode?.kids("itemref") ?? []).compactMap { $0.attr("idref").flatMap { items[$0]?.path } }
+        let refs = (spineNode?.kids("itemref") ?? []).compactMap { r in r.attr("idref").flatMap { id in items[id].map { (id, $0.path) } } }
+        let spine = refs.map(\.1)
         guard !spine.isEmpty else { throw Failure.notEPUB("empty spine") }
         self.spine = spine
+        storyEnd = refs.lastIndex { $0.0 != "pg-footer" } ?? spine.count - 1
         let spineIndex = Dictionary(spine.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
 
         if let cover = items.values.first(where: { $0.properties.contains("cover-image") }) {

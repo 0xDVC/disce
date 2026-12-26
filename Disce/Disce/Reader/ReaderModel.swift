@@ -445,6 +445,9 @@ final class ReaderModel {
     private(set) var endAt: Position?
     var finished: Bool { library.record(record.id)?.finished != nil }
 
+    /// The file the book's own text ends in, before any license added after it.
+    private var storyEnd: Int { epub?.storyEnd ?? 0 }
+
     /// A forward turn with no page left. The book is finished if he read most of it; the last page alone says only
     /// where he is.
     func reachedEnd() {
@@ -706,7 +709,7 @@ final class ReaderModel {
                                     "showMe": showMeJSON, "target": js(loadTarget)]
         if let loadEntry { start["entry"] = loadEntry }
         if let lang = epub?.language { start["lang"] = lang }
-        if spine == (epub?.spine.count ?? 0) - 1 { start["last"] = true }
+        if spine >= storyEnd { start["last"] = true }
         call("start", start)
         if let d = entering {
             entering = nil
@@ -757,7 +760,7 @@ final class ReaderModel {
         offerAgain()
         if let e = endAt, e != Position(spine: spine, offset: offset) { endAt = nil }
         library.setPosition(record.id, Position(spine: spine, offset: keptOffset), progress: progress)
-        if readOn, m["atEnd"] as? Bool == true, spine == (epub?.spine.count ?? 0) - 1 {
+        if readOn, m["atEnd"] as? Bool == true, spine >= storyEnd {
             // Scroll has no page to turn past: its last words are the end.
             if settings.layout == .scroll { reachedEnd() } else { Task { await finishIfRead() } }
         }
@@ -768,7 +771,10 @@ final class ReaderModel {
 
     /// A turn past the first or last page of the file: on to the chapter that way.
     private func turnPast(_ dir: Int) {
-        guard let epub, epub.spine.indices.contains(spine + dir) else {
+        // The story's last page is the book's end, though a license may follow it: a turn past it says so, and the
+        // next turn goes on.
+        let past = dir > 0 && spine == storyEnd && endAt == nil
+        guard let epub, epub.spine.indices.contains(spine + dir), !past else {
             if dir > 0 { reachedEnd() }
             call("settle")
             return
