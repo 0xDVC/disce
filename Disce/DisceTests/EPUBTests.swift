@@ -87,26 +87,31 @@ struct BookEndTests {
     }
 }
 
+/// Runs `body` on a book whose first page is `page`, open in a window, once Disce's own script has laid it out.
+@MainActor
+func openedBook(_ page: String, size: CGSize = CGSize(width: 700, height: 500), _ body: (ReaderModel) async throws -> Void) async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let library = Library(root: dir)
+    let record = BookRecord(id: "hostile", title: "Hostile", author: "", kind: .epub, file: "hostile.epub", added: .now)
+    try book([("OEBPS/xhtml/intro.xhtml", page), ("OEBPS/xhtml/dot.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\"/>")])
+        .write(to: library.fileURL(record))
+    let model = try ReaderModel(record: record, library: library)
+    let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: 40, y: 40), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = NSHostingView(rootView: BookWebView(model: model))
+    window.orderFrontRegardless()
+    defer { model.close(); window.close() }
+    for _ in 0..<100 where model.pageEnd == 0 { try await Task.sleep(for: .milliseconds(50)) }
+    #expect(model.pageEnd > 0)
+    try await body(model)
+}
+
 /// A book is a file from anywhere, so nothing in it runs or reaches the network.
 @MainActor
 struct BookScriptTests {
-    /// Runs `body` on a book whose first page is `page`, open in a window, once Disce's own script has laid it out.
     private func opened(_ page: String, _ body: (ReaderModel) async throws -> Void) async throws {
-        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let library = Library(root: dir)
-        let record = BookRecord(id: "hostile", title: "Hostile", author: "", kind: .epub, file: "hostile.epub", added: .now)
-        try book([("OEBPS/xhtml/intro.xhtml", page), ("OEBPS/xhtml/dot.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\"/>")])
-            .write(to: library.fileURL(record))
-        let model = try ReaderModel(record: record, library: library)
-        let window = NSWindow(contentRect: CGRect(x: 40, y: 40, width: 700, height: 500), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: BookWebView(model: model))
-        window.orderFrontRegardless()
-        defer { model.close(); window.close() }
-        for _ in 0..<100 where model.pageEnd == 0 { try await Task.sleep(for: .milliseconds(50)) }
-        #expect(model.pageEnd > 0)
-        try await body(model)
+        try await openedBook(page, body)
     }
 
     @Test func aBooksOwnScriptsNeverRun() async throws {

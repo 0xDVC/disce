@@ -121,6 +121,26 @@ final class ReaderModel {
     }
     /// The open card shows Ask instead of the note. Any way the card closes ends it.
     var asking = false
+
+    /// What the margin ask is about: words selected and not yet kept, or a highlight.
+    enum AskTarget: Equatable { case words(PageSelectionKey), mark(UUID) }
+    /// The margin ask's one piece of glass: a field beside the words, his first question on its way, or the exchange.
+    enum AskStage: Equatable { case hidden, field(AskTarget), thinking(UUID), answer(UUID) }
+
+    var askStage: AskStage {
+        if asking, let ref = openMark {
+            let turns = talks[ref.id] ?? []
+            if turns.isEmpty { return .field(.mark(ref.id)) }
+            if turns.count == 1, turns[0].answer.isEmpty, !turns[0].failed { return .thinking(ref.id) }
+            return .answer(ref.id)
+        }
+        // A note's card is its own.
+        if openMark == nil, let s = selection { return .field(.words(PageSelectionKey(s))) }
+        return .hidden
+    }
+
+    /// Stands in for the gateway's answer when set: the tests', or the sample answers the design is reviewed with.
+    @ObservationIgnored var reply: ((Depth, String) async -> AskTurn?)?
     /// The way the reader turned out of the last chapter, while the next one loads to slide in from that side.
     @ObservationIgnored private var entering: Int?
     /// The scroll layout's next chapter, faded out of the old one, fades in once laid out.
@@ -229,7 +249,30 @@ final class ReaderModel {
         if !showMes.isEmpty { _ = stage }
         if Practice.pending == record.id { Practice.pending = nil; practicing = true }
         listen()
+        #if DEBUG
+        // The margin ask's design is reviewed with sample answers, without a key.
+        if ProcessInfo.processInfo.environment["DISCE_ASK_SAMPLE"] == "1" {
+            reply = { [weak self] depth, q in await self?.sampleAnswer(depth, q) }
+        }
+        #endif
     }
+
+    #if DEBUG
+    /// A made-up answer after 1.9 s, quoting the first eight words of the passage asked about, as a real one quotes.
+    private func sampleAnswer(_ depth: Depth, _ q: String) async -> AskTurn? {
+        try? await Task.sleep(for: .seconds(1.9))
+        guard let id = thinking, let h = mark(id) else { return nil }
+        let quote = h.text.split(whereSeparator: \.isWhitespace).prefix(8).joined(separator: " ")
+        let lead = switch depth {
+        case .hint: "Look at what the passage leaves to you, and ask what follows from it."
+        case .simpler: "Take a small case first, one you could hold in your head."
+        default: "This is a sample answer, so the design can be judged without a key."
+        }
+        return AskTurn(depth: depth, question: q,
+                       answer: lead + " It rests on the book\u{2019}s own words, \u{201C}\(quote)\u{201D}, and says no more than they do.",
+                       cites: [Cite(quote: quote, spine: h.spine, offset: h.start, page: h.page)])
+    }
+    #endif
 
     /// Follows what the library, the writers and the Mac announce while the window is open.
     private func listen() {
@@ -1021,7 +1064,9 @@ final class ReaderModel {
                          page: pdf == nil ? s.page ?? pageLabel : nil)
     }
 
-    func mark(_ meaning: Meaning, openNote: Bool = false, ask: Bool = false) {
+    /// `then` runs once the highlight is kept and its card open, with its identity: for words joined to an older
+    /// highlight in a book, that's after the page has read out the joined words.
+    func mark(_ meaning: Meaning, openNote: Bool = false, ask: Bool = false, then: ((UUID) -> Void)? = nil) {
         guard let s = selection else { return }
         if figureOpen { closeFigure() }
         // Ask marks its words a Question on its own; he didn't pick that colour, so the next highlight keeps his.
@@ -1054,11 +1099,13 @@ final class ReaderModel {
             marks.append(h)
             saveMarks()
         }
-        if !joined.isEmpty, pdf == nil, let web {
+        let waits = !joined.isEmpty && pdf == nil && web != nil
+        if waits, let web {
             web.evaluateJavaScript("window.disce && disce.words(\(h.start), \(h.end))") { r, _ in
                 var h = h
                 if let t = r as? String, !t.isEmpty { h.text = t }
                 lay(h)
+                then?(h.id)
             }
         } else { lay(h) }
         Sound.mark.play()
@@ -1072,6 +1119,7 @@ final class ReaderModel {
             asking = ask
             if openNote, joined.isEmpty { noting = h.id }
         }
+        if !waits { then?(h.id) }
     }
 
     /// Two highlights share words: one starts before the other ends, in reading order. A figure highlighted itself
@@ -1087,7 +1135,27 @@ final class ReaderModel {
     /// Asks the book about the open card's passage. His question shows at once; the answer follows, resting on the
     /// book's words around it. False when it can't be asked yet, such as while another passage's answer is on its way.
     @discardableResult func ask(_ depth: Depth, _ question: String) -> Bool {
-        guard let ref = openMark, let h = mark(ref.id), thinking == nil else { return false }
+        guard let ref = openMark else { return false }
+        return ask(depth, question, about: ref.id)
+    }
+
+    /// Selected words asked about: kept as a question only now, with the question sent, so words he only selected,
+    /// or asked nothing about, leave no highlight. False, changing nothing, when there are no words or question, or
+    /// another passage's answer is still on its way.
+    @discardableResult func askSelected(_ depth: Depth, _ question: String) -> Bool {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard selection != nil, !q.isEmpty, thinking == nil else { return false }
+        mark(.question, ask: true) { [weak self] id in self?.ask(depth, q, about: id) }
+        return true
+    }
+
+    /// The glass put away: an open exchange folds into its dot, and words only selected are let go.
+    func putAwayAsk() {
+        if asking { openMark = nil } else { clearSelection() }
+    }
+
+    @discardableResult private func ask(_ depth: Depth, _ question: String, about id: UUID) -> Bool {
+        guard let h = mark(id), thinking == nil else { return false }
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return false }
         // Tried again, a question that failed is asked in its own place.
@@ -1109,8 +1177,10 @@ final class ReaderModel {
                     to: h.wordless ? q : q + " " + h.text, from: Position(spine: first.spine, offset: first.start),
                     to: Position(spine: last.spine, offset: last.start), chapterKey: own.chapterKey, most: Grounding.askEarlier)
             }
-            var t = await Gateway.shared.ask(depth, question: q, selected: h.wordless ? "" : h.text, around: around, earlier: earlier,
-                                             outline: outline, before: before, figure: figure)
+            var t = if let reply { await reply(depth, q) } else {
+                await Gateway.shared.ask(depth, question: q, selected: h.wordless ? "" : h.text, around: around, earlier: earlier,
+                                         outline: outline, before: before, figure: figure)
+            }
             t?.ahead = ahead.map { Signpost(chapter: $0.chapter, spine: $0.spine, offset: $0.start, page: $0.page) }
             thinking = nil
             guard var turns = talks[h.id], !turns.isEmpty else { return }

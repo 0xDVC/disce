@@ -1,0 +1,136 @@
+import Foundation
+import Testing
+@testable import Disce
+
+/// The margin ask in a real book's window: what selecting, asking and putting the glass away keep.
+@MainActor
+struct MarginAskTests {
+    static let page = """
+        <html xmlns="http://www.w3.org/1999/xhtml"><body><p>one two three four five six seven eight</p></body></html>
+        """
+
+    /// Holds an answer back until it's let go, as a slow model would.
+    final class Gate {
+        var open = false
+        var asked: [(Depth, String)] = []
+        /// The passage's words when the question reached the model.
+        var words: [String] = []
+    }
+
+    /// Answers with `answer`, once the gate is open.
+    static func answering(_ model: ReaderModel, _ gate: Gate, _ answer: String = "An answer.") {
+        model.reply = { [weak model] depth, q in
+            gate.asked.append((depth, q))
+            if let id = model?.thinking, let h = model?.mark(id) { gate.words.append(h.text) }
+            while !gate.open { try? await Task.sleep(for: .milliseconds(20)) }
+            return AskTurn(depth: depth, question: q, answer: answer)
+        }
+    }
+
+    /// Words of the page selected, as the page script reports them.
+    static func select(_ model: ReaderModel, _ start: Int, _ end: Int) {
+        let text = "one two three four five six seven eight"
+        let a = text.index(text.startIndex, offsetBy: start), b = text.index(text.startIndex, offsetBy: end)
+        model.receive(["type": "select", "text": String(text[a..<b]), "start": start, "end": end, "rect": [40.0, 60, 120, 20]])
+    }
+
+    static func until(_ done: () -> Bool) async throws {
+        for _ in 0..<150 where !done() { try await Task.sleep(for: .milliseconds(20)) }
+    }
+
+    @Test func selectingSavesNothing() async throws {
+        try await openedBook(Self.page) { model in
+            Self.select(model, 8, 18)
+            let s = try #require(model.selection)
+            #expect(model.askStage == .field(.words(PageSelectionKey(s))))
+            #expect(model.marks.isEmpty)
+        }
+    }
+
+    @Test func sendingSavesTheWordsAsAQuestionAndAsks() async throws {
+        try await openedBook(Self.page) { model in
+            let gate = Gate()
+            Self.answering(model, gate, "Because.")
+            Self.select(model, 8, 18)
+            #expect(model.askSelected(.question, "Why?"))
+            #expect(model.marks.count == 1)
+            let id = try #require(model.marks.first?.id)
+            #expect(model.marks.first?.meaning == .question)
+            #expect(model.selection == nil)
+            #expect(model.askStage == .thinking(id))
+            gate.open = true
+            try await Self.until { model.askStage == .answer(id) }
+            #expect(model.askStage == .answer(id))
+            #expect(model.talks[id]?.last?.answer == "Because.")
+            #expect(gate.asked.map(\.1) == ["Why?"])
+        }
+    }
+
+    @Test func aSecondQuestionWaitsItsTurn() async throws {
+        try await openedBook(Self.page) { model in
+            let gate = Gate()
+            Self.answering(model, gate)
+            Self.select(model, 0, 7)
+            #expect(model.askSelected(.question, "First?"))
+            Self.select(model, 24, 33)
+            #expect(!model.askSelected(.question, "Second?"))
+            #expect(model.marks.count == 1)
+            #expect(model.selection?.start == 24)
+            gate.open = true
+            try await Self.until { model.thinking == nil }
+        }
+    }
+
+    @Test func anEmptyQuestionIsNotAsked() async throws {
+        try await openedBook(Self.page) { model in
+            Self.select(model, 8, 18)
+            #expect(!model.askSelected(.question, "  \n"))
+            #expect(model.marks.isEmpty)
+            #expect(model.selection != nil)
+        }
+    }
+
+    @Test func overlappingWordsAreAskedAsOne() async throws {
+        try await openedBook(Self.page) { model in
+            let gate = Gate()
+            gate.open = true
+            Self.answering(model, gate)
+            Self.select(model, 0, 13)
+            model.mark(.key)
+            try #require(model.marks.count == 1)
+            Self.select(model, 8, 23)
+            #expect(model.askSelected(.question, "And these?"))
+            try await Self.until { !gate.words.isEmpty }
+            #expect(model.marks.count == 1)
+            #expect(model.marks.first?.text == "one two three four five")
+            // Asked about once the joined words were kept, not the words selected alone.
+            #expect(gate.words == ["one two three four five"])
+            try await Self.until { model.thinking == nil }
+        }
+    }
+
+    @Test func closingWhileThinkingKeepsTheAnswer() async throws {
+        try await openedBook(Self.page) { model in
+            let gate = Gate()
+            Self.answering(model, gate, "Kept.")
+            Self.select(model, 8, 18)
+            #expect(model.askSelected(.question, "Why?"))
+            let id = try #require(model.marks.first?.id)
+            model.putAwayAsk()
+            #expect(model.askStage == .hidden)
+            gate.open = true
+            try await Self.until { model.thinking == nil }
+            #expect(model.talks[id]?.last?.answer == "Kept.")
+        }
+    }
+
+    @Test func puttingAwayTheFieldLeavesNoMark() async throws {
+        try await openedBook(Self.page) { model in
+            Self.select(model, 8, 18)
+            model.putAwayAsk()
+            #expect(model.selection == nil)
+            #expect(model.marks.isEmpty)
+            #expect(model.askStage == .hidden)
+        }
+    }
+}
