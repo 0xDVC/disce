@@ -28,9 +28,9 @@ struct AskField: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = AskScroll()
         scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
+        // No scroll bar: with scroll bars always shown (a Mac with a mouse) it would sit as a grey slab by the colours.
+        // Past four lines the words still scroll, with the wheel and with the caret.
+        scroll.hasVerticalScroller = false
         scroll.borderType = .noBorder
         // TextKit 1, whose layout manager says where each character sits, for the caret drawn by hand.
         let storage = NSTextStorage(), layout = NSLayoutManager(), container = NSTextContainer()
@@ -159,20 +159,27 @@ final class AskTextView: NSTextView {
 
     override func becomeFirstResponder() -> Bool { defer { placeCaret() }; return super.becomeFirstResponder() }
     override func resignFirstResponder() -> Bool { defer { placeCaret() }; return super.resignFirstResponder() }
-    private var scrolled: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let o = scrolled { NotificationCenter.default.removeObserver(o); scrolled = nil }
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        let center = NotificationCenter.default
+        let place: @Sendable (Notification) -> Void = { [weak self] _ in MainActor.assumeIsolated { self?.placeCaret() } }
+        if let window {
+            // Another app in front puts the caret to rest; coming back lights it again.
+            observers += [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification].map {
+                center.addObserver(forName: $0, object: window, queue: .main, using: place)
+            }
+        }
         // The caret lies in the scroll view's layer, over the clip view, so its glow isn't cut at the words' edge.
         if let scroll = enclosingScrollView {
             scroll.wantsLayer = true
             scroll.layer?.masksToBounds = false
             if caret.bar.superlayer !== scroll.layer { scroll.layer?.addSublayer(caret.bar) }
             scroll.contentView.postsBoundsChangedNotifications = true
-            scrolled = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.placeCaret() }
-            }
+            observers.append(center.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main, using: place))
         }
         placeCaret()
     }
@@ -190,7 +197,7 @@ final class AskTextView: NSTextView {
         still?.cancel()
         holding = true
         caret.beat(false)
-        let w = DispatchWorkItem { [weak self] in self?.holding = false; self?.caret.beat(true) }
+        let w = DispatchWorkItem { [weak self] in self?.holding = false; self?.placeCaret() }
         still = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
         placeCaret()
@@ -201,17 +208,22 @@ final class AskTextView: NSTextView {
     /// since typing over the page will land there.
     func placeCaret() {
         guard let scroll = enclosingScrollView else { return }
-        let focused = window?.firstResponder === self
+        let focused = window?.firstResponder === self && window?.isKeyWindow == true
+        // Out of focus, an empty field keeps a quiet caret where typing over the page will land; not while another
+        // field has the keys, which would leave two carets on screen.
+        let waiting = !focused && string.isEmpty && !(window?.firstResponder is NSText)
         let line = lineRect(at: focused ? selectedRange().location : 0)
         // Scrolled out of the field, a line's caret waits until it comes back.
-        let shown = (focused || string.isEmpty) && visibleRect.insetBy(dx: -2, dy: -1).contains(CGPoint(x: line.minX, y: line.midY))
+        let shown = (focused || waiting) && visibleRect.insetBy(dx: -2, dy: -1).contains(CGPoint(x: line.minX, y: line.midY))
         caret.paint(in: self)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         caret.bar.isHidden = !shown
-        if shown { caret.bar.frame = scroll.convert(CGRect(x: line.minX, y: line.midY - 10, width: 2, height: 20), from: self) }
+        // Centred on the gap between two letters, as the system's caret is, so it never touches the one before.
+        if shown { caret.bar.frame = scroll.convert(CGRect(x: line.minX - 1, y: line.midY - 10, width: 2, height: 20), from: self) }
         CATransaction.commit()
-        if shown, !holding, caret.bar.animation(forKey: CaretLayer.beatKey) == nil { caret.beat(true) }
+        caret.lit(focused && shown)
+        if focused, shown, !holding { caret.beat(true) } else if !focused { caret.beat(false) }
     }
 
     /// The caret's spot for a character index: x where it goes, on its line.
@@ -240,7 +252,7 @@ final class AskTextView: NSTextView {
             let r = lineRect(at: 0)
             let a: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: soft, .kern: -0.1]
             let size = (prompt as NSString).size(withAttributes: a)
-            (prompt as NSString).draw(at: CGPoint(x: r.minX + 3, y: r.midY - size.height / 2), withAttributes: a)
+            (prompt as NSString).draw(at: CGPoint(x: r.minX + 4, y: r.midY - size.height / 2), withAttributes: a)
         } else if let ghost, !ghost.isEmpty {
             let end = lineRect(at: (string as NSString).length)
             let a: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: soft.withAlphaComponent(0.75), .kern: -0.1]
@@ -252,46 +264,80 @@ final class AskTextView: NSTextView {
     }
 }
 
-/// The glowing coral caret: a 2×20 bar, corner 2, with a warm inner glow and a wide coral one. It beats every 1.15 s,
-/// from full down to 18% and back.
+/// The coral caret: a 2×20 bar, fully round, that glows while the field has the keys, as if lit from inside. It
+/// breathes every 1.15 s: the glow eases down to a third and back, the bar only softens, so it reads as one light
+/// rather than a flicker. Waiting out of focus, it stands still and dim, without its glow, so it never pulls the eye off
+/// the page.
 private final class CaretLayer {
-    static let beatKey = "beat"
     let bar = CALayer()
+    /// The glow: a tight warm core and a soft coral bloom. Kept close to the bar, so letters beside it stay clean.
+    private let glow = CALayer()
     private let warm = CALayer()
     private let wide = CALayer()
+    private var beating = false
 
     init() {
         bar.cornerRadius = 1
-        for (glow, spread, blur) in [(wide, CGFloat(4), CGFloat(13)), (warm, 1, 5)] {
-            glow.shadowOffset = .zero
-            glow.shadowRadius = blur
-            glow.shadowOpacity = 1
-            glow.frame = CGRect(x: 0, y: 0, width: 2, height: 20)
-            glow.shadowPath = CGPath(roundedRect: CGRect(x: -spread, y: -spread, width: 2 + spread * 2, height: 20 + spread * 2),
-                                     cornerWidth: 1 + spread, cornerHeight: 1 + spread, transform: nil)
-            bar.addSublayer(glow)
+        glow.frame = CGRect(x: 0, y: 0, width: 2, height: 20)
+        glow.opacity = 0
+        for (layer, spread, blur) in [(wide, CGFloat(1.5), CGFloat(7)), (warm, 0.5, 2.5)] {
+            layer.shadowOffset = .zero
+            layer.shadowRadius = blur
+            layer.shadowOpacity = 1
+            layer.frame = glow.bounds
+            layer.shadowPath = CGPath(roundedRect: CGRect(x: -spread, y: -spread, width: 2 + spread * 2, height: 20 + spread * 2),
+                                      cornerWidth: 1 + spread, cornerHeight: 1 + spread, transform: nil)
+            glow.addSublayer(layer)
         }
+        bar.addSublayer(glow)
     }
 
     func paint(in view: NSView) {
+        let dark = view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         view.effectiveAppearance.performAsCurrentDrawingAppearance {
             let coral = NSColor(named: "AccentColor") ?? .systemOrange
             bar.backgroundColor = coral.cgColor
-            warm.shadowColor = NSColor(red: 1, green: 0xB4 / 255, blue: 0x6B / 255, alpha: 0.75).cgColor
-            wide.shadowColor = coral.withAlphaComponent(0.42).cgColor
+            // On a dark page the glow adds light, as light does; on a light page that would vanish into the white,
+            // so there it is a faint tint of the bar's own colour instead.
+            warm.shadowColor = NSColor(red: 1, green: 0xB4 / 255, blue: 0x6B / 255, alpha: dark ? 0.7 : 0.45).cgColor
+            wide.shadowColor = coral.withAlphaComponent(dark ? 0.35 : 0.2).cgColor
+            glow.compositingFilter = dark ? "plusL" : nil
         }
     }
 
+    /// Lit while the field has the keys: the glow fades in quickly, and out the same way.
+    func lit(_ on: Bool) {
+        let target: Float = on ? 1 : 0
+        guard glow.opacity != target else { bar.opacity = on ? 1 : 0.4; return }
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.15)
+        CATransaction.setAnimationTimingFunction(.init(name: .easeOut))
+        glow.opacity = target
+        bar.opacity = on ? 1 : 0.4
+        CATransaction.commit()
+    }
+
     func beat(_ on: Bool) {
-        bar.removeAnimation(forKey: Self.beatKey)
-        guard on, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let a = CAKeyframeAnimation(keyPath: "opacity")
-        a.values = [1, 1, 0.18, 1]
-        a.keyTimes = [0, 0.45, 0.72, 1]
-        a.timingFunctions = [.init(name: .linear), .init(name: .easeInEaseOut), .init(name: .easeInEaseOut)]
-        a.duration = 1.15
-        a.repeatCount = .infinity
-        bar.add(a, forKey: Self.beatKey)
+        let go = on && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard go != beating else { return }
+        beating = go
+        bar.removeAnimation(forKey: "beat")
+        glow.removeAnimation(forKey: "beat")
+        guard go else { return }
+        // The bar only softens; its glow does most of the breathing. Dimmed hard, coral on a dark page turns brown.
+        for (layer, low) in [(bar, 0.55), (glow, 0.3)] {
+            let a = CABasicAnimation(keyPath: "opacity")
+            a.fromValue = 1
+            a.toValue = low
+            a.duration = 1.15 / 2
+            a.autoreverses = true
+            a.repeatCount = .infinity
+            a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            // It starts from full, at once, so a key or a click never meets it at its dimmest.
+            a.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + 0.35
+            a.fillMode = .backwards
+            layer.add(a, forKey: "beat")
+        }
     }
 }
 
