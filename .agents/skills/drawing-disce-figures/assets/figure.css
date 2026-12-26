@@ -19,6 +19,9 @@
 	--rounded: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, Inter, sans-serif;
 	--ease: cubic-bezier(0.32, 0.72, 0, 1);
 	--u: 1px; /* a point of the panel's type and spacing: figure.js raises it as the pane is widened */
+	/* With a mouse, macOS shows scroll bars that take room. The drawing's height follows the panel's width, so a
+	   scroll bar that came and went with it would rescale the figure on every frame. */
+	scrollbar-gutter: stable;
 }
 :root[data-theme='sepia'] { --paper: #f8f1e3; --ink: #3b2f20; --accent-text: #b4442f; --accent-fill: #b4442f; }
 :root[data-theme='paper-dark'] { --paper: #1e1e1e; --ink: #e2e2e2; }

@@ -75,6 +75,7 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A Show Me figure no longer shakes in its pane when your Mac shows full scroll bars, as it does with a mouse attached.
 - A PDF's contents no longer show a blank row for an outline entry with no title.
 - Search finds the word you typed, not every word that starts like it: "going" found "good" and "gopher". A word
   half typed, such as "goi", finds the words it starts, where it found nothing.
