@@ -236,23 +236,60 @@ struct SidebarView: View {
 /// Keeps the row it lies behind grey when selected. Once a click focuses the list, the system fills the row with the
 /// accent colour and turns its words white, which on a highlight's own ink can't be read. SwiftUI has no way to ask for
 /// the grey, so this holds the table's row to its unfocused look; the arrow keys still move through the list.
+/// It also lights the row under the pointer, as Mail's and Notes' sidebars do, in the selection's shape and fainter.
 private struct QuietSelection: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { Quiet() }
     func updateNSView(_ view: NSView, context: Context) {}
 
     private final class Quiet: NSView {
         private var watch: NSKeyValueObservation?
+        private var picked: NSKeyValueObservation?
+        private weak var row: NSTableRowView?
+        private var tracking: NSTrackingArea?
+        private let glow = Glow()
+        private var inside = false { didSet { show() } }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             watch = nil
+            picked = nil
+            if let tracking { row?.removeTrackingArea(tracking) }
+            tracking = nil
+            glow.removeFromSuperview()
+            inside = false
             var v = superview
             while let x = v, !(x is NSTableRowView) { v = x.superview }
             guard window != nil, let row = v as? NSTableRowView else { return }
+            self.row = row
             watch = row.observe(\.isEmphasized, options: .initial) { row, _ in
                 MainActor.assumeIsolated { if row.isEmphasized { row.isEmphasized = false } }
             }
+            // The system's sidebar selection: the row's full height, 10 points in from each side.
+            glow.frame = row.bounds.insetBy(dx: 10, dy: 0)
+            glow.autoresizingMask = [.width, .height]
+            row.addSubview(glow, positioned: .below, relativeTo: nil)
+            picked = row.observe(\.isSelected) { [weak self] _, _ in MainActor.assumeIsolated { self?.show() } }
+            let t = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                   owner: self, userInfo: nil)
+            row.addTrackingArea(t)
+            tracking = t
         }
+
+        override func mouseEntered(with event: NSEvent) { inside = true }
+        override func mouseExited(with event: NSEvent) { inside = false }
+
+        private func show() { glow.isHidden = !inside || row?.isSelected != false }
+    }
+
+    /// The hover fill: drawn in the label colour, so it follows the reader's theme.
+    private final class Glow: NSView {
+        override var wantsUpdateLayer: Bool { true }
+        override func updateLayer() {
+            layer?.cornerRadius = 9
+            layer?.cornerCurve = .continuous
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.05).cgColor
+        }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 
