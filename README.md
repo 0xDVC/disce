@@ -26,7 +26,11 @@
 
 **Ask.** Select a passage and ask about it. Disce looks for the answer in the book first.
 
+<p align="center"><img src=".github/ask.webp" width="930" alt="A phrase about Fibonacci numbers is selected, “Why does that make a tree?” is typed under it, and the answer appears beside the words with A Simpler Case, Go Deeper and Fold Away under it"></p>
+
 **See.** Show Me draws an idea beside the page. You predict what happens, then watch it happen.
+
+<p align="center"><img src=".github/show-me.webp" width="930" alt="The play button after a paragraph opens a pane beside the page. It asks whether (fib 2) is worked out once, and after an answer is picked, the tree of calls builds up one level at a time"></p>
 
 **Practise.** Disce asks about what you’ve read. When you miss an idea, a tutor helps you reason your way to it.
 
@@ -64,4 +68,4 @@ Copyright © 2026 Neil Ohene.
 
 The tutor follows the rules of Jane Street’s [socratic-tutor skill](https://github.com/janestreet/agent_skills/tree/master/socratic-tutor) (MIT, © Jane Street). Updates use [Sparkle](https://github.com/sparkle-project/Sparkle) (MIT).
 
-The book in the screenshot is [*Structure and Interpretation of Computer Programs*](https://github.com/sarabander/sicp) by Harold Abelson and Gerald Jay Sussman with Julie Sussman, in Andres Raba’s edition ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)).
+The book in the screenshot and clips is [*Structure and Interpretation of Computer Programs*](https://github.com/sarabander/sicp) by Harold Abelson and Gerald Jay Sussman with Julie Sussman, in Andres Raba’s edition ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)).
