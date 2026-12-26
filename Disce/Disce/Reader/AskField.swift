@@ -133,6 +133,35 @@ private final class AskScroll: NSScrollView {
         guard let view = documentView as? NSTextView, view.frame.width != contentSize.width else { return }
         view.setFrameSize(NSSize(width: contentSize.width, height: max(view.frame.height, contentSize.height)))
         view.sizeToFit()
+        fade()
+    }
+
+    override func reflectScrolledClipView(_ clip: NSClipView) {
+        super.reflectScrolledClipView(clip)
+        fade()
+    }
+
+    /// Past four lines, the words fade where more of them are scrolled out of sight, above or below, instead of
+    /// stopping at a hard edge. The caret sits on the scroll view's own layer, outside the fade.
+    private func fade() {
+        guard let doc = documentView else { return }
+        let clip = contentView, b = clip.bounds
+        let above = b.minY > 0.5, below = b.maxY < doc.frame.height - 0.5
+        guard above || below else { clip.layer?.mask = nil; return }
+        clip.wantsLayer = true
+        let mask = (clip.layer?.mask as? CAGradientLayer) ?? CAGradientLayer()
+        let edge = min(0.3, 12 / max(1, b.height))
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        mask.frame = clip.layer?.bounds ?? b
+        // The clip view is flipped, so the gradient's start is the field's top.
+        mask.colors = [NSColor.black.withAlphaComponent(above ? 0 : 1).cgColor, NSColor.black.cgColor,
+                       NSColor.black.cgColor, NSColor.black.withAlphaComponent(below ? 0 : 1).cgColor]
+        mask.locations = [0, NSNumber(value: Double(edge)), NSNumber(value: Double(1 - edge)), 1]
+        mask.startPoint = CGPoint(x: 0.5, y: clip.isFlipped ? 0 : 1)
+        mask.endPoint = CGPoint(x: 0.5, y: clip.isFlipped ? 1 : 0)
+        clip.layer?.mask = mask
+        CATransaction.commit()
     }
 }
 

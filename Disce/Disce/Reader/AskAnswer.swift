@@ -24,6 +24,8 @@ nonisolated func askPebbles(after turn: AskTurn) -> [AskPebble] {
 struct AskAnswer: View {
     let model: ReaderModel
     let id: UUID
+    /// The glass's width: 384, or less on a narrow page.
+    let width: CGFloat
     /// The glass's height once it settles.
     let height: CGFloat
     /// Answers whose Beyond the Book is open: the pebble under the glass opens it.
@@ -41,7 +43,8 @@ struct AskAnswer: View {
     private var turns: [AskTurn] { model.talks[id] ?? [] }
     private var mark: Highlight? { model.mark(id) }
     private var busy: Bool { model.thinking == id }
-    static let width = AskPlace.answerWidth
+    /// Questions he opened past their first three lines.
+    @State private var whole: Set<UUID> = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -55,7 +58,7 @@ struct AskAnswer: View {
                         }
                     }
                     .padding(.horizontal, 22).padding(.top, 4).padding(.bottom, 10)
-                    .frame(width: Self.width, alignment: .leading)
+                    .frame(width: width, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { exchange = $0; natural = $0 + composer }
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -89,7 +92,7 @@ struct AskAnswer: View {
             field
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composer = $0; natural = exchange + $0 }
         }
-        .frame(width: Self.width, height: max(1, height), alignment: .top)
+        .frame(width: width, height: max(1, height), alignment: .top)
         .overlay(alignment: .topTrailing) { close }
         .animation(.settling(0.3), value: turns)
         // The field takes the caret once the answer has settled, and again as each one arrives.
@@ -108,7 +111,10 @@ struct AskAnswer: View {
     private var close: some View {
         Button { model.putAwayAsk() } label: {
             Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                .frame(width: 30, height: 30).background(Circle().fill(.primary.opacity(0.06))).contentShape(Circle())
+                .frame(width: 30, height: 30)
+                // On the page's paper first, so the answer scrolls under it rather than through it.
+                .background(Circle().fill(.primary.opacity(0.06)).background(Circle().fill(model.paper)))
+                .contentShape(Circle())
         }
         .buttonStyle(Pressed(scale: 0.92))
         .help("Fold into the Margin").accessibilityLabel("Fold into the Margin")
@@ -117,8 +123,7 @@ struct AskAnswer: View {
 
     @ViewBuilder private func turn(_ t: AskTurn, last: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(t.question).font(.system(size: 14)).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            question(t)
                 .padding(.trailing, 38).padding(.bottom, 9)
             if t.failed && !ModelConfig.hasKey {
                 SettingsButton { Text("Add a key in Settings to ask the book.") }
@@ -149,8 +154,10 @@ struct AskAnswer: View {
                 // Where the book takes the question up later: a pointer, never a preview.
                 if let a = t.ahead {
                     Button { model.go(a) } label: {
+                        // Two lines, cut in the middle if longer still, so the chapter's number and the page both stay.
                         Label("Comes back in \(a.chapter)\(a.page.map { ", page \($0)" } ?? "")", systemImage: "arrow.turn.down.right")
-                            .font(.system(size: 13)).lineLimit(1).truncationMode(.middle)
+                            .font(.system(size: 13)).lineLimit(2).truncationMode(.middle)
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     }
                     .buttonStyle(.plain).foregroundStyle(.secondary)
                     .help("The book returns to this later. Ask won\u{2019}t say what it says there.")
@@ -171,15 +178,50 @@ struct AskAnswer: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// His question, in at most three lines: a long one would push the answer, what he came back for, out of sight.
+    /// Clicked, it opens in full, and closes again.
+    @ViewBuilder private func question(_ t: AskTurn) -> some View {
+        let text = Text(t.question).font(.system(size: 14)).foregroundStyle(.secondary)
+        if Self.lines(t.question, width: width - 44 - 38) > 3 {
+            let open = whole.contains(t.id)
+            Button {
+                withAnimation(.smooth(duration: 0.25)) { if open { whole.remove(t.id) } else { whole.insert(t.id) } }
+            } label: {
+                text.lineLimit(open ? nil : 3).truncationMode(.tail)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(open ? "Show Less of Your Question" : "Show Your Whole Question")
+            .accessibilityHint(open ? "Shows the first three lines" : "Shows the whole question")
+        } else {
+            text.fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// How many lines `s` takes at `width` in the question's type.
+    private static func lines(_ s: String, width: CGFloat) -> Int {
+        let font = NSFont.systemFont(ofSize: 14)
+        let h = (s as NSString).boundingRect(with: CGSize(width: max(1, width), height: .greatestFiniteMagnitude),
+                                             options: [.usesLineFragmentOrigin], attributes: [.font: font]).height
+        return Int((h / ceil(font.ascender - font.descender + font.leading)).rounded())
+    }
+
     /// Where it stands in the book: a page for each of the book's words it rests on, one link per page.
     private func cites(_ t: AskTurn) -> some View {
-        HStack(spacing: 14) {
+        // In rows that wrap; a long chapter name is cut at its end, and the page is never cut.
+        PebbleRows(spacing: 14, rowSpacing: 4) {
             ForEach(t.cites.filter { c in t.cites.first { $0.page == c.page && $0.chapter == c.chapter } == c }, id: \.self) { c in
                 Button { model.go(c) } label: {
                     // Words from an earlier chapter say which: that's where he read them.
-                    let place = [c.chapter, c.page.map { "Page \($0)" }].compactMap { $0 }.joined(separator: " \u{00B7} ")
-                    Text(place.isEmpty ? "In the Book" : place)
-                        .font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                    HStack(spacing: 0) {
+                        if let chapter = c.chapter {
+                            Text(chapter + (c.page == nil ? "" : " \u{00B7} ")).lineLimit(1).truncationMode(.tail)
+                        }
+                        if let page = c.page { Text("Page \(page)").fixedSize() }
+                        if c.chapter == nil, c.page == nil { Text("In the Book") }
+                    }
+                    .font(.system(size: 13, weight: .medium))
                 }
                 .buttonStyle(.coralLink).help(c.quote)
             }
@@ -222,7 +264,7 @@ struct AskAnswer: View {
         return ZStack(alignment: .topTrailing) {
             AskField(text: $text, prompt: "Ask, or say it your way", focus: focus,
                      onSend: send, onCancel: { model.putAwayAsk() })
-                .frame(width: Self.width - 20 - 12 - 43)
+                .frame(width: width - 20 - 12 - 43)
                 .padding(.leading, 12).padding(.vertical, 12.5)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: send) {
@@ -272,10 +314,12 @@ private struct Row<Label: View>: View {
 /// Pebbles in rows that wrap, left to right, 7 pt apart.
 struct PebbleRows: Layout {
     var spacing: CGFloat = 7
+    var rowSpacing: CGFloat? = nil
+    private var between: CGFloat { rowSpacing ?? spacing }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = rows(subviews, width: proposal.width ?? .infinity)
-        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1))
+        let height = rows.map(\.height).reduce(0, +) + between * CGFloat(max(0, rows.count - 1))
         return CGSize(width: rows.map(\.width).max() ?? 0, height: height)
     }
 
@@ -284,18 +328,18 @@ struct PebbleRows: Layout {
         for row in rows(subviews, width: bounds.width) {
             var x = bounds.minX
             for i in row.items {
-                let s = subviews[i].sizeThatFits(.unspecified)
+                let s = Self.size(subviews[i], width: bounds.width)
                 subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
                 x += s.width + spacing
             }
-            y += row.height + spacing
+            y += row.height + between
         }
     }
 
     private func rows(_ subviews: Subviews, width: CGFloat) -> [(items: [Int], width: CGFloat, height: CGFloat)] {
         var rows: [(items: [Int], width: CGFloat, height: CGFloat)] = []
         for (i, v) in subviews.enumerated() {
-            let s = v.sizeThatFits(.unspecified)
+            let s = Self.size(v, width: width)
             if let last = rows.last, last.width + spacing + s.width <= width {
                 rows[rows.count - 1].items.append(i)
                 rows[rows.count - 1].width += spacing + s.width
@@ -305,5 +349,13 @@ struct PebbleRows: Layout {
             }
         }
         return rows
+    }
+
+    /// An item at its own width, or the row's when it's wider: one that can shorten itself, such as a link to a long
+    /// chapter, does so instead of running out of the row.
+    private static func size(_ v: LayoutSubview, width: CGFloat) -> CGSize {
+        let s = v.sizeThatFits(.unspecified)
+        guard width.isFinite, s.width > width else { return s }
+        return v.sizeThatFits(ProposedViewSize(width: width, height: nil))
     }
 }

@@ -23,6 +23,7 @@ struct AskGlass: View {
     /// The exchange at its full height, and the answer's pebbles' row, measured.
     @State private var answered: CGFloat = 120
     @State private var row: CGFloat = 32
+    @State private var fieldRow: CGFloat = 32
     /// Answers whose Beyond the Book he opened.
     @State private var wider: Set<UUID> = []
     @State private var hold: Task<Void, Never>?
@@ -81,13 +82,17 @@ struct AskGlass: View {
 
     private struct Goal: Equatable { var rect: CGRect; var corner: CGFloat }
 
+    /// The widest the glass may be: its design width, or the page less 12 pt each side on a narrow one. Every face
+    /// and pebble row is laid out at this, so nothing hangs outside a glass the page squeezed.
+    private func fit(_ w: CGFloat) -> CGFloat { min(w, max(200, size.width - 24)) }
     private var fieldWidth: CGFloat {
-        guard !text.isEmpty else { return 300 }
-        return min(384, max(300, Self.width(text) + Self.width(Self.ghost) + 90))
+        guard !text.isEmpty else { return fit(300) }
+        return fit(min(384, max(300, Self.width(text) + Self.width(Self.ghost) + 90)))
     }
+    private var answerWidth: CGFloat { fit(AskPlace.answerWidth) }
     private var fieldHeight: CGFloat { max(44, typed + 25) }
     private func question(_ id: UUID) -> String { model.talks[id]?.last?.question ?? "" }
-    private func thinkWidth(_ id: UUID) -> CGFloat { min(384, max(130, Self.width(question(id)) + 42)) }
+    private func thinkWidth(_ id: UUID) -> CGFloat { fit(min(384, max(130, Self.width(question(id)) + 42))) }
 
     private static func width(_ s: String) -> CGFloat {
         ceil((s as NSString).size(withAttributes: [.font: font, .kern: -0.1]).width)
@@ -97,7 +102,7 @@ struct AskGlass: View {
     /// they're hidden, so the field doesn't drop at the foot of the page.
     private func reserve(_ place: AskPlace) -> CGFloat {
         switch face {
-        case .field: [.right, .left].contains(place.side) ? 119 : 41
+        case .field: [.right, .left].contains(place.side) ? 119 : fieldRow + 9
         // Kept while an answer is coming and its pebbles are away, so the glass doesn't jump.
         case .answer: row + 9
         case .none, .thinking: 0
@@ -109,13 +114,12 @@ struct AskGlass: View {
     }
 
     private func goal(for face: Face, in place: AskPlace) -> Goal {
-        let widest = size.width - 24
         let (w, h, c): (CGFloat, CGFloat, CGFloat) = switch face {
         case .none, .field: (fieldWidth, fieldHeight, 22)
         case .thinking(let id): (thinkWidth(id), 44, 22)
-        case .answer: (AskPlace.answerWidth, answerHeight(place), 28)
+        case .answer: (answerWidth, answerHeight(place), 28)
         }
-        return Goal(rect: place.frame(CGSize(width: min(w, widest), height: h), reserve: reserve(place)), corner: c)
+        return Goal(rect: place.frame(CGSize(width: w, height: h), reserve: reserve(place)), corner: c)
     }
 
     /// Where the glass comes from beside the words, and goes back to when put away unasked: a little narrower and
@@ -332,8 +336,9 @@ struct AskGlass: View {
     private func pebbles(_ place: AskPlace) -> some View {
         let stacked = [.right, .left].contains(place.side)
         let all: [Depth] = [.simpler, .hint, .explain]
+        // In a row they wrap at the glass's width, so a narrow page takes them on two lines instead of cutting one off.
         let layout = stacked ? AnyLayout(VStackLayout(alignment: place.side == .left ? .trailing : .leading, spacing: 7))
-            : AnyLayout(HStackLayout(spacing: 7))
+            : AnyLayout(PebbleRows())
         return layout {
             ForEach(Array(all.enumerated()), id: \.element) { i, d in
                 Button { ask(d) } label: {
@@ -348,7 +353,9 @@ struct AskGlass: View {
                     removal: .opacity.animation(.easeOut(duration: 0.13 * Self.k))))
             }
         }
-        .fixedSize()
+        .frame(width: stacked ? nil : max(1, size.width - 12 - frame.minX), alignment: .leading)
+        .fixedSize(horizontal: stacked, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if !stacked { fieldRow = max(32, $0) } }
         .hitFrame(hits, .pebbles)
         .frame(width: max(1, frame.width), alignment: place.side == .left ? .trailing : .leading)
         .offset(x: frame.minX, y: frame.maxY + 9)
@@ -373,7 +380,7 @@ struct AskGlass: View {
 
     private func answerFace(_ id: UUID) -> some View {
         let height = model.askPlace(in: size).map(answerHeight) ?? frame.height
-        return AskAnswer(model: model, id: id, height: height, wider: wider, natural: $answered)
+        return AskAnswer(model: model, id: id, width: answerWidth, height: height, wider: wider, natural: $answered)
     }
 
     /// Under an answer, what can follow it: each its own small glass, in a row that wraps under the panel.
@@ -394,7 +401,7 @@ struct AskGlass: View {
                     removal: .opacity.animation(.easeOut(duration: 0.13 * Self.k))))
             }
         }
-        .frame(width: AskPlace.answerWidth, alignment: .leading)
+        .frame(width: answerWidth, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { row = max(32, $0) }
         .hitFrame(hits, .pebbles)
         .offset(x: frame.minX, y: frame.maxY + 9)
