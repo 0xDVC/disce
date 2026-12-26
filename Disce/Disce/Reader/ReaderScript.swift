@@ -272,7 +272,12 @@ function apply() {
 function scrollPage(y) { window.scrollTo(0, y); still = window.scrollY; }
 function goRect(r) {
   if (paged()) { page = Math.floor((r.left + scrollX + page * step() + 1) / step()); show(false); }
-  else scrollPage(Math.max(0, r.top + window.scrollY - 72));
+  else {
+    // Words already in the top half of the file's first screen are shown from the file's top: set 72 px down, a
+    // chapter's first words left its heading cut off under the toolbar.
+    const y = r.top + window.scrollY;
+    scrollPage(y < innerHeight / 2 ? 0 : Math.max(0, y - 72));
+  }
 }
 function goOffset(o) {
   const p = nodeAt(o); if (!p) { page = 0; show(false); return; }
@@ -359,7 +364,9 @@ function foot(off, end, from = off) {
 // Scrolled, the place's line stays where it was on screen: put back at the top, a figure above it, whose picture has
 // no words to be a place, went off the screen at every picture loaded and every change of theme.
 function keep(fn) {
-  const o = lastOffset, y = paged() ? null : topOf(o); fn(); apply();
+  // Where the place sits on screen is kept only while the page scrolls before and after. Switched from pages, it was
+  // read off the paged layout, whose margin above is smaller, and the chapter's heading went up under the toolbar.
+  const o = lastOffset, y = paged() || root.classList.contains('paged') ? null : topOf(o); fn(); apply();
   const now = paged() || y === null || y < 0 || y > innerHeight ? null : topOf(o);
   if (now === null) goOffset(o); else scrollPage(scrollY + now - y);
   aim = o; report();

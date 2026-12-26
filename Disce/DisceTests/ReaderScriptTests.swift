@@ -142,6 +142,20 @@ struct ReaderScriptTests {
         #expect(page.page == 0)
     }
 
+    /// Switched to Scroll on a chapter's first page, the page shows from its top. It was scrolled to put the first
+    /// word 72 px down, and a chapter's heading sat cut off under the toolbar.
+    @Test func switchingToScrollAtAChaptersStartShowsItsHeading() async throws {
+        let page = await Page("<html><body><h1 style='font-size:2.5em'>One</h1>\(Self.body)</body></html>", size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        try await Task.sleep(for: .milliseconds(300))
+        let scroll = Self.settings.replacingOccurrences(of: #""layout":"two""#, with: #""layout":"scroll""#)
+        await page.js("disce.settings(\(scroll))")
+        try await Task.sleep(for: .milliseconds(600))
+        let y = try await page.web.evaluateJavaScript("scrollY") as? Double
+        #expect(y == 0)
+    }
+
     /// Words chosen from the end of one line to the start of the next are boxed from their first line, so the
     /// capsule goes above them, not over the first line's words.
     @Test(arguments: ["scroll", "single", "two"]) func aSelectionAcrossALineBreakIsBoxedFromItsFirstLine(layout: String) async throws {

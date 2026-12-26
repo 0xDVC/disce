@@ -75,6 +75,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- Switching to Scroll on a chapter's first page shows the chapter from its top. Its heading sat cut off under the
+  toolbar.
 - A note's marker that an EPUB 3 book tags but doesn't raise, such as a bare "4" after a word, shows in the link
   colour, as other markers do, and takes a click a little around it. It read as part of the word and was hard to hit.
 - After a link to another place in the same chapter, the page turns again and Back returns. The page seemed stuck:
