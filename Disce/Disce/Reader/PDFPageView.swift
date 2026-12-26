@@ -67,7 +67,8 @@ struct PDFPageView: NSViewRepresentable {
         context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak view, weak layer] event in
             if let view, let layer, event.window === view.window, !layer.takes(event), !view.onShowMark(event) {
                 let p = view.convert(event.locationInWindow, from: nil)
-                if view.bounds.contains(p) { DispatchQueue.main.async { model.pdfMouseUp(at: p) } }
+                let opens = !view.draggedOffFigure
+                if view.bounds.contains(p) { DispatchQueue.main.async { model.pdfMouseUp(at: p, opens: opens) } }
             }
             return event
         }
@@ -129,10 +130,34 @@ final class PagedPDFView: PDFView {
     override func zoomOut(_ sender: Any?) { model?.zoomPDF(-1) }
 
     // A double-click whose first click opened the book from the Library would select the word under it.
-    override func mouseDown(with e: NSEvent) { if !clicks.down(count: e.clickCount, at: e.timestamp) { super.mouseDown(with: e) } }
-    override func mouseDragged(with e: NSEvent) { if !clicks.stray { super.mouseDragged(with: e) } }
-    override func mouseUp(with e: NSEvent) { if !clicks.stray { super.mouseUp(with: e) } }
+    // A press on a figure is the figure's, as a picture's is in a book: PDFKit started selecting at the label nearest
+    // it, and a drag that began on a chart took the rest of the page with it, Ask's field opening over the lot.
+    // A click there opens the figure; a drag selects nothing. ⇧ still carries words selected on into a figure.
+    override func mouseDown(with e: NSEvent) {
+        figurePress = nil
+        draggedOffFigure = false
+        if clicks.down(count: e.clickCount, at: e.timestamp) { return }
+        if !e.modifierFlags.contains(.shift), model?.pdfOnFigure(convert(e.locationInWindow, from: nil)) == true {
+            figurePress = e.locationInWindow
+            window?.makeFirstResponder(self)
+            clearSelection()
+            return
+        }
+        super.mouseDown(with: e)
+    }
+    override func mouseDragged(with e: NSEvent) {
+        if let at = figurePress {
+            if hypot(e.locationInWindow.x - at.x, e.locationInWindow.y - at.y) > 4 { draggedOffFigure = true }
+            return
+        }
+        if !clicks.stray { super.mouseDragged(with: e) }
+    }
+    override func mouseUp(with e: NSEvent) { if !clicks.stray, figurePress == nil { super.mouseUp(with: e) } }
     private var clicks = Clicks()
+    /// Where a press on a figure went down, until the next press.
+    private var figurePress: NSPoint?
+    /// Whether the press on a figure moved: a drag there opens nothing.
+    private(set) var draggedOffFigure = false
 
     /// The Show Me marks, in the pages' own scrolling view, so a mark moves with its page in the same frame: laid over
     /// the view, they were placed again after each step of a scroll, and trailed the page by a line or more.

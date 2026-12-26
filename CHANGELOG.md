@@ -68,6 +68,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- In a PDF, a drag that starts on a figure no longer selects the rest of the page and opens Ask over it. A press on a
+  figure is the figure's, as in a book: a click opens it large, and a drag selects nothing.
 - The buttons under Ask and its empty field are easier to read: the book's line beneath them no longer shows through
   the field or peeks out between the buttons, plainest on a dark page.
 - Show Me on a whole paragraph, picked by clicking it three times, puts its play button after the paragraph's last

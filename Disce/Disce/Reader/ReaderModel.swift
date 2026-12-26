@@ -2235,10 +2235,28 @@ final class ReaderModel {
     /// caption comes as printed: a PDF's text for one can lose its numbers and symbols to the font
     /// (\u{201C}Figure 1.1\u{201D} reads back as \u{201C}Fig63e .\u{201D}).
     private func pdfFigure(at p: NSPoint) -> Figure? {
-        guard let v = pdfView, let page = v.page(for: p, nearest: false),
-              case let at = v.convert(p, to: page),
-              let f = PDFFigures.find(on: page).first(where: { $0.area.contains(at) }) else { return nil }
+        guard let (f, page) = pdfFigureFound(at: p) else { return nil }
         return pdfFigure(f, on: page)
+    }
+
+    /// Whether a point on the PDF's pages is inside one of its figures, where a press opens the figure and doesn't
+    /// start selecting words.
+    func pdfOnFigure(_ p: NSPoint) -> Bool { pdfFigureFound(at: p) != nil }
+
+    private func pdfFigureFound(at p: NSPoint) -> (PDFFigure, PDFPage)? {
+        guard let v = pdfView, let page = v.page(for: p, nearest: false), case let at = v.convert(p, to: page),
+              let f = pdfFigures(on: page).first(where: { $0.area.contains(at) }) else { return nil }
+        return (f, page)
+    }
+
+    /// A page's figures, found once: finding them draws the page, too slow to do on every press.
+    @ObservationIgnored private var figuresFound: [Int: [PDFFigure]] = [:]
+    private func pdfFigures(on page: PDFPage) -> [PDFFigure] {
+        guard let i = pdf?.index(for: page) else { return PDFFigures.find(on: page) }
+        if let found = figuresFound[i] { return found }
+        let found = PDFFigures.find(on: page)
+        figuresFound[i] = found
+        return found
     }
 
     /// Where a figure highlighted in a PDF is on its page.
@@ -2453,13 +2471,15 @@ final class ReaderModel {
 
     /// The mouse came up on a PDF page: words selected show the capsule; a click on a highlight opens its card, and
     /// one on a figure opens the figure.
-    func pdfMouseUp(at p: NSPoint) {
+    /// The mouse came up over the pages: words selected, a mark or a figure clicked, or a drag that started on a
+    /// figure (`opens` false), which only puts away what was open.
+    func pdfMouseUp(at p: NSPoint, opens: Bool = true) {
         guard let v = pdfView else { return }
         if let picked = v.currentSelection, take(picked) { return }
         selection = nil
-        guard let (id, r, shape) = pdfMark(at: p) else {
+        guard opens, let (id, r, shape) = pdfMark(at: p) else {
             openMark = nil
-            if let f = pdfFigure(at: p) { figureOpen = false; figure = f }
+            if opens, let f = pdfFigure(at: p) { figureOpen = false; figure = f }
             return
         }
         if shape == .asked { return openAsk(id, at: r) }
@@ -2663,7 +2683,7 @@ final class ReaderModel {
             image = await picture(ref, in: epub)
         } else if let pdf, let page = pdf.page(at: h.spine) {
             guard let saved = Self.pdfArea(h) else { return nil }
-            if let f = PDFFigures.find(on: page).first(where: { $0.area.intersects(saved) }) { image = pdfFigure(f, on: page)?.image }
+            if let f = pdfFigures(on: page).first(where: { $0.area.intersects(saved) }) { image = pdfFigure(f, on: page)?.image }
         }
         return image.flatMap(Self.png)
     }
