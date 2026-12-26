@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import Disce
@@ -8,6 +9,19 @@ struct MarginAskTests {
     static let page = """
         <html xmlns="http://www.w3.org/1999/xhtml"><body><p>one two three four five six seven eight</p></body></html>
         """
+
+    @Test func onlyLettersStartAQuestion() {
+        #expect(startsQuestion("w", []))
+        #expect(startsQuestion("W", .shift))
+        #expect(startsQuestion("é", .option))
+        #expect(startsQuestion("日", []))
+        #expect(!startsQuestion("c", .command))
+        #expect(!startsQuestion("h", [.control, .command]))
+        #expect(!startsQuestion(" ", []))
+        #expect(!startsQuestion("\u{F702}", []))   // ←
+        #expect(!startsQuestion("\u{1B}", []))
+        #expect(!startsQuestion(nil, []))
+    }
 
     /// Holds an answer back until it's let go, as a slow model would.
     final class Gate {

@@ -1244,6 +1244,15 @@ final class ReaderModel {
     }
 
     /// The glass put away: an open exchange folds into its dot, and words only selected are let go.
+    /// A new value puts the caret in the margin ask's field.
+    private(set) var askFocus = 0
+
+    /// Typing over the page, or Ask chosen, goes to the field: a figure open large gives way first.
+    func focusAsk() {
+        if figure != nil { closeFigure() }
+        askFocus += 1
+    }
+
     func putAwayAsk() {
         if asking { openMark = nil } else { clearSelection() }
     }
