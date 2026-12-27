@@ -7,7 +7,7 @@
 
 <h1 align="center">Disce</h1>
 
-<p align="center">Read technical books on your Mac, and understand them.</p>
+<p align="center">Read books on your Mac, and understand them.</p>
 
 <p align="center">
   <picture>
