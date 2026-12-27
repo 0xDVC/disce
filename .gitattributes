@@ -1,2 +1,4 @@
 # The TLA+ models in docs/ describe the app; GitHub shouldn't count them as its code.
 docs/** linguist-documentation
+# Developer tools that never ship in the app: the fixture-book maker and the figure skill's page packer.
+*.py linguist-detectable=false
