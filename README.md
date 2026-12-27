@@ -62,7 +62,7 @@ Reading and searching EPUBs and PDFs is a Swift package of its own, [`Disce/Book
 
 ## License
 
-Disce is free software under the [GNU General Public License, version 3](LICENSE). You may use, study, change and share it. Anyone who ships a changed Disce must share its source under the same license.
+Disce is free software under the [GNU Affero General Public License, version 3](LICENSE). You may use, study, change and share it. Anyone who ships a changed Disce, or runs a changed version for others over a network, must share its source under the same license.
 
 Copyright © 2026 Neil Ohene.
 

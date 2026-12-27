@@ -34,6 +34,7 @@ Unreleased to the version and date, and copy that section into the update's note
   every idea.
 
 ### Changed
+- Disce is now licensed under the GNU Affero General Public License, version 3, instead of the GNU GPL.
 - Practice schedules with FSRS-6, the scheduler Anki offers, and works it out exactly as its reference version does. A
   question you missed a long while after learning it no longer keeps nearly all its strength, and questions learned in
   one sitting come back over a few days rather than all on one morning. Ideas you've already practised get new dates
