@@ -75,6 +75,7 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- A drag that caught only the space under a chapter heading no longer leaves a blue bar there.
 - Rows in the sidebar's Contents, Highlights and search results light up under the pointer, so you can see which
   one a click will open.
 - A Show Me figure no longer shakes in its pane when your Mac shows full scroll bars, as it does with a mouse attached.

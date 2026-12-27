@@ -1046,6 +1046,9 @@ function sel(fromMouse) {
   const s = getSelection();
   picked = null;
   if (!s.rangeCount || s.isCollapsed || !s.toString().trim()) {
+    // A drag that took only the break after a heading left it painted as a bar under the heading, with no menu and
+    // nothing to clear it. Shift and an arrow keep theirs: the next press grows it on to the words.
+    if (fromMouse && s.rangeCount && !s.isCollapsed) s.removeAllRanges();
     if (fromMouse) for (const [id, r] of [...hlRanges].reverse()) for (const q of r.getClientRects())
       if (mx >= q.left && mx <= q.right && my >= q.top && my <= q.bottom) return post({type: 'tapHighlight', id, rect: box(r, [mx, my])});
     return post({type: 'deselect'});

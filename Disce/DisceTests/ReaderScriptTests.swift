@@ -204,6 +204,28 @@ struct ReaderScriptTests {
         #expect(try await select(code, 0, code, 22) == "def f(n):\n    return n")
     }
 
+    /// A drag that takes only the break after a heading selects nothing to read, so it leaves nothing painted. Shift
+    /// and an arrow over the same break keep it, to grow on to the words.
+    @Test func aDragOverOnlyABreakLeavesNothingSelected() async throws {
+        let page = await Page("<html><body><h2>CHAPTER I.\n</h2><p>\nAlice was beginning to get very tired.</p></body></html>",
+                              size: CGSize(width: 900, height: 700))
+        defer { page.close() }
+        await page.js("disce.start({settings: \(Self.settings), anchors: [], highlights: [], target: {kind: 'start'}})")
+        try await Task.sleep(for: .milliseconds(300))
+        func blank(_ event: String) async throws -> String? {
+            await page.js("""
+                (() => { const h = document.querySelector('h2').firstChild, r = document.createRange();
+                  r.setStart(h, h.length - 1); r.setEnd(document.querySelector('p').firstChild, 1);
+                  getSelection().removeAllRanges(); getSelection().addRange(r);
+                  document.dispatchEvent(\(event)) })()
+                """)
+            try await Task.sleep(for: .milliseconds(150))
+            return try await page.web.evaluateJavaScript("getSelection().isCollapsed ? '' : JSON.stringify(getSelection().toString())") as? String
+        }
+        #expect(try await blank("new MouseEvent('mouseup', {detail: 1, clientX: 50, clientY: 40})") == "")
+        #expect(try await blank("new KeyboardEvent('keyup', {shiftKey: true})") != "")
+    }
+
     /// A formula a book writes in MathML, as SICP does, is saved on its line, written out: not a letter or digit a
     /// line, which is how the page reads it out.
     @Test func selectedFormulasStayOnTheirLine() async throws {
