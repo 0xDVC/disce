@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/icon-dark.png">
-    <img src=".github/icon.png" width="128" height="128" alt="Disce's icon, a coral delta">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/icon-dark.png">
+    <img src="assets/icon.png" width="128" height="128" alt="Disce's icon, a coral delta">
   </picture>
 </p>
 
@@ -11,8 +11,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/screenshot-dark.webp">
-    <img src=".github/screenshot.webp" width="930" alt="Disce open at Tree Recursion in a book, with its contents beside the page. “Tree recursion” is selected, and glass under it answers “Why is it called a tree?”, quoting the book in yellow, with A Simpler Case, Go Deeper and Fold Away below">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshot-dark.webp">
+    <img src="assets/screenshot.webp" width="930" alt="Disce open at Tree Recursion in a book, with its contents beside the page. “Tree recursion” is selected, and glass under it answers “Why is it called a tree?”, quoting the book in yellow, with A Simpler Case, Go Deeper and Fold Away below">
   </picture>
 </p>
 
@@ -26,11 +26,11 @@ Your books stay on your Mac, the AI runs on your own Claude key, and the code is
 
 **Ask.** Select a passage and ask about it. Disce answers from the book first and shows you the words it relied on.
 
-<p align="center"><img src=".github/ask.webp" width="930" alt="A phrase about Fibonacci numbers is selected, “Why does that make a tree?” is typed under it, and the answer appears beside the words with A Simpler Case, Go Deeper and Fold Away under it"></p>
+<p align="center"><img src="assets/ask.webp" width="930" alt="A phrase about Fibonacci numbers is selected, “Why does that make a tree?” is typed under it, and the answer appears beside the words with A Simpler Case, Go Deeper and Fold Away under it"></p>
 
 **See.** Show Me draws an idea beside the page as a small working model. You predict what it will do, then run it and see.
 
-<p align="center"><img src=".github/show-me.webp" width="930" alt="The play button after a paragraph opens a pane beside the page. It asks whether (fib 2) is worked out once, and after an answer is picked, the tree of calls builds up one level at a time"></p>
+<p align="center"><img src="assets/show-me.webp" width="930" alt="The play button after a paragraph opens a pane beside the page. It asks whether (fib 2) is worked out once, and after an answer is picked, the tree of calls builds up one level at a time"></p>
 
 **Practise.** Disce asks you about what you’ve read, and brings each idea back on a schedule that spaces it out as you get it right. When you miss one, a tutor asks questions that help you reason your way to it, instead of handing you the answer.
 
@@ -54,7 +54,7 @@ Disce is in beta on macOS 26 or later, and test builds go out by invitation. iPa
 
 ## Privacy
 
-Your books, highlights and notes stay on your Mac. When you add a key, Disce sends the model one section of the book at a time. [Privacy](PRIVACY.md) lists exactly what leaves your Mac, and when.
+Your books, highlights and notes stay on your Mac. When you add a key, Disce sends the model one section of the book at a time. [Privacy](docs/PRIVACY.md) lists exactly what leaves your Mac, and when.
 
 ## Build
 

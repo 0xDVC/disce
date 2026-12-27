@@ -261,7 +261,7 @@ final class Practice {
         if graded?.verdict?.showed == .terms { rightCold += 1 }
         let missedCold = graded?.verdict.map { $0.showed == .missing } ?? (r == .missed)
         // A question asked again after rereading never sends him back a second time, nor when a miss without the tutor
-        // brings it back later in the session. Modeled in tla/Retests.tla.
+        // brings it back later in the session. Modeled in docs/models/Retests.tla.
         let counts = missedCold && !retests.contains(c.id)
         missedRow = counts ? missedRow + [c] : []
         if !counts { missedWhy = [:] } else if let why = graded?.verdict.flatMap(Self.why) { missedWhy[c.id] = why }

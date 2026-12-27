@@ -1901,7 +1901,7 @@ final class ReaderModel {
     /// A chapter here was set aside, and real reading since has passed over passages he missed there: the page's foot
     /// offers to ask those questions again. Put off, they come first in his next practice. An offer stays until he
     /// takes it or puts it off: its questions are asked only in this book's practice, which takes it down.
-    /// Modeled in tla/ReadAgainOffer.tla.
+    /// Modeled in docs/models/ReadAgainOffer.tla.
     private func offerAgain() {
         guard !covered, invite?.again != true, Date.now.timeIntervalSince(lastCheck) >= Self.checkGap else { return }
         // Read again from the log only when an answer or a chapter set aside has been logged since, in any book.

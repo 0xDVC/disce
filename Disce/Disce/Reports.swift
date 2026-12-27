@@ -8,7 +8,7 @@ import SwiftUI
 /// fixed without anyone filing anything. Nothing is sent until he says yes once, and a report never holds a book's
 /// words, his highlights, notes or answers: only what went wrong, where by page number, the build, and the kinds of
 /// the last things he did. What he flags in practice is apart from these and has its own yes: it carries the
-/// words he flagged, his reason and how the question was made. See PRIVACY.md.
+/// words he flagged, his reason and how the question was made. See docs/PRIVACY.md.
 final class Reports: NSObject, MXMetricManagerSubscriber {
     static let shared = Reports()
     /// His answer to whether reports may be sent, as it's saved: unset until he gives one.
