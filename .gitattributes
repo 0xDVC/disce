@@ -1,0 +1,2 @@
+# The TLA+ models in docs/ describe the app; GitHub shouldn't count them as its code.
+docs/** linguist-documentation
