@@ -80,6 +80,6 @@ Disce is free software under the [GNU Affero General Public License, version 3](
 
 Copyright © 2026 Neil Ohene.
 
-The tutor follows the rules of Jane Street’s [socratic-tutor skill](https://github.com/janestreet/agent_skills/tree/master/socratic-tutor) (MIT, © Jane Street). Updates use [Sparkle](https://github.com/sparkle-project/Sparkle) (MIT).
+The tutor follows the rules of Jane Street’s [socratic-tutor skill](https://github.com/janestreet/agent_skills/tree/master/socratic-tutor) (MIT, © Jane Street). Updates use [Sparkle](https://github.com/sparkle-project/Sparkle) (MIT). The library shelf, reading calendar, recall cards, text rise and sounds are built from [Bencho](https://bencho.dev) blocks (MIT, © 2026 Lorenzo Cabra).
 
 The book in the screenshot and clips is [*Structure and Interpretation of Computer Programs*](https://github.com/sarabander/sicp) by Harold Abelson and Gerald Jay Sussman with Julie Sussman, in Andres Raba’s edition ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)).
