@@ -24,8 +24,6 @@ struct PageArea: View {
     let fullScreen: Bool
     /// The title bar's height: the page, and the Show Me pane beside it, run up under it.
     nonisolated static let bar: CGFloat = 52
-    /// Why Show Me just stopped on this book, said for a few seconds each time it tries and is refused.
-    @State private var stopped: ShowMeStatus.Stop?
     /// What came of the figure he last asked for, said for a few seconds.
     @State private var asked: ShowMeStatus.Asked?
     /// He just saved words for later, said for a moment.
@@ -71,7 +69,7 @@ struct PageArea: View {
                     TurnZone(dir: 1, model: model, shown: pointing)
                         .frame(width: side - 12, height: geo.size.height).offset(x: geo.size.width - side + 12)
                 }
-                if paged, model.invite == nil, model.said == nil, model.endAt == nil, stopped == nil, asked == nil, !savedLater, !model.offersHoles {
+                if paged, model.invite == nil, model.said == nil, model.endAt == nil, asked == nil, !savedLater, !model.offersHoles {
                     PageFoot(model: model, detail: pointing)
                         .frame(width: geo.size.width - side * 2).offset(x: side, y: geo.size.height - 30)
                 }
@@ -123,7 +121,7 @@ struct PageArea: View {
                         .atFoot(of: geo.size)
                 }
                 // A section is done, and he saved things on the way: offered here, opened only when he takes it.
-                if model.offersHoles, !savedLater, asked == nil, stopped == nil, model.endAt == nil, model.removed == nil, model.said == nil {
+                if model.offersHoles, !savedLater, asked == nil, model.endAt == nil, model.removed == nil, model.said == nil {
                     HStack(spacing: 6) {
                         Button { model.openHoles() } label: {
                             Text(model.holes.count == 1 ? "Look into what you saved" : "Look into one of \(model.holes.count) things you saved")
@@ -168,18 +166,6 @@ struct PageArea: View {
                         .frame(maxWidth: min(520, geo.size.width - 32))
                         .atFoot(of: geo.size)
                 }
-                if let s = stopped, asked == nil, model.said == nil, model.removed == nil, model.invite == nil, model.endAt == nil {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.circle").font(.system(size: 13)).foregroundStyle(.secondary)
-                        Text("Show Me stopped: \(s.brief)").font(.system(size: 13, weight: .medium))
-                        SettingsButton { Text("Settings") }
-                            .buttonStyle(.coralLink).font(.system(size: 13, weight: .semibold))
-                            .padding(.leading, 4)
-                    }
-                    .padding(.horizontal, 14).frame(height: 30)
-                    .glassEffect(.regular, in: .capsule)
-                    .atFoot(of: geo.size)
-                }
             }
             // The page falls back as practice frosts over it. Inside the reader, not around it: around it, the
             // transform keeps the page from reaching up under the title bar, so the book lays out again 52 points
@@ -200,16 +186,6 @@ struct PageArea: View {
             }
         }
         .animation(.easeOut(duration: 0.25), value: pointing)
-        .onChange(of: ShowMeStatus.shared.stop) { _, stop in
-            guard let stop, stop.book == model.record.id, FigureWriter.on else { return }
-            stopped = stop
-        }
-        .task(id: stopped?.at) {
-            guard stopped != nil else { return }
-            try? await Task.sleep(for: .seconds(6))
-            if !Task.isCancelled { stopped = nil }
-        }
-        .animation(.smooth(duration: 0.25), value: stopped)
         .onChange(of: ShowMeStatus.shared.asked[model.record.id]) { _, a in asked = a }
         .task(id: asked) {
             guard let a = asked else { return }

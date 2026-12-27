@@ -111,17 +111,17 @@ private actor Routed: Transport {
         return replies.map { try! JSONSerialization.data(withJSONObject: $0) }
     }
 
-    private static func writer(_ transport: Scripted, isOn: @escaping @Sendable () -> Bool = { true }) -> (FigureWriter, URL) {
+    private static func writer(_ transport: Scripted) -> (FigureWriter, URL) {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         let gateway = Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: transport)
-        return (FigureWriter(gateway: gateway, folder: folder, isOn: isOn), folder)
+        return (FigureWriter(gateway: gateway, folder: folder), folder)
     }
 
     @Test func `an open reader plans, writes, and rewrites a figure that fails the check`() async throws {
         let transport = Scripted(Self.replies())
         let (writer, folder) = Self.writer(transport)
         let reader = FigureWriter.Closing()
-        await writer.prepare(.init(book: "b", level: 1, reader: reader) { Chunk.cut(Self.section) })
+        await writer.prepare(.init(book: "b", level: 1, reader: reader, asked: .section) { Chunk.cut(Self.section) })
 
         #expect(await transport.messages == 3)
         let saved = try #require(FigureWriter.load(folder, book: "b").values.first)
@@ -133,7 +133,7 @@ private actor Routed: Transport {
         let (writer, folder) = Self.writer(transport)
         let reader = FigureWriter.Closing()
         // The window closes while the writer is busy cutting the book, before it has asked for anything.
-        await writer.prepare(.init(book: "b", level: 1, reader: reader) {
+        await writer.prepare(.init(book: "b", level: 1, reader: reader, asked: .section) {
             reader.close()
             return Chunk.cut(Self.section)
         })
@@ -147,7 +147,7 @@ private actor Routed: Transport {
         // The window closes once the figure's request is out.
         let transport = Scripted(Self.replies(), onMessage: { if $0 == 2 { reader.close() } })
         let (writer, folder) = Self.writer(transport)
-        await writer.prepare(.init(book: "b", level: 1, reader: reader) { Chunk.cut(Self.section) })
+        await writer.prepare(.init(book: "b", level: 1, reader: reader, asked: .section) { Chunk.cut(Self.section) })
 
         #expect(await transport.messages == 2)
         let saved = try #require(FigureWriter.load(folder, book: "b").values.first)
@@ -159,7 +159,7 @@ private actor Routed: Transport {
         let (writer, _) = Self.writer(transport)
         let reader = FigureWriter.Closing()
         reader.close()
-        await writer.prepare(.init(book: "b", level: 1, reader: reader) { Chunk.cut(Self.section) })
+        await writer.prepare(.init(book: "b", level: 1, reader: reader, asked: .section) { Chunk.cut(Self.section) })
         #expect(await transport.messages == 0)
     }
 
@@ -167,21 +167,10 @@ private actor Routed: Transport {
         let reader = FigureWriter.Closing()
         let transport = Scripted(Self.replies(), onCheck: { reader.close() })
         let (writer, folder) = Self.writer(transport)
-        await writer.prepare(.init(book: "b", level: 1, reader: reader) { Chunk.cut(Self.section) })
+        await writer.prepare(.init(book: "b", level: 1, reader: reader, asked: .section) { Chunk.cut(Self.section) })
 
         #expect(await transport.messages == 0)
         #expect(FigureWriter.load(folder, book: "b").isEmpty)
-    }
-
-    @Test func `closing and then turning Show Me off while a figure is written still leaves it to write again`() async throws {
-        let reader = FigureWriter.Closing(), on = Mutex(true)
-        let transport = Scripted(Self.replies(), onMessage: { if $0 == 2 { reader.close(); on.withLock { $0 = false } } })
-        let (writer, folder) = Self.writer(transport, isOn: { on.withLock { $0 } })
-        await writer.prepare(.init(book: "b", level: 1, reader: reader) { Chunk.cut(Self.section) })
-
-        #expect(await transport.messages == 2)
-        let saved = try #require(FigureWriter.load(folder, book: "b").values.first)
-        #expect(saved.figures.isEmpty && saved.failed.isEmpty && saved.left.count == 1)
     }
 
     /// A plan takes seconds and a figure minutes: every section in reach is planned before any figure is written, so
@@ -190,37 +179,12 @@ private actor Routed: Transport {
         let transport = Routed(opens: [Self.opens], figure: try #require(Self.replies().dropFirst().first))
         let gateway = Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: transport)
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-        await FigureWriter(gateway: gateway, folder: folder, isOn: { true })
-            .prepare(.init(book: "b", level: 1, reader: FigureWriter.Closing()) { Chunk.cut(Self.section + [Self.next.0]) })
+        await FigureWriter(gateway: gateway, folder: folder)
+            .prepare(.init(book: "b", level: 1, reader: FigureWriter.Closing(), asked: .section) { Chunk.cut(Self.section + [Self.next.0]) })
 
         // The figure fails the check and is rewritten once.
         #expect(await transport.asked == ["plan", "plan", "figure", "figure"])
         #expect(FigureWriter.load(folder, book: "b").count == 2)
-    }
-
-    /// Once he has moved on, the figure being written is kept, and the rest are written from his new place: none is
-    /// paid for at a place he has left.
-    @Test func `a reader who moves on gets figures from his new place, not the rest of the old one`() async throws {
-        let far = Passage(spine: 20, start: 0, text: "Routers forward on the longest matching prefix. " + Self.next.1 + " A packet "
-                          + "whose address matches several entries in the table goes out the interface of the most specific one, "
-                          + "so a small block carved out of a larger one can be sent somewhere else.",
-                          chapter: "4.3 The Internet Protocol", chapterKey: 20, page: "330")
-        let figure = try JSONSerialization.data(withJSONObject: ["title": "The mechanism", "quote": Self.opens, "script": FigureKit.example("caravan")])
-        let transport = Routed(opens: [Self.opens, Self.next.1], figure: figure)
-        let gateway = Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: transport)
-        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-        let writer = FigureWriter(gateway: gateway, folder: folder, isOn: { true }), reader = FigureWriter.Closing()
-        // While the first figure is written, he jumps ahead to section 4.3.
-        await transport.whenFigure { n in
-            guard n == 1 else { return }
-            await writer.prepare(.init(book: "b", level: 1, reader: reader) { Chunk.cut([far]) })
-        }
-        await writer.prepare(.init(book: "b", level: 1, reader: reader) { Chunk.cut(Self.section + [Self.next.0]) })
-
-        #expect(await transport.asked == ["plan", "plan", "figure", "plan", "figure"])
-        let saved = FigureWriter.load(folder, book: "b")
-        #expect(saved.values.map(\.figures.count).reduce(0, +) == 2)
-        #expect(saved["5:0"]?.left.count == 1)
     }
 
     /// A plan saved when PDF sections were cut at page breaks is kept, so nothing is paid for twice.
@@ -240,7 +204,7 @@ private actor Routed: Transport {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try JSONEncoder().encode(["old": FigureWriter.Saved(picks: [written, left], figures: [figure], model: "m", retention: "zdr")])
             .write(to: FigureWriter.file(folder, book: "b"))
-        await writer.prepare(.init(book: "b", level: 1, reader: FigureWriter.Closing()) { Chunk.cut(Self.section) })
+        await writer.prepare(.init(book: "b", level: 1, reader: FigureWriter.Closing(), asked: .section) { Chunk.cut(Self.section) })
 
         // The pick written and rewritten, with no new plan.
         #expect(await transport.messages == 2)
@@ -259,13 +223,13 @@ private actor Routed: Transport {
         // While the first request's plan is out, he reads on (a second request waits behind it), then closes the window.
         await transport.whenSent { n in
             guard n == 1 else { return }
-            await writer.prepare(.init(book: "b", level: 1, reader: reader) {
+            await writer.prepare(.init(book: "b", level: 1, reader: reader, asked: .section) {
                 cuts.withLock { $0 += 1 }
                 return Chunk.cut(Self.section)
             })
             reader.close()
         }
-        await writer.prepare(.init(book: "b", level: 1, reader: reader) { Chunk.cut(Self.section) })
+        await writer.prepare(.init(book: "b", level: 1, reader: reader, asked: .section) { Chunk.cut(Self.section) })
 
         #expect(await transport.messages == 1)
         #expect(cuts.withLock { $0 } == 0)
@@ -293,19 +257,19 @@ private actor Routed: Transport {
         let transport = Flaky(codes, then: Routed(opens: [Self.opens], figure: figure))
         let gateway = Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: transport)
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-        let writer = FigureWriter(gateway: gateway, folder: folder, isOn: { true }, waits: [.zero, .zero])
-        await writer.prepare(.init(book: "b", level: 1, reader: .init()) { Chunk.cut(Self.section) })
+        let writer = FigureWriter(gateway: gateway, folder: folder, waits: [.zero, .zero])
+        await writer.prepare(.init(book: "b", level: 1, reader: .init(), asked: .section) { Chunk.cut(Self.section) })
         #expect(await transport.tries == tries)
         #expect(FigureWriter.figures(folder, book: "b").isEmpty != drawn)
     }
 
-    /// He selected the words and asked: they are drawn with Show Me off, once, and the section's own plan is untouched.
-    @Test func `words he asks for are drawn with Show Me off, once, and marked where they end`() async throws {
+    /// He selected the words and asked: they are drawn once, and the section's own plan is untouched.
+    @Test func `words he asks for are drawn once, and marked where they end`() async throws {
         let figure = try JSONSerialization.data(withJSONObject: ["title": "The mechanism", "quote": Self.opens, "script": FigureKit.example("caravan")])
         let transport = Routed(opens: [Self.opens], figure: figure)
         let gateway = Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: transport)
-        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString), on = Mutex(false)
-        let writer = FigureWriter(gateway: gateway, folder: folder, isOn: { on.withLock { $0 } }), reader = FigureWriter.Closing()
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let writer = FigureWriter(gateway: gateway, folder: folder), reader = FigureWriter.Closing()
         let words = "one segment per round trip", at = (Self.section[0].text as NSString).range(of: words)
         let spot = ShowMe.Spot(text: words, spine: 4, offset: at.location, length: at.length), book = UUID().uuidString
         let ask = FigureWriter.Request(book: book, level: 1, reader: reader, asked: .passage(spot)) { Chunk.cut(Self.section + [Self.next.0]) }
@@ -326,9 +290,8 @@ private actor Routed: Transport {
         await writer.prepare(ask)
         #expect(await transport.asked == ["plan", "figure"])
 
-        // Turned on later, the section still gets a plan and figure of its own.
-        on.withLock { $0 = true }
-        await writer.prepare(.init(book: book, level: 1, reader: reader) { Chunk.cut(Self.section) })
+        // Asked for later, the section still gets a plan and figure of its own.
+        await writer.prepare(.init(book: book, level: 1, reader: reader, asked: .section) { Chunk.cut(Self.section) })
         #expect(await transport.asked == ["plan", "figure", "plan", "figure"])
         #expect(Set(FigureWriter.figures(folder, book: book).map(\.id)).count == 2)
     }
@@ -340,7 +303,7 @@ private actor Routed: Transport {
         let transport = Routed(opens: [Self.opens], figure: figure), book = UUID().uuidString
         let gateway = Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: transport)
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-        let writer = FigureWriter(gateway: gateway, folder: folder, isOn: { false })
+        let writer = FigureWriter(gateway: gateway, folder: folder)
         let words = "one segment per round trip", at = (Self.section[0].text as NSString).range(of: words)
         let spot = ShowMe.Spot(text: words, spine: 4, offset: at.location, length: at.length)
         let ideas = [nil, "how the window grows", "how a loss halves it", "how the window grows"]
@@ -364,7 +327,7 @@ private actor Routed: Transport {
         let transport = Routed(opens: [Self.opens], figure: figure), book = UUID().uuidString
         let gateway = Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: transport)
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-        let writer = FigureWriter(gateway: gateway, folder: folder, isOn: { false })
+        let writer = FigureWriter(gateway: gateway, folder: folder)
         let chunk = try #require(Chunk.cut(Self.section).first)
         let pick = try #require(try await writer.plan(chunk).picks.first)
         let plan = FigureWriter.Saved(picks: [pick], failed: [pick.id: ["crowded"]], model: "m", retention: "zero")
@@ -395,7 +358,7 @@ private actor Routed: Transport {
         let transport = Routed(opens: [Self.opens], figure: figure)
         let gateway = Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: transport)
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString), book = UUID().uuidString
-        let writer = FigureWriter(gateway: gateway, folder: folder, isOn: { false }), reader = FigureWriter.Closing()
+        let writer = FigureWriter(gateway: gateway, folder: folder), reader = FigureWriter.Closing()
         let place = NSMaxRange((Self.section[0].text as NSString).range(of: Self.opens))
         for ref in ["images/a.png", "images/b.png"] {
             await writer.prepare(.init(book: book, level: 1, reader: reader, asked: .passage(
@@ -412,7 +375,7 @@ private actor Routed: Transport {
         let figure = try JSONSerialization.data(withJSONObject: ["title": "The mechanism", "quote": Self.opens, "script": FigureKit.example("caravan")])
         let transport = Routed(opens: [Self.opens], figure: figure)
         let gateway = Gateway(config: ModelConfig(key: "sk-test", zeroRetentionOrg: "org-zdr"), transport: transport)
-        let writer = FigureWriter(gateway: gateway, folder: URL.temporaryDirectory.appending(path: UUID().uuidString), isOn: { false })
+        let writer = FigureWriter(gateway: gateway, folder: URL.temporaryDirectory.appending(path: UUID().uuidString))
         let reader = FigureWriter.Closing(), book = UUID().uuidString
         let spot = ShowMe.Spot(text: "Transport protocols", spine: 5, offset: 0, length: 19)
         await writer.prepare(.init(book: book, level: 1, reader: reader, asked: .passage(spot)) { Chunk.cut([Self.next.0]) })

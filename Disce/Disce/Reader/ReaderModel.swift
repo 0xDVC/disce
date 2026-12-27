@@ -307,7 +307,7 @@ final class ReaderModel {
         NotificationCenter.default.addObserver(forName: .discePractice, object: record.id, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.startPractice() }
         }
-        // A figure saved for this book shows its mark; Show Me turned on starts writing from here.
+        // A figure saved for this book shows its mark.
         NotificationCenter.default.addObserver(forName: .disceFigures, object: nil, queue: .main) { [weak self] n in
             let book = n.object as? String
             MainActor.assumeIsolated {
@@ -319,7 +319,6 @@ final class ReaderModel {
                 self.showLines = [:]
                 self.placeShowMarks()
                 self.call("showMe", self.showMeJSON)
-                if book == nil { self.figureEntry = nil; self.writeFiguresAhead() }
             }
         }
         // Practice questions turned on start writing from here.
@@ -901,7 +900,7 @@ final class ReaderModel {
     @ObservationIgnored private var chosen: Int?
 
     private func updateCurrentEntry(_ fromPage: Int?) {
-        if let fromPage, fromPage >= 0 { chosen = nil; currentEntry = fromPage; writeFiguresAhead(); return }
+        if let fromPage, fromPage >= 0 { chosen = nil; currentEntry = fromPage; return }
         if let c = chosen, contents.first(where: { $0.id == c })?.spine == spine {
             currentEntry = c
         } else {
@@ -911,7 +910,6 @@ final class ReaderModel {
             currentEntry = contents.last(where: { fromPage == nil ? $0.spine <= spine : $0.spine < spine })?.id
         }
         writeConceptsAhead()
-        writeFiguresAhead()
     }
 
     /// The files whose concepts were last asked for, so turning pages inside them asks nothing again.
@@ -956,9 +954,6 @@ final class ReaderModel {
         }
     }
 
-    /// The section whose figures were last asked for, so turning pages inside it asks nothing again. It is `.none`
-    /// until the first ask, so a book opened on its cover, before any section (`currentEntry` nil), still asks.
-    @ObservationIgnored private var figureEntry: Int?? = .none
     /// Goes with this reader's figure requests, so closing the window stops them.
     @ObservationIgnored private let figureReader = FigureWriter.Closing()
 
@@ -973,8 +968,8 @@ final class ReaderModel {
         return FigureWriter.level(book: book, answers: log.answers(), picks: picks)
     }
 
-    /// Draws the words he selected or highlighted, whether or not Show Me writes as he reads. The section around them
-    /// goes with them, so a few words are enough.
+    /// Draws the words he selected or highlighted. The section around them goes with them, so a few words are
+    /// enough.
     private func showMe(_ spot: ShowMe.Spot, picture: FigureWriter.Picture? = nil, idea: String? = nil) {
         let files = aheadFiles() ?? spot.spine..<(spot.spine + 1)
         ask(.passage(spot, picture, idea: idea), chunks(min(files.lowerBound, spot.spine)..<max(files.upperBound, spot.spine + 1)))
@@ -1051,20 +1046,6 @@ final class ReaderModel {
             let from = (e.spine, place(e)), to = next.map { ($0.spine, place($0)) } ?? (Int.max, 0)
             return Chunk.cut(epub.passages(files).filter { ($0.spine, $0.start) >= from && ($0.spine, $0.start) < to })
         }
-    }
-
-    /// Show Me figures for the sections within reach of his place, once he has turned them on, pitched at his level now.
-    private func writeFiguresAhead() {
-        guard FigureWriter.on, currentEntry != figureEntry, let files = aheadFiles() else { return }
-        figureEntry = currentEntry
-        let pdf = self.pdf != nil, place = (spine, pdf ? 0 : offset), make = chunks(files)
-        let request = FigureWriter.Request(book: record.id, level: figureLevel, reader: figureReader) {
-            let all = make()
-            // A PDF place is a page: the section he's in is the last to start on or before it.
-            let k = all.lastIndex { c in c.passages.first.map { pdf ? $0.spine <= place.0 : ($0.spine, $0.start) <= place } ?? false } ?? 0
-            return Array(FigureWriter.within(all, from: k))
-        }
-        Task(priority: .utility) { await FigureWriter.shared.prepare(request) }
     }
 
     // MARK: - Highlights
@@ -1843,8 +1824,6 @@ final class ReaderModel {
             if !opened { opened = true; lookBack(); logEvent(.opened) }
             windowActive = true
             moved()
-            // Back at the book after the connection failed: Show Me goes on from here.
-            if ShowMeStatus.shared.stop.map({ $0.passing && $0.at.timeIntervalSinceNow < -60 }) == true { figureEntry = .none; writeFiguresAhead() }
             presence = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
                     let idle = Self.sinceInput

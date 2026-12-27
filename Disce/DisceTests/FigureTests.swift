@@ -73,21 +73,6 @@ import Testing
         #expect(try lands(mark(nil), after: last, in: second, spine: 5))
     }
 
-    @Test func `figures are written for the sections that start within reach, and the next one at least`() {
-        func chunks(_ sizes: [Int]) -> [Chunk] {
-            sizes.enumerated().map { i, n in
-                Chunk(key: "\(i):0", section: "\(i)", passages: [Passage(spine: i, start: 0, text: String(repeating: "x", count: n),
-                                                                         chapter: "\(i)", chapterKey: i, page: nil)])
-            }
-        }
-        func keys(_ s: ArraySlice<Chunk>) -> [String] { s.map(\.section) }
-        // The fourth starts 19,500 characters on, inside the reach, though it ends past it; the fifth starts past it.
-        #expect(keys(FigureWriter.within(chunks([9_000, 9_000, 1_500, 5_000, 100]), from: 0, reach: 20_000)) == ["0", "1", "2", "3"])
-        #expect(keys(FigureWriter.within(chunks([30_000, 30_000, 30_000]), from: 0, reach: 20_000)) == ["0", "1"])
-        #expect(keys(FigureWriter.within(chunks([30_000, 30_000, 30_000]), from: 2, reach: 20_000)) == ["2"])
-        #expect(FigureWriter.within(chunks([100]), from: 1).isEmpty)
-    }
-
     @Test func `figures ask easier after three first picks miss, and harder after three right`() {
         #expect(FigureWriter.level(book: "b", answers: [], picks: []) == 1)
         #expect(FigureWriter.level(book: "b", answers: [], picks: [true, false, false, false]) == 0)

@@ -7,35 +7,14 @@ nonisolated enum ShowMeBook {
     @TaskLocal static var id: String?
 }
 
-/// Writes Show Me figures as he reads, when he has turned them on: for the sections within reach of his place, the
-/// model picks the mechanism each section is about, writes its figure at his level, and code runs the figure before
-/// it's kept. A section is planned once and each figure written once, so reading back and forth costs nothing more.
+/// Writes the Show Me figures he asks for: the model picks the mechanism his words or section are about, writes its
+/// figure at his level, and code runs the figure before it's kept. Each is planned and written once, so asking again
+/// costs nothing more.
 actor FigureWriter {
     @MainActor static let shared = FigureWriter(gateway: .shared, folder: Library.shared.root.appending(path: "Figures"))
 
-    /// Off until he turns it on in Settings: each figure is one long request to the careful model.
-    nonisolated static let key = "showMeFigures"
-    nonisolated static var on: Bool { UserDefaults.standard.bool(forKey: key) }
-    /// How far past the start of his section figures are written, in characters: about a quarter of an hour of
-    /// reading at the 240 words a minute adults read non-fiction, longer for a dense book. A figure
-    /// takes two to four minutes to write, so a shorter reach is often passed before its figure is ready. Each figure
-    /// costs about 45 cents, so the reach is also what's paid for ahead of him, and lost if he stops reading the book.
-    nonisolated static let reach = 20_000
-    /// Sections planned at once. A plan takes about four seconds, so a reach of a dozen sections is planned in about
-    /// fifteen, before the first figure is written.
+    /// Sections planned at once, when he asks for a chapter: a plan takes about four seconds.
     nonisolated static let planning = 4
-
-    /// The sections from the one he's in (`k`) that start within `reach` characters of its start: at least that one
-    /// and the next.
-    nonisolated static func within(_ all: [Chunk], from k: Int, reach: Int = reach) -> ArraySlice<Chunk> {
-        guard all.indices.contains(k) else { return [] }
-        var end = k, before = 0
-        while end < all.count, end < k + 2 || before < reach {
-            before += all[end].text.count
-            end += 1
-        }
-        return all[k..<end]
-    }
 
     /// A figure is about 4,000 tokens of script after about 15,000 of thinking, and the thinking counts towards the
     /// limit: 12,000 can run out before the script begins.
@@ -43,16 +22,12 @@ actor FigureWriter {
 
     private let gateway: Gateway
     let folder: URL
-    /// Whether Show Me is on: the setting, or a test's own answer.
-    private let isOn: @Sendable () -> Bool
     /// How long to wait before trying again when the connection fails.
     private let waits: [Duration]
-    /// The latest request for each book being written now: a job finishing takes up where he has read to since.
-    private var latest: [String: Request] = [:]
-    /// What he asked for himself in each book, oldest first. Reading on never replaces one of these.
+    /// What he asked for in each book, oldest first.
     private var asked: [String: [Request]] = [:]
     private var running: Set<String> = []
-    /// The marks still to come: for what he asked for himself, and for the sections being written.
+    /// The marks still to come: for the words he asked about, and for the sections being written.
     private var askedMarks: [String: [ShowMeStatus.Coming]] = [:]
     private var sectionMarks: [String: [ShowMeStatus.Coming]] = [:]
 
@@ -65,11 +40,9 @@ actor FigureWriter {
         func close() { closed.withLock { $0 = true } }
     }
 
-    init(gateway: Gateway, folder: URL, isOn: @escaping @Sendable () -> Bool = { FigureWriter.on },
-         waits: [Duration] = [.seconds(5), .seconds(30)]) {
+    init(gateway: Gateway, folder: URL, waits: [Duration] = [.seconds(5), .seconds(30)]) {
         self.gateway = gateway
         self.folder = folder
-        self.isOn = isOn
         self.waits = waits
     }
 
@@ -78,9 +51,8 @@ actor FigureWriter {
         let level: Int
         /// The reader window asking: once it closes, nothing more is asked for it.
         let reader: Closing
-        /// What he asked for himself; nil for figures written as he reads. Asked for, it's drawn whether or not Show Me
-        /// is on, and nothing else is.
-        var asked: Asked? = nil
+        /// What he asked for.
+        let asked: Asked
         /// The sections to write, nearest his place first.
         let chunks: @Sendable () -> [Chunk]
     }
@@ -174,11 +146,11 @@ actor FigureWriter {
 
     func prepare(_ r: Request) async {
         guard !r.reader.isClosed else { return }
-        if r.asked != nil { asked[r.book, default: []].append(r) } else { latest[r.book] = r }
-        if case .passage(let spot, let picture, let idea)? = r.asked, spot.length > 0 {
+        asked[r.book, default: []].append(r)
+        if case .passage(let spot, let picture, let idea) = r.asked, spot.length > 0 {
             await expect(spot, as: Self.key(spot, picture: picture?.ref, idea: idea), r.book)
         }
-        if case .idea(let id)? = r.asked, let p = Self.planned(id, in: Self.load(folder, book: r.book))?.pick { await expect(p.after ?? p.spot, as: id, r.book) }
+        if case .idea(let id) = r.asked, let p = Self.planned(id, in: Self.load(folder, book: r.book))?.pick { await expect(p.after ?? p.spot, as: id, r.book) }
         guard !running.contains(r.book) else { return }
         running.insert(r.book)
         defer { running.remove(r.book) }
@@ -213,7 +185,7 @@ actor FigureWriter {
         sectionMarks[r.book] = chunks.flatMap { chunk in
             (Self.earlier(chunk, in: saved) + [chunk.key]).flatMap { saved[$0]?.left ?? [] }
                 .filter { chunk.holds($0) }
-                .map { .init(id: $0.id, mark: $0.after ?? Self.end(of: chunk) ?? $0.spot, seconds: r.asked == nil ? 180 : 60) }
+                .map { .init(id: $0.id, mark: $0.after ?? Self.end(of: chunk) ?? $0.spot) }
         }
         await showMarks(r.book)
     }
@@ -224,17 +196,15 @@ actor FigureWriter {
         await MainActor.run { ShowMeStatus.shared.expect(all, book: book) }
     }
 
-    /// What to work on next: what he asked for, in the order he asked, before what is written as he reads.
+    /// What to work on next: what he asked for, in the order he asked.
     private func next(_ book: String) -> Request? {
-        if let first = asked[book]?.first {
-            asked[book]?.removeFirst()
-            return first
-        }
-        return latest.removeValue(forKey: book)
+        guard let first = asked[book]?.first else { return nil }
+        asked[book]?.removeFirst()
+        return first
     }
 
-    /// Whether a request may still send: he asked for it, or Show Me is on, and its window is open.
-    private func wanted(_ r: Request) -> Bool { (r.asked != nil || isOn()) && !r.reader.isClosed }
+    /// Whether a request may still send: its window is open.
+    private func wanted(_ r: Request) -> Bool { !r.reader.isClosed }
 
     /// Draws the words he selected: the mechanism they're about is picked, then its figure written, its mark after
     /// his last word. Words with nothing to run get no figure, and he is told why. The save is kept apart from the
@@ -287,7 +257,7 @@ actor FigureWriter {
     private func write(_ pick: Pick, under key: String, in chunk: Chunk, _ r: Request, picture: Data? = nil) async {
         guard wanted(r) else { return }
         await doing(r.book, .writing(mechanism: pick.mechanism, id: pick.id))
-        guard let (figure, problems) = await attempt(r, { try await self.write(pick, in: chunk, level: r.level, for: r.reader, asked: true, live: true, picture: picture) })
+        guard let (figure, problems) = await attempt(r, { try await self.write(pick, in: chunk, level: r.level, for: r.reader, live: true, picture: picture) })
         else { return await say(.failed(refusal), r) }
         await keep(figure, problems, of: pick, under: key, r.book)
         guard figure != nil else { return await say(.failed(nil), r) }
@@ -340,32 +310,30 @@ actor FigureWriter {
         await MainActor.run { ShowMeStatus.shared.now[book] = work.map { .init(work: $0, since: .now) } }
     }
 
-    /// Plans every section in reach not planned yet, a few at once, then writes the picks left nearest his place first,
+    /// Plans every section asked for not planned yet, a few at once, then writes the picks left in reading order,
     /// saving after each so its mark appears at once. A plan takes seconds and a figure minutes, so no plan waits
-    /// behind a figure. Stops at the first refusal or failed request, since the next would fail the same way, when he
-    /// turns it off, and when the reader's window closes. A request already sent when it closes is kept. A refusal is
+    /// behind a figure. Stops at the first refusal or failed request, since the next would fail the same way, and when
+    /// the reader's window closes. A request already sent when it closes is kept. A refusal is
     /// said in Settings and at the reader's foot until a request goes through.
     private func write(_ r: Request) async {
         // Cutting the book into sections can mean reading a whole PDF: not for a window that has closed.
         guard !r.reader.isClosed else { return }
         let chunks = r.chunks()
         switch r.asked {
-        case .passage(let spot, let picture, let idea)?:
+        case .passage(let spot, let picture, let idea):
             await say(.drawing, r)
             await draw(spot, picture, idea: idea, r, in: chunks)
             askedMarks[r.book]?.removeAll { $0.id == Self.key(spot, picture: picture?.ref, idea: idea) }
             await showMarks(r.book)
-        case .idea(let id)?:
+        case .idea(let id):
             await say(.drawing, r)
             await draw(idea: id, r, in: chunks)
             askedMarks[r.book]?.removeAll { $0.id == id }
             await showMarks(r.book)
-        case .section?:
+        case .section:
             await say(.drawing, r)
             await work(r, chunks)
             await sum(r, chunks)
-        case nil:
-            await work(r, chunks)
         }
     }
 
@@ -411,16 +379,10 @@ actor FigureWriter {
             for key in Self.earlier(chunk, in: saved) + [chunk.key] {
                 for pick in saved[key]?.left ?? [] where chunk.holds(pick) {
                     // A figure the window closed on before its rewrite throws, so it is saved neither written nor
-                    // failed, and is written when the book is open again. Once he has moved on, the request from his
-                    // new place takes over, so no figure is paid for at a place he has left.
+                    // failed, and can be asked for again.
                     guard wanted(r) else { return }
-                    if r.asked == nil {
-                        guard latest[r.book] == nil else { return }
-                        // What he asks for goes first; this takes up again after it.
-                        guard asked[r.book]?.isEmpty != false else { latest[r.book] = r; return }
-                    }
                     await doing(r.book, .writing(mechanism: pick.mechanism, id: pick.id))
-                    guard let (figure, problems) = await attempt(r, { try await self.write(pick, in: chunk, level: r.level, for: r.reader, asked: r.asked != nil, live: r.asked != nil) }) else {
+                    guard let (figure, problems) = await attempt(r, { try await self.write(pick, in: chunk, level: r.level, for: r.reader, live: true) }) else {
                         // Refused or failed, so nothing is being written now.
                         return await expect([], in: saved, r)
                     }
@@ -438,7 +400,7 @@ actor FigureWriter {
         saved.compactMap { key, s in key != chunk.key && !key.hasPrefix("asked:") && s.picks.contains { chunk.holds($0) } ? key : nil }
     }
 
-    /// One section's plan, or nil when Show Me is off, the window has closed, or the request failed.
+    /// One section's plan, or nil when the window has closed or the request failed.
     private func planned(_ chunk: Chunk, for r: Request) async -> Plan? {
         guard wanted(r) else { return nil }
         return await attempt(r) { try await self.plan(chunk, for: r.reader) }
@@ -494,11 +456,10 @@ actor FigureWriter {
     /// A planned figure written, quoted and run: the figure when the check passed, or what the check found. A figure
     /// that fails goes back once with what failed, since most failures are a crowded spot or a long sentence that a
     /// rewrite fixes, and throwing the figure away would waste the long request that wrote it.
-    /// `asked` when he asked for it himself, so its rewrite doesn't wait on Show Me being on; `picture` is the book's
-    /// own figure he asked about. With `live` he is waiting for it, so the quick model writes it, thinking less: about
+    /// `picture` is the book's own figure he asked about. With `live` he is waiting for it, so the quick model writes it, thinking less: about
     /// a minute, where the careful one takes three.
-    func write(_ p: Pick, in chunk: Chunk, level: Int, for reader: Closing = Closing(), asked: Bool = false,
-               live: Bool = false, picture: Data? = nil) async throws -> (ShowMe?, [String]) {
+    func write(_ p: Pick, in chunk: Chunk, level: Int, for reader: Closing = Closing(), live: Bool = false,
+               picture: Data? = nil) async throws -> (ShowMe?, [String]) {
         let text = Self.brief(p, in: chunk, level: level) + (picture == nil ? "" : "\n\n" + Gateway.pictureRules)
         let images = picture.map { [$0] } ?? []
         struct Filled: Decodable { let title: String; let quote: String; let script: String }
@@ -511,10 +472,8 @@ actor FigureWriter {
         guard var f = try await ask() else { return (nil, ["The reply wasn't a figure."]) }
         var problems = await FigureCheck.problems(f.script)
         if !problems.isEmpty {
-            // The window closed while the figure was being written: no rewrite, and the figure is left to try again,
-            // even if Show Me was turned off too.
+            // The window closed while the figure was being written: no rewrite, and the figure is left to try again.
             if reader.isClosed { throw CancellationError() }
-            guard asked || isOn() else { return (nil, problems) }
             let fix = """
                 You wrote this figure for it before:
 
@@ -558,7 +517,7 @@ actor FigureWriter {
     /// Returns the figure to keep and what the writer found. Only the figure eval runs it: it goes into `write(_ r:)`
     /// once a full run shows it pays for its cost, about 45% more per figure.
     func lookBack(_ show: ShowMe, _ p: Pick, in chunk: Chunk, level: Int) async -> (ShowMe, [String]) {
-        guard Self.on, let shots = await FigureShots.take(show) else { return (show, []) }
+        guard let shots = await FigureShots.take(show) else { return (show, []) }
         let own = """
             You wrote this figure for it:
 

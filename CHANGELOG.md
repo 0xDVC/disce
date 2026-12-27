@@ -75,6 +75,11 @@ Unreleased to the version and date, and copy that section into the update's note
 - Show Me tries again by itself when the connection drops, and goes on when you come back to the book. Before, one
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
+### Removed
+- Show Me no longer draws figures on its own as you read, and its switch in Settings is gone. Figures are drawn only
+  when you ask: select words, right-click a figure, take up Ask's offer, or choose Show Me for a section. That is what
+  keeps a month of reading to about $11 instead of $17 to $29. Figures it already drew stay where they are.
+
 ### Fixed
 - Settings says a refused or spent API key plainly ("This key wasn't accepted…") instead of Anthropic's
   "invalid x-api-key".

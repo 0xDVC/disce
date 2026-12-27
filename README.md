@@ -38,17 +38,15 @@ Your books stay on your Mac, the AI runs on your own Claude key, and the code is
 
 Disce has no account and no subscription. Ask, Show Me and the tutor run on Claude, through an API key you bring yourself. **We recommend adding one:** paste an [Anthropic](https://console.anthropic.com) key in Disce › Settings, or an [OpenRouter](https://openrouter.ai) key if you'd rather pay there. You pay the provider directly for what you use. Without a key you can still read, highlight and take notes, and practice asks you to rate your own answers instead.
 
-By default, questions and Ask use Claude Sonnet, and the heavier jobs, such as finding a book's key ideas and drawing ahead for Show Me, use Claude Opus. This is what we measured reading one 260-page book over 20 days:
+By default, questions and Ask use Claude Sonnet, and the heavier jobs, such as finding a book's key ideas, use Claude Opus. This is what we measured reading one 260-page book over 20 days:
 
 | What you use | About |
 | --- | --- |
 | A figure you ask Show Me for (Sonnet) | 14¢ and a minute |
-| A figure Show Me draws ahead (Opus) | 45¢ and 2½ minutes |
-| A month of reading, daily practice and Ask, Show Me off | $8 |
+| A month of reading, daily practice and Ask | $8 |
 | The same, plus 20 figures you ask for | $11 |
-| The same, with Show Me drawing ahead for the whole book | $17 to $29 |
 
-So keeping Show Me off and asking for a figure when you're stuck costs the least. Claude Max, Ultra and Team plans include monthly API credit you can link to a key in claude.ai's billing settings. Disce can't use a Claude subscription's sign-in token instead of an API key, as Anthropic's terms don't allow it.
+Show Me draws a figure only when you ask for one, so you pay for the ones you want. Claude Max, Ultra and Team plans include monthly API credit you can link to a key in claude.ai's billing settings. Disce can't use a Claude subscription's sign-in token instead of an API key, as Anthropic's terms don't allow it.
 
 ## Status
 

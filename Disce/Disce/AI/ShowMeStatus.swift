@@ -57,7 +57,7 @@ extension Notification.Name {
     struct Coming: Equatable {
         let id: String
         let mark: ShowMe.Spot
-        /// About how long its request takes: a minute when he asked for it, three when it's drawn ahead of him.
+        /// About how long its request takes.
         var seconds = 60.0
     }
 

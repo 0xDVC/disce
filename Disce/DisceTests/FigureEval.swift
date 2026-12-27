@@ -431,10 +431,6 @@ struct FigureEval {
 
     @Test func `figure scorecard`() async throws {
         let list = try JSONDecoder().decode([Source].self, from: Data(contentsOf: URL(fileURLWithPath: ProcessInfo.processInfo.environment["DISCE_FIGURE_EVAL"]!)))
-        // The writer's one rewrite only happens while Show Me is on.
-        let was = UserDefaults.standard.object(forKey: FigureWriter.key)
-        UserDefaults.standard.set(true, forKey: FigureWriter.key)
-        defer { UserDefaults.standard.set(was, forKey: FigureWriter.key) }
         try? FileManager.default.removeItem(at: Self.out)
         try FileManager.default.createDirectory(at: Self.out, withIntermediateDirectories: true)
 

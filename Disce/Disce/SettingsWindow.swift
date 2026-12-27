@@ -185,39 +185,16 @@ private struct PracticeSettings: View {
     }
 }
 
-/// Show Me: figures written ahead, and where each book's stand.
+/// Show Me: where the figures he asked for stand in each book.
 private struct ShowMeSettings: View {
-    @AppStorage(FigureWriter.key) private var showMe = false
-
     var body: some View {
         Form {
             Section {
-                Toggle(isOn: $showMe) {
-                    Text("Write Show Me figures as I read")
-                    Text("One long request for each figure, so it costs more than Ask.")
-                }
-                // Open books start writing from where they are, or stop.
-                .onChange(of: showMe) { NotificationCenter.default.post(name: .disceFigures, object: nil) }
+                ShowMeQueue().padding(.vertical, 4)
             } header: {
-                Text("Figures")
+                Text("In Your Books")
             } footer: {
-                if showMe, let stop = ShowMeStatus.shared.stop {
-                    HStack(alignment: .firstTextBaseline) {
-                        Label("Stopped at \(stop.at.formatted(date: .omitted, time: .shortened)): \(stop.why)",
-                              systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
-                        // Open books go on from where they are; it says so again if it still can't.
-                        Button("Try Again") {
-                            ShowMeStatus.shared.stop = nil
-                            NotificationCenter.default.post(name: .disceFigures, object: nil)
-                        }
-                        .buttonStyle(.coralLink)
-                    }
-                    .font(.callout)
-                }
-            }
-            if showMe {
-                Section("In Your Books") { ShowMeQueue().padding(.vertical, 4) }
+                Text("Select words or right-click a figure, then choose Show Me. Each figure is one request.")
             }
         }
         .formStyle(.grouped)

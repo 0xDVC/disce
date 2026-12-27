@@ -11,7 +11,6 @@ struct KeySettings: View {
     @AppStorage(ModelConfig.quickKey) private var quick = ""
     @AppStorage(ModelConfig.carefulKey) private var careful = ""
     @AppStorage(ModelConfig.thinkBrieflyKey) private var thinkBriefly = false
-    @AppStorage(FigureWriter.key) private var showMe = false
     @State private var key = Keychain.key(ModelConfig.bundle.provider) ?? ""
     @State private var checks: [Row: Check] = [:]
     /// How many checks each row has started, so a result that arrives after he changed the row again is dropped.
@@ -114,7 +113,7 @@ struct KeySettings: View {
             }
         } label: {
             Text(row == .quick ? "Quick model" : "Careful model")
-            Text(row == .quick ? "Ask, the tutor and Show Me you ask for" : "Show Me and questions written ahead")
+            Text(row == .quick ? "Ask, the tutor and Show Me" : "Questions written ahead, and planning a chapter\u{2019}s Show Me")
             if case .failed(let why) = checks[row] {
                 Text(why).foregroundStyle(.red)
             }
@@ -153,13 +152,6 @@ struct KeySettings: View {
         if p == provider { verify(.key) }
     }
 
-    /// A careful model that answers again picks Show Me up where it stopped, in the books open now, without waiting
-    /// for him to turn to another section.
-    private func resumeShowMe() {
-        guard showMe, ShowMeStatus.shared.stop != nil else { return }
-        NotificationCenter.default.post(name: .disceFigures, object: nil)
-    }
-
     /// Hands the gateway what's saved now, then checks it: a key with both models, so a spent or mistyped key shows
     /// here and not as a question the book couldn't answer; a model on its own, once he picks it.
     private func verify(_ row: Row) {
@@ -190,12 +182,10 @@ struct KeySettings: View {
                 checks[.key] = q == nil || c == nil ? .works : nil
                 if runs[.quick, default: 0] == since.quick { checks[.quick] = q.map(Check.failed) }
                 if runs[.careful, default: 0] == since.careful { checks[.careful] = c.map(Check.failed) }
-                if c == nil { resumeShowMe() }
             case .quick, .careful:
                 let why = await gateway.check(row == .quick ? .live : .ahead)
                 guard runs[row] == n else { return }
                 checks[row] = why.map(Check.failed) ?? .works
-                if row == .careful, why == nil { resumeShowMe() }
             }
         }
     }
