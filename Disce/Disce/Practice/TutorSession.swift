@@ -187,7 +187,7 @@ import SwiftUI
         if turns.isEmpty, Tutoring.unknown(written) { return reveal() }
         // Lost partway, or asking what this has to do with anything: nothing to grade, and another narrower question
         // won't reach him. The tutor steps back, and nothing leaves the Mac to read his reply.
-        if [.narrower, .pushback, .answer, .counter].contains(turns.last?.move), Tutoring.stuck(written),
+        if [.narrower, .pushback, .answer, .counter, .settle].contains(turns.last?.move), Tutoring.stuck(written),
            case .ask(let m) = Tutoring.stepBack(turns) {
             return await run { await self.ask(m) }
         }
@@ -338,7 +338,7 @@ import SwiftUI
             return t
         }
         var m = move, t = await tutor(move)
-        while t == nil, let f = Tutoring.fallback(m), !ended {
+        while t == nil, let f = Tutoring.fallback(m, showed: read?.showed), !ended {
             m = f
             t = await tutor(f)
         }

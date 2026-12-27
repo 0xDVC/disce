@@ -26,7 +26,7 @@ nonisolated enum Tutoring {
     static let mostAnswers = 2
 
     /// The moves that ask him to reason without giving him the idea.
-    static let questions: Set<Move> = [.narrower, .counter, .answer]
+    static let questions: Set<Move> = [.narrower, .counter, .answer, .settle]
 
     /// The next step after an answer was graded. `rightCold` counts cold answers already in the book's terms this
     /// session, before this one; `missesInRow` counts cards before this one he missed cold. `wrong` is a claim of his
@@ -46,6 +46,10 @@ nonisolated enum Tutoring {
             case .terms: return .reveal
             }
         }
+        // He has it but floats it: hedged, put as a question, or one of two possibilities. A right answer he can't
+        // give the reason for isn't his yet, so once per card he settles it himself before the tutor names or
+        // confirms it.
+        if showed != .missing, floats(reply), !turns.contains(where: { $0.move == .settle }) { return .ask(.settle) }
         if showed == .terms {
             // Right cold: now and then, \u{201C}Are you sure?\u{201D}, so he can show it holds.
             return turns.isEmpty && rightCold % 3 == 0 ? .ask(.pushback) : .reveal
@@ -70,7 +74,12 @@ nonisolated enum Tutoring {
         // idea takes the same ladder: in a world he knows, his own intuition can show him where the claim fails
         // (Clement's bridging analogies), and if it doesn't, the explanation sets it against the book.
         let asked = turns.reversed().prefix { questions.contains($0.move) }.count
-        if stalls(turns) >= max(1, patience) || asked >= mostQuestions { return stepBack(turns) }
+        if stalls(turns) >= max(1, patience) || asked >= mostQuestions {
+            // A reply that floats a new possibility hasn't stalled the way a restated guess has: he is weighing
+            // something, and settling it on the book's own case comes before a case in another world. Once per card.
+            if asked < mostQuestions, floats(reply), !turns.contains(where: { $0.move == .settle }) { return .ask(.settle) }
+            return stepBack(turns)
+        }
         return .ask(ask)
     }
 
@@ -90,9 +99,11 @@ nonisolated enum Tutoring {
     /// When the model has nothing for this move that passes the checks, the next move to try, so he is never left
     /// without a next step and never handed the idea before he has tried for it: a counter or an answer that can't be
     /// put without stating the idea gives way to a narrower question, and a narrower question or a familiar case to
-    /// the explanation. Nil when the move that failed was itself the explanation or a naming.
-    static func fallback(_ move: Move) -> Move? {
+    /// the explanation. A question to settle what he floated gives way to the naming when `showed` has the idea, and
+    /// to a narrower question when it hasn't. Nil when the move that failed was itself the explanation or a naming.
+    static func fallback(_ move: Move, showed: Showed? = nil) -> Move? {
         switch move {
+        case .settle: showed == .missing || showed == nil ? .narrower : .name
         case .counter, .answer: .narrower
         case .narrower, .simpler: .explain
         default: nil
@@ -124,6 +135,14 @@ nonisolated enum Tutoring {
         let hedge = /\b(not sure|no idea|no clue|idk|dunno|(i )?(do ?n.?t|do not) know)\b/
         guard t.firstMatch(of: hedge) != nil else { return false }
         return t.replacing(hedge, with: " ").split { !$0.isLetter && $0 != "'" }.count < 5
+    }
+
+    /// He puts something forward without holding it: a hedge (\u{201C}not totally sure\u{201D}, \u{201C}I guess\u{201D}), a
+    /// question mark, or two possibilities (\u{201C}or is it that\u{2026}\u{201D}).
+    static func floats(_ reply: String) -> Bool {
+        let t = Grounding.normalize(reply)
+        return t.contains("?")
+            || t.firstMatch(of: /\b(not (totally |really |entirely |quite |that |100% )?sure|unsure|i guess|maybe|idk|dunno|or is it|or was it|or maybe|or does it|mixing (those|them|these|it) up)\b/) != nil
     }
 
     /// He asks the tutor something real: a clause shaped as a question (\u{201C}is sweating an example?\u{201D}), not a

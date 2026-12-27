@@ -25,6 +25,9 @@ nonisolated enum Move: String, Codable, Sendable {
     case answer
     /// He holds something the passage contradicts: one question that has him test his own claim against it.
     case counter
+    /// He floated something without settling it (hedged it, put it as a question, or gave two possibilities): one
+    /// question that has him settle it himself, in the book's own situation.
+    case settle
     /// Straight after the explanation, the skill's re-test: a case the explanation didn't give, where the idea decides
     /// what happens. It shows whether the explanation landed; being just told, he earns nothing on his rung by it.
     case retest

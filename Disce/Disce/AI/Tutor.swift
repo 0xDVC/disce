@@ -21,6 +21,14 @@ nonisolated extension Grounding {
                   // A counter states what the passage shows happening, so it may share a few of the idea's words.
                   !echoes(say, answer, run: move == .counter ? 6 : 4), !repeats(say, asked), !recalls(say) else { return nil }
             return Turn(move: move, say: say, world: move == .simpler ? world : nil)
+        case .settle:
+            // One short question on what he floated, with no verdict on it. His own words quoted back may keep his
+            // question mark: it isn't a second question.
+            guard isOneQuestion(say.replacing(/"[^"]*"|\u{201C}[^\u{201D}]*\u{201D}/) { $0.output.replacing("?", with: "") }),
+                  (4...35).contains(length), !joinsAsks(say),
+                  say.firstMatch(of: /(?i)\b(correct|right|wrong|exactly|close)\b/) == nil,
+                  !echoes(say, answer, run: 4), !repeats(say, asked), !recalls(say) else { return nil }
+            return Turn(move: move, say: say)
         case .explain:
             guard (4...80).contains(length), quoted(f.quote, in: passage) else { return nil }
             return Turn(move: move, say: say, quote: f.quote)
@@ -186,6 +194,13 @@ extension Gateway {
         name the right one. When what the passage shows happening is itself the answer, as when the question asks \
         what something does, set a consequence of his claim instead. Ask how his claim explains it. Do not say his \
         claim is wrong, do not give the reason or the book's term, and do not ask about anything else.
+        - "settle": his last reply puts something forward without holding it: he hedges it ("I guess", "not sure"), \
+        floats it as a question, or offers two possibilities ("or is it…"). Ask ONE short question that has him \
+        settle it himself: why what he put forward would happen, or which of his own possibilities holds, asked \
+        through what happens in the passage's situation. Quote a few of his words, without his question mark. Stay \
+        with the book's case, set in your own words rather than the passage's: no new case, no other world. Ask one \
+        thing: never add "and why". Do not say or hint whether he is right, add no fact or possibility of your own, \
+        and do not use the book's term. At most 25 words.
         - "explain": he has stopped making progress, so now the book's idea, plainly, in two or three sentences, as \
         the book means it, for this question only. Begin from what he wrote: in one clause, where his reasoning parts \
         from the book (if he holds WHAT HE HOLDS, name that claim and what the passage shows instead), then the idea, \

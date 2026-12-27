@@ -27,6 +27,22 @@ struct TutoringTests {
         #expect(Tutoring.next(turns: after, showed: .missing, reply: "a1", missesInRow: 0, rightCold: 1) == .ask(.explain))
     }
 
+    /// Judged in the comparison with the plain skill: right but unsure, he was told the idea instead of reaching it, and
+    /// weighing two possibilities, he was moved to a messaging app instead of settling them on the book's case.
+    @Test func `what he floats he settles himself, once, before a naming or a familiar case`() {
+        let unsure = "um i think it kind of pushes it back? like if the stock goes up too much the loop brings it down again, i'm not totally sure about the other direction though"
+        #expect(Tutoring.next(turns: [], showed: .idea, reply: unsure, missesInRow: 0, rightCold: 1) == .ask(.settle))
+        #expect(Tutoring.next(turns: [], showed: .terms, reply: "it's a balancing loop, not sure", missesInRow: 0, rightCold: 1) == .ask(.settle))
+        // Said plainly, nothing to settle.
+        #expect(Tutoring.next(turns: [], showed: .idea, reply: "it pulls the stock back toward where it was, from either side", missesInRow: 0, rightCold: 1) == .ask(.name))
+        let weighing = "oh ok so maybe she's just too slow ordering? or is it that she orders too much at once, im kinda mixing those up"
+        let one = [turn(.narrower, "q1?", weighing)]
+        #expect(Tutoring.next(turns: one, showed: .missing, reply: weighing, missesInRow: 0, rightCold: 1) == .ask(.settle))
+        // Settled and still no closer: the ladder goes on as before.
+        let two = one + [turn(.settle, "s?", "maybe too slow")]
+        #expect(Tutoring.next(turns: two, showed: .missing, reply: "maybe too slow", missesInRow: 0, rightCold: 1) == .ask(.simpler))
+    }
+
     /// The bridge names the book's terms for his answer to the familiar case, so a wrong answer can't go there.
     @Test func `a familiar case answered wrongly gets the explanation, and only one answered rightly the bridge`() {
         let after = [turn(.narrower, "q?", "it keeps it balanced"), turn(.simpler, "s?", "i'd just keep it steady")]
@@ -68,7 +84,10 @@ struct TutoringTests {
         var t = turn(.answer, "Given that, what makes you expect shortening her reaction time to calm them?", hedged)
         t.closer = true
         #expect(Tutoring.next(turns: [t], showed: .missing, reply: hedged, missesInRow: 0, rightCold: 1) == .ask(.narrower))
-        #expect(Tutoring.next(turns: [t], showed: .idea, reply: hedged, missesInRow: 0, rightCold: 1) == .ask(.name))
+        // With the idea but hedged, he settles it himself first, once; then he is given the word.
+        #expect(Tutoring.next(turns: [t], showed: .idea, reply: hedged, missesInRow: 0, rightCold: 1) == .ask(.settle))
+        let settled = [t, turn(.settle, "s?", "maybe because the cars already ordered are still coming?")]
+        #expect(Tutoring.next(turns: settled, showed: .idea, reply: settled[1].reply, missesInRow: 0, rightCold: 1) == .ask(.name))
         // A question beside the hedge is answered.
         #expect(Tutoring.asks("idk, is it the delay before her orders arrive?"))
     }
@@ -96,8 +115,8 @@ struct TutoringTests {
         #expect(!Tutoring.asks("it pulls it back down"))
         let one = [turn(.narrower, "q?", asked)]
         #expect(Tutoring.next(turns: one, showed: .missing, reply: asked, missesInRow: 0, rightCold: 1) == .ask(.answer))
-        // With the idea, he is given the word, and the naming answers his question; nothing more is asked.
-        #expect(Tutoring.next(turns: one, showed: .idea, reply: asked, missesInRow: 0, rightCold: 1) == .ask(.name))
+        // With the idea floated as a question, he settles it before he is given the word.
+        #expect(Tutoring.next(turns: one, showed: .idea, reply: asked, missesInRow: 0, rightCold: 1) == .ask(.settle))
         // An answer steps aside from narrowing: one narrower question, an answer that got him closer, and the next is
         // still narrower.
         var answered = turn(.answer, "q2?", "it goes back up")

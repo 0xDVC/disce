@@ -34,6 +34,9 @@ Unreleased to the version and date, and copy that section into the update's note
   every idea.
 
 ### Changed
+- When you answer a practice question right but unsure ("I guess", "not sure", a question mark), or weigh two
+  possibilities, the tutor asks you once to settle it yourself, on the book's own case, before it names the idea or
+  moves to an everyday example.
 - Disce is now licensed under the GNU Affero General Public License, version 3, instead of the GNU GPL.
 - Practice schedules with FSRS-6, the scheduler Anki offers, and works it out exactly as its reference version does. A
   question you missed a long while after learning it no longer keeps nearly all its strength, and questions learned in
