@@ -75,6 +75,8 @@ Unreleased to the version and date, and copy that section into the update's note
   drop stopped it until you reached another section. Settings says what went wrong and has Try Again.
 
 ### Fixed
+- Settings says a refused or spent API key plainly ("This key wasn't accepted…") instead of Anthropic's
+  "invalid x-api-key".
 - A drag that caught only the space under a chapter heading no longer leaves a blue bar there.
 - Rows in the sidebar's Contents, Highlights and search results light up under the pointer, so you can see which
   one a click will open.

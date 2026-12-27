@@ -176,6 +176,17 @@ struct GatewayTests {
         #expect(await ask(Fake(org: "org-zdr", error: "overloaded")) == nil)
     }
 
+    /// Settings says what's wrong with a key in plain words, not in the provider's; a model the provider names stays
+    /// in its words, and a busy hour is no empty account.
+    @Test func `a refused or spent key is said plainly, and other refusals in the provider's words`() {
+        let said = { (code: Int, message: String) in Gateway.reason(Gateway.Refusal.http(code, message)) }
+        #expect(said(401, "invalid x-api-key") == "This key wasn\u{2019}t accepted. Check it was pasted whole, or make a new one.")
+        #expect(said(400, "Your credit balance is too low to access the Anthropic API.").hasPrefix("This key is out of credit."))
+        #expect(said(402, "Insufficient credits").hasPrefix("This key is out of credit."))
+        #expect(said(429, "Number of requests has exceeded your rate limit") == "Number of requests has exceeded your rate limit")
+        #expect(said(404, "model: claude-x not found") == "model: claude-x not found")
+    }
+
     /// A plain question thinks at medium effort, twice as fast and as good; going deeper keeps the model's default.
     @Test func `Ask thinks less for a plain question than for going deeper`() async throws {
         let here = Passage(spine: 7, start: 0, text: passage, chapter: "Congestion", chapterKey: 7, page: "263")

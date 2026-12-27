@@ -210,7 +210,12 @@ actor Gateway {
             }
         }
         switch refusal {
-        case .http(let code, let message): return message.isEmpty ? "The provider answered with error \(code)." : message
+        // A refused key in the provider's words is jargon ("invalid x-api-key"); what's wrong with a model isn't.
+        case .http(let code, let message):
+            let m = message.lowercased()
+            if code == 402 || m.contains("credit balance") { return "This key is out of credit. Add some to its account, or use another key." }
+            if code == 401 || code == 403 { return "This key wasn\u{2019}t accepted. Check it was pasted whole, or make a new one." }
+            return message.isEmpty ? "The provider answered with error \(code)." : message
         case .noKey: return "There\u{2019}s no key to send with."
         case .notConfirmed: return "No zero-retention account is set up for this key, so Disce sends nothing."
         case .wrongAccount: return "This key belongs to another Anthropic account than the zero-retention one."
