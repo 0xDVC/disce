@@ -26,8 +26,8 @@ targets:
     platform: macOS
     sources:
       - path: Disce
-      # The figure skill is also what the model writes Show Me figures with: its kit, prompts and examples ship as is.
-      - path: ../.agents/skills/drawing-disce-figures
+      # The figure kit is also the agent skill drawing-disce-figures (.agents links to it): its kit, prompts and examples ship as is.
+      - path: FigureKit
         type: folder
         buildPhase: resources
     dependencies:

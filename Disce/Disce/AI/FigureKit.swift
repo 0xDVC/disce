@@ -1,10 +1,10 @@
 import Foundation
 import WebKit
 
-/// The figure kit, the figure skill and its hand-made figures, bundled from `.agents/skills/drawing-disce-figures`:
-/// the same files an agent draws figures with are the model's instructions here.
+/// The figure kit, the figure skill and its hand-made figures, bundled from `Disce/FigureKit`, which is also the agent
+/// skill `drawing-disce-figures`: the same files an agent draws figures with are the model's instructions here.
 nonisolated enum FigureKit {
-    static let folder = Bundle.main.url(forResource: "drawing-disce-figures", withExtension: nil)
+    static let folder = Bundle.main.url(forResource: "FigureKit", withExtension: nil)
 
     static func read(_ path: String) -> String {
         folder.flatMap { try? String(contentsOf: $0.appending(path: path), encoding: .utf8) } ?? ""

@@ -165,7 +165,7 @@ def marks(texts, book_spine, chapters_title):
         for i, o in enumerate((0, 260, 610))]
 
 
-EXAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.agents/skills/drawing-disce-figures/examples/caravan.html")
+EXAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../FigureKit/examples/caravan.html")
 
 
 def caravan(title, prompt, choices):
