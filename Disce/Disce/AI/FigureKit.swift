@@ -46,13 +46,13 @@ nonisolated enum FigureKit {
             \(parts)
             ```
 
-            # Example: a timed figure, the caravan (Kurose and Ross, section 1.4.1)
+            # Example: a timed figure, the caravan
 
             ```js
             \(example("caravan"))
             ```
 
-            # Example: a stepped figure, the Diffie-Hellman key exchange (Kurose and Ross, section 8.2.2)
+            # Example: a stepped figure, the Diffie-Hellman key exchange
 
             ```js
             \(example("diffie-hellman"))
