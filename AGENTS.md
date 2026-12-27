@@ -25,4 +25,4 @@
   build is `git rev-list --count HEAD`, then publish the DMG as a GitHub pre-release with
   `scripts/publish-test-build.sh <dmg> <version> <build>` from a git checkout of that commit with `gh` signed in and
   `DISCE_SPARKLE_KEY` set, as the orb has it: the signature is what lets testers' Disce offer the build as an update,
-  through the tester server in `updates/`.
+  through the tester server in the private repo 0xDVC/disce-server.

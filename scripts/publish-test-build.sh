@@ -11,8 +11,9 @@
 # Unreleased.
 #
 # With DISCE_SPARKLE_KEY set (the Amp secret: the update key's private half), the DMG is also signed for Sparkle and
-# the signature goes in the notes, hidden. The tester server (updates/) offers only signed builds, so testers whose
-# Disce has updates turned on get this one at their next check. Signing needs OpenSSL 3, as the orb has.
+# the signature goes in the notes, hidden. The tester server (in the private repo 0xDVC/disce-server) offers only
+# signed builds, so testers whose Disce has updates turned on get this one at their next check. Signing needs
+# OpenSSL 3, as the orb has.
 set -euo pipefail
 
 usage='usage: scripts/publish-test-build.sh <dmg> <version> <build number>'
