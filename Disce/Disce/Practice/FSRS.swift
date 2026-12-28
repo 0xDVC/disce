@@ -17,13 +17,6 @@ nonisolated struct Memory: Equatable, Sendable {
     var difficulty: Double
     var last: Date
     var days: Int
-
-    init(stability: Double, difficulty: Double, last: Date, days: Int? = nil) {
-        self.stability = stability
-        self.difficulty = difficulty
-        self.last = last
-        self.days = days ?? FSRS.interval(stability)
-    }
 }
 
 /// The FSRS-6 scheduler with its published default weights, matching py-fsrs 6 answer for answer. Pure arithmetic:
@@ -96,7 +89,7 @@ nonisolated enum FSRS {
         let delta = 1 + 0.15 * max(min(d, 7) - 2.5, 0) + 0.1 * max(min(d, 20) - 7, 0) + 0.05 * max(d - 20, 0)
         let hi = min(Int((d + delta).rounded()), longest)
         let lo = min(max(2, Int((d - delta).rounded())), hi)
-        return min(lo + Int(unit(seed) * Double(hi - lo + 1)), longest)
+        return lo + Int(unit(seed) * Double(hi - lo + 1))
     }
 
     /// A number in [0, 1) from a string, the same on every Mac and every launch (Swift's own hashing is not).

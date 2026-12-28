@@ -83,23 +83,18 @@ nonisolated final class MarkAnnotation: PDFAnnotation {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.setFillColor(color.cgColor)
-        if shape == .asked {
+        if shape == .marker || shape == .asked {
             ctx.fillEllipse(in: bounds)
             ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.15))
             ctx.setLineWidth(0.4)
             ctx.strokeEllipse(in: bounds.insetBy(dx: 0.2, dy: 0.2))
-            return
-        }
-        if shape == .marker {
-            ctx.fillEllipse(in: bounds)
-            ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.15))
-            ctx.setLineWidth(0.4)
-            ctx.strokeEllipse(in: bounds.insetBy(dx: 0.2, dy: 0.2))
-            let s = bounds.width * 0.32
-            ctx.setFillColor(.white)
-            ctx.addPath(CGPath(roundedRect: CGRect(x: bounds.midX - s / 2, y: bounds.midY - s / 2, width: s, height: s),
-                               cornerWidth: s * 0.3, cornerHeight: s * 0.3, transform: nil))
-            ctx.fillPath()
+            if shape == .marker {
+                let s = bounds.width * 0.32
+                ctx.setFillColor(.white)
+                ctx.addPath(CGPath(roundedRect: CGRect(x: bounds.midX - s / 2, y: bounds.midY - s / 2, width: s, height: s),
+                                   cornerWidth: s * 0.3, cornerHeight: s * 0.3, transform: nil))
+                ctx.fillPath()
+            }
             return
         }
         ctx.setBlendMode(dark ? .screen : .multiply)

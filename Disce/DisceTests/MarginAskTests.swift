@@ -52,12 +52,28 @@ struct MarginAskTests {
         for _ in 0..<150 where !done() { try await Task.sleep(for: .milliseconds(20)) }
     }
 
-    @Test func selectingSavesNothing() async throws {
+    /// Selecting, an empty question, Ask from the menu and putting the field away: none of them keeps a mark.
+    @Test func askingWithoutSendingSavesNothing() async throws {
         try await openedBook(Self.page) { model in
             Self.select(model, 8, 18)
             let s = try #require(model.selection)
             #expect(model.askStage == .field(.words(PageSelectionKey(s))))
             #expect(model.marks.isEmpty)
+
+            #expect(!model.askSelected(.question, "  \n"))
+            #expect(model.marks.isEmpty)
+            #expect(model.selection != nil)
+
+            let before = model.askFocus
+            model.focusAsk()
+            #expect(model.marks.isEmpty)
+            #expect(model.askFocus == before + 1)
+            #expect(model.selection != nil)
+
+            model.putAwayAsk()
+            #expect(model.selection == nil)
+            #expect(model.marks.isEmpty)
+            #expect(model.askStage == .hidden)
         }
     }
 
@@ -95,15 +111,6 @@ struct MarginAskTests {
         }
     }
 
-    @Test func anEmptyQuestionIsNotAsked() async throws {
-        try await openedBook(Self.page) { model in
-            Self.select(model, 8, 18)
-            #expect(!model.askSelected(.question, "  \n"))
-            #expect(model.marks.isEmpty)
-            #expect(model.selection != nil)
-        }
-    }
-
     @Test func overlappingWordsAreAskedAsOne() async throws {
         try await openedBook(Self.page) { model in
             let gate = Gate()
@@ -120,17 +127,6 @@ struct MarginAskTests {
             // Asked about once the joined words were kept, not the words selected alone.
             #expect(gate.words == ["one two three four five"])
             try await Self.until { model.thinking == nil }
-        }
-    }
-
-    @Test func askingFromTheMenuSavesNothing() async throws {
-        try await openedBook(Self.page) { model in
-            Self.select(model, 8, 18)
-            let before = model.askFocus
-            model.focusAsk()
-            #expect(model.marks.isEmpty)
-            #expect(model.askFocus == before + 1)
-            #expect(model.selection != nil)
         }
     }
 
@@ -281,15 +277,5 @@ struct MarginAskTests {
         #expect(after(.deeper, beyond: "x") == [.simpler, .deeper, .foldAway])
         #expect(after(.check, beyond: "x") == [.simpler, .deeper, .beyond, .keep])
         #expect(after(.explain, failed: true) == [.foldAway])
-    }
-
-    @Test func puttingAwayTheFieldLeavesNoMark() async throws {
-        try await openedBook(Self.page) { model in
-            Self.select(model, 8, 18)
-            model.putAwayAsk()
-            #expect(model.selection == nil)
-            #expect(model.marks.isEmpty)
-            #expect(model.askStage == .hidden)
-        }
     }
 }

@@ -11,7 +11,7 @@ func pageKeys(_ model: ReaderModel, in view: NSView) -> Any? {
     return NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view, weak model] e in
         guard let view, let model, let w = view.window, e.window === w, !model.covered else { return e }
         // Keys typed while the margin ask's field is still taking the caret follow the one that opened it, in order.
-        if ahead.waiting { ahead.keys.append(e); return nil }
+        if !ahead.keys.isEmpty { ahead.keys.append(e); return nil }
         guard !(w.firstResponder is NSText) else { return e }
         let key = Key(rawValue: e.keyCode)
         let held = e.modifierFlags.intersection([.command, .option, .control, .shift])
@@ -74,7 +74,6 @@ private func pastesText(_ e: NSEvent, _ held: NSEvent.ModifierFlags) -> Bool {
 /// A ⌘V among them pastes: as a key alone it would go nowhere, since pasting is the Edit menu's.
 @MainActor private final class TypedAhead {
     var keys: [NSEvent] = []
-    var waiting: Bool { !keys.isEmpty }
 
     func start(_ first: NSEvent, in window: NSWindow) {
         keys = [first]

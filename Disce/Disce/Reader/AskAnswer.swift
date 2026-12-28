@@ -41,7 +41,6 @@ struct AskAnswer: View {
     @State private var settled = Date.distantPast
 
     private var turns: [AskTurn] { model.talks[id] ?? [] }
-    private var mark: Highlight? { model.mark(id) }
     private var busy: Bool { model.thinking == id }
     /// Questions he opened past their first three lines.
     @State private var whole: Set<UUID> = []
@@ -179,7 +178,7 @@ struct AskAnswer: View {
                     .padding(.top, 14)
                     .transition(.opacity.combined(with: .offset(y: 4)))
                 }
-                if let idea = t.show, let mark { offer(idea, on: mark).padding(.top, 10) }
+                if let idea = t.show, let mark = model.mark(id) { offer(idea, on: mark).padding(.top, 10) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -277,21 +276,7 @@ struct AskAnswer: View {
                 .frame(width: width - 20 - 12 - 43)
                 .padding(.leading, 12).padding(.vertical, 12.5)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: send) {
-                Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(busy ? Color.secondary.opacity(0.5) : Color.coralFill))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(Pressed())
-            .help(busy ? "Your last question is still being answered" : "Ask")
-            .accessibilityLabel("Ask")
-            .padding(.top, 7).padding(.trailing, 7)
-            .opacity(ready ? 1 : 0)
-            .scaleEffect(ready ? 1 : 0.5)
-            .blur(radius: ready ? 0 : 3)
-            .allowsHitTesting(ready)
-            .animation(.spring(duration: 0.22, bounce: 0), value: ready)
+            SendButton(shown: ready, busy: busy, action: send)
         }
         .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .padding(.horizontal, 10).padding(.top, 2).padding(.bottom, 10)
@@ -324,12 +309,11 @@ private struct Row<Label: View>: View {
 /// Pebbles in rows that wrap, left to right, 7 pt apart.
 struct PebbleRows: Layout {
     var spacing: CGFloat = 7
-    var rowSpacing: CGFloat? = nil
-    private var between: CGFloat { rowSpacing ?? spacing }
+    var rowSpacing: CGFloat = 7
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = rows(subviews, width: proposal.width ?? .infinity)
-        let height = rows.map(\.height).reduce(0, +) + between * CGFloat(max(0, rows.count - 1))
+        let height = rows.map(\.height).reduce(0, +) + rowSpacing * CGFloat(max(0, rows.count - 1))
         return CGSize(width: rows.map(\.width).max() ?? 0, height: height)
     }
 
@@ -342,7 +326,7 @@ struct PebbleRows: Layout {
                 subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
                 x += s.width + spacing
             }
-            y += row.height + between
+            y += row.height + rowSpacing
         }
     }
 

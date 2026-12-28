@@ -243,18 +243,17 @@ final class LayerHost: NSHostingView<PageLayer> {
     /// A scroll an open card has no use for, over its passage or its field, stays with the card. AppKit handed it on to
     /// the page, which moved in the Scroll layout and closed the card.
     // SwiftUI's own hover never reaches the views on the glass, so the pointer is passed to them from here.
-    override func mouseMoved(with e: NSEvent) { point(e); super.mouseMoved(with: e) }
-    override func mouseEntered(with e: NSEvent) { point(e); super.mouseEntered(with: e) }
+    override func mouseMoved(with e: NSEvent) { rootView.pointer.at = point(e); super.mouseMoved(with: e) }
+    override func mouseEntered(with e: NSEvent) { rootView.pointer.at = point(e); super.mouseEntered(with: e) }
     override func mouseExited(with e: NSEvent) { rootView.pointer.at = nil; super.mouseExited(with: e) }
-    private func point(_ e: NSEvent) {
+    private func point(_ e: NSEvent) -> CGPoint {
         var p = convert(e.locationInWindow, from: nil)
         if !isFlipped { p.y = bounds.height - p.y }
-        rootView.pointer.at = p
+        return p
     }
     override func scrollWheel(with e: NSEvent) {
-        var p = convert(e.locationInWindow, from: nil)
-        if !isFlipped { p.y = bounds.height - p.y }
-        let held = frames.filter { [.card, .cardPebble, .glass, .pebbles].contains($0.key) }.values
+        let p = point(e)
+        let held = frames.filter { $0.key != .figure }.values
         if !held.contains(where: { $0.contains(p) }) { super.scrollWheel(with: e) }
     }
 }

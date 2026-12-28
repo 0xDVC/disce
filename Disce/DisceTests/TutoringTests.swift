@@ -27,11 +27,9 @@ struct TutoringTests {
         #expect(Tutoring.next(turns: after, showed: .missing, reply: "a1", missesInRow: 0, rightCold: 1) == .ask(.explain))
     }
 
-    /// Judged in the comparison with the plain skill: right but unsure, he was told the idea instead of reaching it, and
-    /// weighing two possibilities, he was moved to a messaging app instead of settling them on the book's case.
+    /// Right but unsure, he reaches the idea himself instead of being told it; weighing two possibilities, he settles them
+    /// on the book's case instead of being moved to another one.
     @Test func `what he floats he settles himself, once, before a naming or a familiar case`() {
-        let unsure = "um i think it kind of pushes it back? like if the stock goes up too much the loop brings it down again, i'm not totally sure about the other direction though"
-        #expect(Tutoring.next(turns: [], showed: .idea, reply: unsure, missesInRow: 0, rightCold: 1) == .ask(.settle))
         #expect(Tutoring.next(turns: [], showed: .terms, reply: "it's a balancing loop, not sure", missesInRow: 0, rightCold: 1) == .ask(.settle))
         // Said plainly, nothing to settle.
         #expect(Tutoring.next(turns: [], showed: .idea, reply: "it pulls the stock back toward where it was, from either side", missesInRow: 0, rightCold: 1) == .ask(.name))

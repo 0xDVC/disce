@@ -584,32 +584,22 @@ function drawBands() {
       right = block.getBoundingClientRect().right - o.left - parseFloat(getComputedStyle(block).paddingRight);
     }
     const top = head.top - o.top + (head.height - 15) / 2, left = right + (paged() ? 6 : 10);
-    if (m.note) {
+    const dot = (cls, label, y, extra = '') => {
       const b = document.createElementNS(x, 'button');
-      b.className = 'disce-note'; b.dataset.id = m.id; b.title = 'Open Note'; b.setAttribute('aria-label', 'Open Note');
-      b.style.cssText = `left:${left}px;top:${top}px;background:${S.dots[m.color]}`;
+      b.className = cls; b.dataset.id = m.id; b.title = label; b.setAttribute('aria-label', label);
+      b.style.cssText = `left:${left}px;top:${y}px${extra}`;
       notes.appendChild(b);
-    }
+    };
+    if (m.note) dot('disce-note', 'Open Note', top, `;background:${S.dots[m.color]}`);
     // A passage asked about: a dot in the question's blue, under the note's marker when it has one.
-    if (m.asked) {
-      const b = document.createElementNS(x, 'button');
-      b.className = 'disce-ask' + (m.id === askOpen ? ' open' : ''); b.dataset.id = m.id;
-      b.title = 'Open Your Question'; b.setAttribute('aria-label', 'Open Your Question');
-      b.style.cssText = `left:${left}px;top:${top + (m.note ? 18 : 0)}px`;
-      notes.appendChild(b);
-    }
+    if (m.asked) dot('disce-ask' + (m.id === askOpen ? ' open' : ''), 'Open Your Question', top + (m.note ? 18 : 0));
   }
 }
 document.addEventListener('click', e => {
-  const b = e.target.closest && e.target.closest('.disce-note'); if (!b) return;
+  const b = e.target.closest && e.target.closest('.disce-note, .disce-ask'); if (!b) return;
   e.preventDefault(); e.stopPropagation();
-  T.reveal(b.dataset.id);
-}, true);
-document.addEventListener('click', e => {
-  const b = e.target.closest && e.target.closest('.disce-ask'); if (!b) return;
-  e.preventDefault(); e.stopPropagation();
-  const h = hlRanges.find(x => x[0] === b.dataset.id);
-  if (h) post({type: 'tapAsk', id: b.dataset.id, rect: box(h[1])});
+  const id = b.dataset.id, h = hlRanges.find(x => x[0] === id);
+  if (h) post({type: b.classList.contains('disce-ask') ? 'tapAsk' : 'tapHighlight', id, rect: box(h[1])});
 }, true);
 /* The passage whose glass is open has no dot meanwhile: the glass folds into it as it closes. */
 let askOpen = null;

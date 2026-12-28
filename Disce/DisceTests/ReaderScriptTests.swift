@@ -693,8 +693,8 @@ struct ReaderScriptTests {
 
     /// A passage asked about: its question's dot, and where its lines are.
     static let askSettings = settings.replacingOccurrences(of: ##""dots":{}"##, with: ##""dots":{"question":"#95b9ff","key":"#efd039"}"##)
-    static func asked(_ id: String, _ a: Int, _ b: Int, _ text: String, note: Bool = false, asked: Bool = true) -> String {
-        "{id: '\(id)', start: \(a), end: \(b), color: 'question', text: '\(text)', prefix: null, suffix: null, note: \(note), asked: \(asked), page: '1', figure: null}"
+    static func asked(_ id: String, _ a: Int, _ b: Int, _ text: String, note: Bool = false) -> String {
+        "{id: '\(id)', start: \(a), end: \(b), color: 'question', text: '\(text)', prefix: null, suffix: null, note: \(note), asked: true, page: '1', figure: null}"
     }
 
     @Test func aPassageAskedAboutHasADotLevelWithItsFirstLine() async throws {
@@ -709,6 +709,11 @@ struct ReaderScriptTests {
             """) as? [Double])
         #expect(got[0] == 1)
         #expect(got[1] < 2, "\(got[1]) off")
+        // Hidden while its ask is open, and drawn again while open, it stays hidden.
+        let shown = "getComputedStyle(document.querySelector('.disce-ask')).visibility"
+        #expect(try await page.web.evaluateJavaScript("disce.askOpen('q'); \(shown)") as? String == "hidden")
+        #expect(try await page.web.evaluateJavaScript("disce.highlights([\(Self.asked("q", 4, 8, "unit"))]); \(shown)") as? String == "hidden")
+        #expect(try await page.web.evaluateJavaScript("disce.askOpen(null); \(shown)") as? String == "visible")
     }
 
     @Test func aNoteAndAQuestionDontOverlap() async throws {
@@ -722,18 +727,6 @@ struct ReaderScriptTests {
               return p.bottom <= q.top || q.bottom <= p.top || p.right <= q.left || q.right <= p.left ? 'apart' : 'overlap'; })()
             """) as? String
         #expect(apart == "apart")
-    }
-
-    @Test func openAskHidesItsDot() async throws {
-        let page = await Page("<html><body><p>The unit of a network is a node.</p></body></html>", size: CGSize(width: 900, height: 700))
-        defer { page.close() }
-        await page.js("disce.start({settings: \(Self.askSettings), anchors: [], target: {kind: 'start'}, highlights: [\(Self.asked("q", 4, 8, "unit"))]})")
-        try await Task.sleep(for: .milliseconds(300))
-        let shown = "getComputedStyle(document.querySelector('.disce-ask')).visibility"
-        #expect(try await page.web.evaluateJavaScript("disce.askOpen('q'); \(shown)") as? String == "hidden")
-        // Drawn again while open, it stays hidden.
-        #expect(try await page.web.evaluateJavaScript("disce.highlights([\(Self.asked("q", 4, 8, "unit"))]); \(shown)") as? String == "hidden")
-        #expect(try await page.web.evaluateJavaScript("disce.askOpen(null); \(shown)") as? String == "visible")
     }
 
     @Test func quoteLinesDontMoveThePage() async throws {

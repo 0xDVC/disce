@@ -134,7 +134,7 @@ struct PracticeTests {
     }
 
     @Test func `cards learned together come back over a few days, the same days every time`() {
-        let got = (0..<200).map { FSRS.review(Memory(stability: 10, difficulty: 5, last: t0), .gotIt, at: t0 + 10 * day, card: "c\($0)") }
+        let got = (0..<200).map { FSRS.review(Memory(stability: 10, difficulty: 5, last: t0, days: FSRS.interval(10)), .gotIt, at: t0 + 10 * day, card: "c\($0)") }
         let days = Set(got.map(\.days)), plain = FSRS.interval(got[0].stability)
         // py-fsrs's range for a 32-day interval is 28 to 36; under three days nothing moves.
         #expect(plain == 32 && days.count >= 7 && days.allSatisfy { (28...36).contains($0) })
@@ -145,9 +145,9 @@ struct PracticeTests {
     @Test func `the session puts every due review first, most forgotten first, then new cards`() {
         let now = t0.addingTimeInterval(10 * day)
         let memories = [
-            "fresh": Memory(stability: 30, difficulty: 5, last: now.addingTimeInterval(-day)),   // not due
-            "slight": Memory(stability: 3, difficulty: 5, last: now.addingTimeInterval(-4 * day)),
-            "faded": Memory(stability: 1, difficulty: 5, last: now.addingTimeInterval(-9 * day)),
+            "fresh": Memory(stability: 30, difficulty: 5, last: now.addingTimeInterval(-day), days: FSRS.interval(30)),   // not due
+            "slight": Memory(stability: 3, difficulty: 5, last: now.addingTimeInterval(-4 * day), days: FSRS.interval(3)),
+            "faded": Memory(stability: 1, difficulty: 5, last: now.addingTimeInterval(-9 * day), days: FSRS.interval(1)),
         ]
         let cards = ["fresh", "slight", "faded", "n1", "n2", "n3", "n4", "n5", "n6"].map { card($0) }
         let plan = Planner.plan(cards, memories: memories, now: now).map(\.id)

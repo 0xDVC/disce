@@ -147,7 +147,7 @@ final class PagedPDFView: PDFView {
         figurePress = nil
         draggedOffFigure = false
         if clicks.down(count: e.clickCount, at: e.timestamp) { return }
-        if !e.modifierFlags.contains(.shift), model?.pdfOnFigure(convert(e.locationInWindow, from: nil)) == true {
+        if !e.modifierFlags.contains(.shift), model?.pdfFigureFound(at: convert(e.locationInWindow, from: nil)) != nil {
             figurePress = e.locationInWindow
             window?.makeFirstResponder(self)
             clearSelection()
@@ -548,7 +548,7 @@ final class PagedPDFView: PDFView {
     /// a link in a book: it went back past the page the link was on, to wherever the last jump had started.
     override func go(to destination: PDFDestination) {
         opening = nil
-        model?.followingLink()
+        model?.rememberForBack()
         super.go(to: destination)
     }
 }

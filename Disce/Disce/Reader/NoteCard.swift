@@ -31,8 +31,6 @@ struct NoteCard: View {
                 Text("Ask about this").font(.system(size: 14, weight: .medium)).foregroundStyle(.primary)
                     .padding(.horizontal, 14).frame(height: 32).contentShape(Capsule())
             }
-            .buttonStyle(Pressed(scale: 0.96))
-            .glassEffect(.regular.interactive(), in: .capsule)
             .clearing(model.paper)
             .hitFrame(hits, .cardPebble)
         }

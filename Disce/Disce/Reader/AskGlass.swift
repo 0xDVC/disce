@@ -99,8 +99,7 @@ struct AskGlass: View {
     /// and pebble row is laid out at this, so nothing hangs outside a glass the page squeezed.
     private func fit(_ w: CGFloat) -> CGFloat { min(w, max(200, size.width - 24)) }
     private var fieldWidth: CGFloat {
-        guard !text.isEmpty else { return fit(300) }
-        return fit(min(384, max(300, Self.width(text) + Self.width(Self.ghost) + 90)))
+        fit(min(384, max(300, Self.width(text) + Self.width(Self.ghost) + 90)))
     }
     private var answerWidth: CGFloat { fit(AskPlace.answerWidth) }
     private var fieldHeight: CGFloat { max(44, typed + 25) }
@@ -327,9 +326,7 @@ struct AskGlass: View {
                             }
                         }
                         .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .trailing)).combined(with: .offset(x: 8)))
-                    }
-                    // The ⋯ goes at once when he types: its AppKit button can't fade, and would hang on as a smudge.
-                    if text.isEmpty {
+                        // The ⋯ goes at once when he types: its AppKit button can't fade, and would hang on as a smudge.
                         MoreMenu(model: model, text: words.text, rect: words.rect, showMe: { model.showMe(words) },
                                  later: { model.saveForLater(words) }, remove: nil, height: 44,
                                  note: { model.mark(model.lastMeaning, openNote: true) })
@@ -340,31 +337,18 @@ struct AskGlass: View {
                 }
                 .padding(.trailing, 4)
             }
-            Button(action: send) {
-                Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(busy ? Color.secondary.opacity(0.5) : Color.coralFill))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(Pressed())
-            .help(busy ? "Your last question is still being answered" : "Ask")
-            .accessibilityLabel("Ask")
-            .padding(.top, 7).padding(.trailing, 7)
-            .opacity(text.isEmpty ? 0 : 1)
-            .scaleEffect(text.isEmpty ? 0.5 : 1)
-            .blur(radius: text.isEmpty ? 3 : 0)
-            .allowsHitTesting(!text.isEmpty)
-            .animation(.spring(duration: 0.22 * Self.k, bounce: 0), value: text.isEmpty)
+            SendButton(shown: !text.isEmpty, busy: busy, action: send)
         }
         .animation(.easeOut(duration: 0.16 * Self.k), value: text.isEmpty)
         .frame(width: fieldWidth, height: fieldHeight, alignment: .topLeading)
     }
 
-    private func send() {
-        let q = text
+    private func send() { ask(.question, text) }
+
+    private func ask(_ d: Depth, _ q: String) {
         switch model.askStage {
-        case .field(.words): model.askSelected(.question, q)
-        case .field(.mark): model.ask(.question, q)
+        case .field(.words): model.askSelected(d, q)
+        case .field(.mark): model.ask(d, q)
         default: break
         }
     }
@@ -381,17 +365,12 @@ struct AskGlass: View {
             : AnyLayout(PebbleRows())
         return layout {
             ForEach(Array(all.enumerated()), id: \.element) { i, d in
-                Button { ask(d) } label: {
+                Button { ask(d, d.asked) } label: {
                     Text(d.asked).font(.system(size: 14, weight: .medium)).foregroundStyle(.primary)
                         .padding(.horizontal, 14).frame(height: 32).contentShape(Capsule())
                 }
-                .buttonStyle(Pressed(scale: 0.96))
-                .glassEffect(.regular.interactive(), in: .capsule)
                 .clearing(model.paper)
-                .transition(.asymmetric(
-                    insertion: .modifier(active: PebbleIn(on: false, reduce: reduce), identity: PebbleIn(on: true, reduce: reduce))
-                        .animation(.settling(0.42 * Self.k).delay(Double(i) * 0.045 * Self.k)),
-                    removal: .opacity.animation(.easeOut(duration: 0.13 * Self.k))))
+                .transition(entering(i))
             }
         }
         .frame(width: stacked ? nil : max(1, size.width - 12 - frame.minX), alignment: .leading)
@@ -402,12 +381,12 @@ struct AskGlass: View {
         .offset(x: frame.minX, y: frame.maxY + 9)
     }
 
-    private func ask(_ d: Depth) {
-        switch model.askStage {
-        case .field(.words): model.askSelected(d, d.asked)
-        case .field(.mark): model.ask(d, d.asked)
-        default: break
-        }
+    /// A pebble on its way in, after the ones before it; on its way out, a quick fade.
+    private func entering(_ i: Int) -> AnyTransition {
+        .asymmetric(
+            insertion: .modifier(active: PebbleIn(on: false, reduce: reduce), identity: PebbleIn(on: true, reduce: reduce))
+                .animation(.settling(0.42 * Self.k).delay(Double(i) * 0.045 * Self.k)),
+            removal: .opacity.animation(.easeOut(duration: 0.13 * Self.k)))
     }
 
     // MARK: Thinking and the answer
@@ -434,13 +413,8 @@ struct AskGlass: View {
                         .padding(.horizontal, 14).frame(height: 32).contentShape(Capsule())
                         .contentTransition(.opacity)
                 }
-                .buttonStyle(Pressed(scale: 0.96))
-                .glassEffect(.regular.interactive(), in: .capsule)
                 .clearing(model.paper)
-                .transition(.asymmetric(
-                    insertion: .modifier(active: PebbleIn(on: false, reduce: reduce), identity: PebbleIn(on: true, reduce: reduce))
-                        .animation(.settling(0.42 * Self.k).delay(Double(i) * 0.045 * Self.k)),
-                    removal: .opacity.animation(.easeOut(duration: 0.13 * Self.k))))
+                .transition(entering(i))
             }
         }
         .frame(width: answerWidth, alignment: .leading)
@@ -482,9 +456,37 @@ struct AskGlass: View {
 
 extension View {
     /// The page fades out under a pebble, as it does under the toolbar: the book's line it lands on peeked out between
-    /// the pebbles and around them, half-readable beside their words. Feathered, so no edge of paper shows.
+    /// the pebbles and around them, half-readable beside their words. Feathered, so no edge of paper shows. A pebble
+    /// is a button in its own small glass, so this gives it that too.
     func clearing(_ paper: Color) -> some View {
-        background(Capsule().fill(paper).padding(.horizontal, -12).padding(.vertical, -4).blur(radius: 6).allowsHitTesting(false))
+        buttonStyle(Pressed(scale: 0.96))
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .background(Capsule().fill(paper).padding(.horizontal, -12).padding(.vertical, -4).blur(radius: 6).allowsHitTesting(false))
+    }
+}
+
+/// The margin ask's send button, in the field's top right corner: it comes up once there's something to send.
+struct SendButton: View {
+    let shown: Bool
+    let busy: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(busy ? Color.secondary.opacity(0.5) : Color.coralFill))
+                .contentShape(Circle())
+        }
+        .buttonStyle(Pressed())
+        .help(busy ? "Your last question is still being answered" : "Ask")
+        .accessibilityLabel("Ask")
+        .padding(.top, 7).padding(.trailing, 7)
+        .opacity(shown ? 1 : 0)
+        .scaleEffect(shown ? 1 : 0.5)
+        .blur(radius: shown ? 0 : 3)
+        .allowsHitTesting(shown)
+        .animation(.spring(duration: 0.22 * AskTiming.k, bounce: 0), value: shown)
     }
 }
 

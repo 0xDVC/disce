@@ -11,14 +11,13 @@ nonisolated func startsQuestion(_ characters: String?, _ flags: NSEvent.Modifier
     return !(0xF700...0xF8FF).contains(first.value)
 }
 
-/// The margin ask's text field: 16 pt words that grow to `maxLines` and then scroll, with a coral caret that glows and
+/// The margin ask's text field: 16 pt words that grow to four lines and then scroll, with a coral caret that glows and
 /// beats, and `ghost` after the words while it fits on their line. Return sends, ⇧Return starts a new line, Esc
 /// cancels. A new `focus` value puts the caret in it, at the end.
 struct AskField: NSViewRepresentable {
     @Binding var text: String
     let prompt: String
     var ghost: String? = nil
-    var maxLines = 4
     let focus: Int
     let onSend: () -> Void
     let onCancel: () -> Void
@@ -91,7 +90,7 @@ struct AskField: NSViewRepresentable {
         lm.ensureLayout(for: tc)
         let line = lm.defaultLineHeight(for: AskTextView.font)
         let used = max(line, lm.usedRect(for: tc).height)
-        return CGSize(width: width, height: ceil(min(used, line * CGFloat(maxLines))))
+        return CGSize(width: width, height: ceil(min(used, line * 4)))
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {

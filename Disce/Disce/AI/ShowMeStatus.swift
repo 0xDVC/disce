@@ -8,23 +8,10 @@ extension Notification.Name {
     static let disceConcepts = Notification.Name("disceConcepts")
 }
 
-/// Why Show Me stopped writing, until a request goes through: Settings says it under its switch, and the reader of
-/// that book says it at the page's foot, so a refused request doesn't leave Show Me looking idle.
+/// What Show Me is doing, by book, for the views that show it: the request out now, what came of the words he last
+/// asked to be shown, the figures still to come, and what its requests have cost.
 @MainActor @Observable final class ShowMeStatus {
     static let shared = ShowMeStatus()
-
-    struct Stop: Equatable {
-        let book: String
-        /// In a sentence, for Settings.
-        let why: String
-        /// In a few words, for the reader.
-        let brief: String
-        let at: Date
-        /// The connection failed, not the key or the account, so it may work now.
-        var passing = false
-    }
-
-    var stop: Stop?
 
     /// What the writer is asking the model for, by book, while a request is out: Settings shows it with how long it
     /// has been, since a request reports nothing until it's answered.

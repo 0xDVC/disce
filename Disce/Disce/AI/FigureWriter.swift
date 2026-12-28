@@ -299,7 +299,7 @@ actor FigureWriter {
         let plans = chunks.flatMap { c in (Self.earlier(c, in: saved) + [c.key]).compactMap { saved[$0] } }
         let figures = plans.flatMap(\.figures).filter { f in chunks.contains { $0.holds(f) } }
         if let first = figures.min(by: { $0.position < $1.position }) { return await say(.ready(id: first.id), r) }
-        if stop != nil || plans.isEmpty || plans.contains(where: { !$0.picks.isEmpty || $0.dropped?.isEmpty == false }) {
+        if refusal != nil || plans.isEmpty || plans.contains(where: { !$0.picks.isEmpty || $0.dropped?.isEmpty == false }) {
             return await say(.failed(refusal), r)
         }
         await say(.nothing(plans.first?.why ?? ""), r)
@@ -406,21 +406,17 @@ actor FigureWriter {
         return await attempt(r) { try await self.plan(chunk, for: r.reader) }
     }
 
-    /// What refused the last request, until one goes through. A window closing isn't a refusal.
-    private var stop: ShowMeStatus.Stop?
-    /// Why, in a few words.
-    private var refusal: String? { stop?.brief }
+    /// Why the last request was refused, in a few words, until one goes through. A window closing isn't a refusal.
+    private var refusal: String?
 
     private func attempt<T: Sendable>(_ r: Request, _ request: () async throws -> T) async -> T? {
         do {
             let result = try await patiently(r, request)
-            if stop != nil { stop = nil; await MainActor.run { ShowMeStatus.shared.stop = nil } }
+            refusal = nil
             return result
         } catch {
             guard !r.reader.isClosed, !(error is CancellationError) else { return nil }
-            let stop = ShowMeStatus.Stop(book: r.book, why: Gateway.reason(error), brief: Gateway.brief(error), at: .now, passing: error is URLError)
-            self.stop = stop
-            await MainActor.run { ShowMeStatus.shared.stop = stop }
+            refusal = Gateway.brief(error)
             return nil
         }
     }

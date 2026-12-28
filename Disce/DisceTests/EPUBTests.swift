@@ -89,7 +89,7 @@ struct BookEndTests {
 
 /// Runs `body` on a book whose first page is `page`, open in a window, once Disce's own script has laid it out.
 @MainActor
-func openedBook(_ page: String, size: CGSize = CGSize(width: 700, height: 500), _ body: (ReaderModel) async throws -> Void) async throws {
+func openedBook(_ page: String, _ body: (ReaderModel) async throws -> Void) async throws {
     let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: dir) }
     let library = Library(root: dir)
@@ -97,7 +97,7 @@ func openedBook(_ page: String, size: CGSize = CGSize(width: 700, height: 500), 
     try book([("OEBPS/xhtml/intro.xhtml", page), ("OEBPS/xhtml/dot.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\"/>")])
         .write(to: library.fileURL(record))
     let model = try ReaderModel(record: record, library: library)
-    let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: 40, y: 40), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+    let window = NSWindow(contentRect: CGRect(x: 40, y: 40, width: 700, height: 500), styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = NSHostingView(rootView: BookWebView(model: model))
     window.orderFrontRegardless()
@@ -110,12 +110,8 @@ func openedBook(_ page: String, size: CGSize = CGSize(width: 700, height: 500), 
 /// A book is a file from anywhere, so nothing in it runs or reaches the network.
 @MainActor
 struct BookScriptTests {
-    private func opened(_ page: String, _ body: (ReaderModel) async throws -> Void) async throws {
-        try await openedBook(page, body)
-    }
-
     @Test func aBooksOwnScriptsNeverRun() async throws {
-        try await opened("""
+        try await openedBook("""
             <html xmlns="http://www.w3.org/1999/xhtml"><head><title>ran nothing</title></head>
             <body><p id="p" onclick="document.title = 'ran a handler'">Words of the book.</p>
             <script>document.title = 'ran a script'</script></body></html>
@@ -136,7 +132,7 @@ struct BookScriptTests {
 
     /// A picture kept on a server would tell it when the page is read. The book's own pictures still show.
     @Test func aBooksPageNeverReachesTheNetwork() async throws {
-        try await opened("""
+        try await openedBook("""
             <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Words</title></head>
             <body><p>Words of the book.</p><img id="own" src="dot.svg"/></body></html>
             """) { model in

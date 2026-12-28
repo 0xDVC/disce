@@ -384,11 +384,8 @@ final class ReaderModel {
         focus = nil
     }
 
-    /// A PDF's own link is about to move the page.
-    func followingLink() { rememberForBack() }
-
-    /// Keeps the page he is on for Back, just before a jump away from it.
-    private func rememberForBack() {
+    /// Keeps the page he is on for Back, just before a jump away from it, such as a PDF's own link.
+    func rememberForBack() {
         back = Position(spine: spine, offset: pdf == nil ? offset : page)
         backLabel = pageLabel
         jumped = true
@@ -957,8 +954,7 @@ final class ReaderModel {
     /// Goes with this reader's figure requests, so closing the window stops them.
     @ObservationIgnored private let figureReader = FigureWriter.Closing()
 
-    /// How hard a figure written now should ask.
-    private var figureLevel: Int { Self.figureLevel(record.id) }
+    /// How hard a figure written now for a book should ask.
     static func figureLevel(_ book: String) -> Int {
         let log = EventLog.shared
         let picks = log.events(book: book, kinds: [.figured]).compactMap { e -> Bool? in
@@ -1019,7 +1015,7 @@ final class ReaderModel {
         if figureOpen { closeFigure() }
         clearSelection()
         ShowMeStatus.shared.asked[record.id] = .drawing
-        let request = FigureWriter.Request(book: record.id, level: figureLevel, reader: figureReader, asked: what, chunks: chunks)
+        let request = FigureWriter.Request(book: record.id, level: Self.figureLevel(record.id), reader: figureReader, asked: what, chunks: chunks)
         Task(priority: .userInitiated) { await FigureWriter.shared.prepare(request) }
     }
 
@@ -1155,8 +1151,7 @@ final class ReaderModel {
     /// Asks the book about the open card's passage. His question shows at once; the answer follows, resting on the
     /// book's words around it. False when it can't be asked yet, such as while another passage's answer is on its way.
     @discardableResult func ask(_ depth: Depth, _ question: String) -> Bool {
-        guard let ref = openMark else { return false }
-        return ask(depth, question, about: ref.id)
+        openMark.map { ask(depth, question, about: $0.id) } ?? false
     }
 
     /// Selected words asked about: kept as a question only now, with the question sent, so words he only selected,
@@ -2216,16 +2211,11 @@ final class ReaderModel {
     /// drawing sharp as large as the screen, a photo or screenshot at twice its size, past which it would blur. The
     /// caption comes as printed: a PDF's text for one can lose its numbers and symbols to the font
     /// (\u{201C}Figure 1.1\u{201D} reads back as \u{201C}Fig63e .\u{201D}).
-    private func pdfFigure(at p: NSPoint) -> Figure? {
-        guard let (f, page) = pdfFigureFound(at: p) else { return nil }
-        return pdfFigure(f, on: page)
-    }
+    private func pdfFigure(at p: NSPoint) -> Figure? { pdfFigureFound(at: p).flatMap { pdfFigure($0.0, on: $0.1) } }
 
-    /// Whether a point on the PDF's pages is inside one of its figures, where a press opens the figure and doesn't
-    /// start selecting words.
-    func pdfOnFigure(_ p: NSPoint) -> Bool { pdfFigureFound(at: p) != nil }
-
-    private func pdfFigureFound(at p: NSPoint) -> (PDFFigure, PDFPage)? {
+    /// The figure under a point on the PDF's pages, and its page: a press there opens the figure and doesn't start
+    /// selecting words.
+    func pdfFigureFound(at p: NSPoint) -> (PDFFigure, PDFPage)? {
         guard let v = pdfView, let page = v.page(for: p, nearest: false), case let at = v.convert(p, to: page),
               let f = pdfFigures(on: page).first(where: { $0.area.contains(at) }) else { return nil }
         return (f, page)
@@ -2451,8 +2441,6 @@ final class ReaderModel {
         return nil
     }
 
-    /// The mouse came up on a PDF page: words selected show the capsule; a click on a highlight opens its card, and
-    /// one on a figure opens the figure.
     /// The mouse came up over the pages: words selected, a mark or a figure clicked, or a drag that started on a
     /// figure (`opens` false), which only puts away what was open.
     func pdfMouseUp(at p: NSPoint, opens: Bool = true) {
